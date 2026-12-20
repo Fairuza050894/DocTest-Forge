@@ -14,8 +14,8 @@
 - `packages/contracts/openapi.yaml` — OpenAPI 3.1 paths for `/api/v1/health`, `/api/v1/ready`, `/api/v1/me`, `/api/v1/projects`, and `/api/v1/audit-events`, aligned with runtime schemas.
 - `packages/contracts/src/openapi.test.ts` — semantic comparison of OpenAPI component schemas and paths against runtime parsers.
 
-## RED evidence
-- Not captured. The first Task 2 implementation dispatch was interrupted by a provider outage after implementation and tests were written; there is no recorded failing test run before implementation. The uncommitted tree was resumed for verification only.
+## RED test
+- RED evidence was not captured before implementation. The first Task 2 dispatch was interrupted by a provider outage after implementation and tests were written; there is no recorded failing test run before implementation.
 
 ## GREEN verification
 All commands executed in `/Users/user/Projects/DocTest-Forge-repo`:
@@ -27,9 +27,9 @@ All commands executed in `/Users/user/Projects/DocTest-Forge-repo`:
 - `pnpm validate:contracts` — passed (`tsc --noEmit -p packages/contracts/tsconfig.json`, exit 0).
 - `pnpm build` — passed (`tsc --noEmit false --outDir dist -p tsconfig.json`, exit 0).
 
-## Commit
-- Subject: `define phase zero api contracts`.
-- Final commit SHA: recorded by the task completion; a commit cannot embed its own hash.
+## Commit SHA(s)
+- Contracts: `a535be621ab476c51b6d0c334a6a72856f6e5cfe` (`define phase zero api contracts`).
+- This report is committed separately; its SHA is reported in the completion message.
 
 ## Concerns
 - RED-before-GREEN evidence for Step 2 was not captured, as noted above.
