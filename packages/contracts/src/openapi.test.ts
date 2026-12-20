@@ -1,0 +1,79 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { z } from 'zod';
+import { AuditEventInputSchema, AuditEventRecordSchema, AuditVerificationResultSchema } from './audit.js';
+import { ApiErrorSchema } from './errors.js';
+import { HealthResponseSchema } from './health.js';
+import { CurrentUserSchema } from './identity.js';
+import { AuditEventIdSchema, ProjectIdSchema, TenantIdSchema, UserIdSchema, WorkspaceIdSchema } from './ids.js';
+import { PaginationMetaSchema } from './pagination.js';
+import { CreateProjectInputSchema, ProjectSchema } from './projects.js';
+
+const document = parse(readFileSync(new URL('../openapi.yaml', import.meta.url), 'utf8')) as Record<string, unknown>;
+
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+
+const MAX_SAFE_INTEGER = 9007199254740991;
+
+/** Resolves local component refs and drops emission-only noise so shapes compare semantically. */
+function normalize(value: Json): Json {
+  if (Array.isArray(value)) return value.map(normalize);
+  if (value && typeof value === 'object') {
+    if (typeof value.$ref === 'string') {
+      const segments = value.$ref.replace(/^#\//, '').split('/');
+      let target: Json = document as unknown as Json;
+      for (const segment of segments) target = (target as { [key: string]: Json })[segment];
+      return normalize(target);
+    }
+    const result: { [key: string]: Json } = {};
+    for (const [key, child] of Object.entries(value)) {
+      if (key === '$schema' || key === 'description') continue;
+      if (key === 'maximum' && child === MAX_SAFE_INTEGER) continue;
+      if ((key === 'required' || key === 'enum') && Array.isArray(child)) {
+        result[key] = [...child].map(normalize).sort((a, b) => String(a).localeCompare(String(b)));
+        continue;
+      }
+      result[key] = normalize(child);
+    }
+    return result;
+  }
+  return value;
+}
+
+function runtimeShape(schema: z.ZodType): Json {
+  return normalize(JSON.parse(JSON.stringify(z.toJSONSchema(schema, { io: 'input' }))) as Json);
+}
+
+function openApiShape(name: string): Json {
+  const components = document.components as { schemas: Record<string, Json> };
+  return normalize(components.schemas[name]);
+}
+
+describe('OpenAPI 3.1 contract', () => {
+  it('is an OpenAPI 3.1 document exposing every required path', () => {
+    expect(document.openapi).toMatch(/^3\.1\./);
+    expect(Object.keys(document.paths as object)).toEqual(
+      expect.arrayContaining(['/api/v1/health', '/api/v1/ready', '/api/v1/me', '/api/v1/projects', '/api/v1/audit-events']),
+    );
+  });
+
+  it.each([
+    ['TenantId', TenantIdSchema],
+    ['WorkspaceId', WorkspaceIdSchema],
+    ['ProjectId', ProjectIdSchema],
+    ['UserId', UserIdSchema],
+    ['AuditEventId', AuditEventIdSchema],
+    ['ApiError', ApiErrorSchema],
+    ['PaginationMeta', PaginationMetaSchema],
+    ['CurrentUser', CurrentUserSchema],
+    ['CreateProjectInput', CreateProjectInputSchema],
+    ['Project', ProjectSchema],
+    ['AuditEventInput', AuditEventInputSchema],
+    ['AuditEventRecord', AuditEventRecordSchema],
+    ['AuditVerificationResult', AuditVerificationResultSchema],
+    ['HealthResponse', HealthResponseSchema],
+  ])('documents %s exactly as the runtime schema enforces it', (name, schema) => {
+    expect(openApiShape(name)).toEqual(runtimeShape(schema));
+  });
+});

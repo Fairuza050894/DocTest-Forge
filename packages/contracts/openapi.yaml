@@ -1,0 +1,507 @@
+openapi: 3.1.0
+info:
+  title: DocTest Forge API
+  version: 0.1.0
+  description: |
+    Phase 0 public API contract. All paths are versioned under /api/v1,
+    fields are camelCase, list endpoints are paginated, and every error
+    uses the single ApiError envelope.
+servers:
+  - url: /
+    description: Same origin as the web application.
+tags:
+  - name: health
+  - name: identity
+  - name: projects
+  - name: audit
+paths:
+  /api/v1/health:
+    get:
+      operationId: getHealth
+      tags: [health]
+      summary: Liveness probe
+      description: Reports that the API process is running. Does not check dependencies.
+      responses:
+        '200':
+          description: API process is alive.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/ready:
+    get:
+      operationId: getReady
+      tags: [health]
+      summary: Readiness probe
+      description: Reports whether the API can serve traffic, including configured dependency states.
+      responses:
+        '200':
+          description: API is ready to serve traffic.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: API is not ready; the body names the unavailable dependencies.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+  /api/v1/me:
+    get:
+      operationId: getCurrentUser
+      tags: [identity]
+      summary: Current authenticated identity
+      responses:
+        '200':
+          description: The authenticated user with server-resolved roles.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      tags: [projects]
+      summary: List projects visible to the caller
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+        - name: workspaceId
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/WorkspaceId'
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 120
+            pattern: '\S'
+      responses:
+        '200':
+          description: A page of projects with the caller's permissions on each.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+    post:
+      operationId: createProject
+      tags: [projects]
+      summary: Create a project
+      description: |
+        Retry-safe semantics arrive with the idempotency task; until then
+        clients must not retry this request blindly.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectInput'
+      responses:
+        '201':
+          description: The created project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+  /api/v1/audit-events:
+    get:
+      operationId: listAuditEvents
+      tags: [audit]
+      summary: List audit events for the current tenant
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+      responses:
+        '200':
+          description: A page of audit records in tenant chain order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+components:
+  responses:
+    Unauthorized:
+      description: No valid session.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            error:
+              code: UNAUTHENTICATED
+              message: Authentication is required
+    Forbidden:
+      description: Authenticated but not authorized for this resource.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            error:
+              code: FORBIDDEN
+              message: You do not have permission to access this resource
+    Conflict:
+      description: The request conflicts with current state.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            error:
+              code: CONFLICT
+              message: The resource already exists or changed
+    UnprocessableContent:
+      description: The request body or query failed boundary validation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            error:
+              code: VALIDATION_ERROR
+              message: Request validation failed
+              details:
+                fieldErrors:
+                  name:
+                    - Too small: expected string to have >=1 characters
+    ServiceUnavailable:
+      description: A required dependency is unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            error:
+              code: SERVICE_UNAVAILABLE
+              message: Service dependencies are unavailable
+  schemas:
+    UuidId:
+      type: string
+      format: uuid
+      pattern: '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$'
+    TenantId:
+      $ref: '#/components/schemas/UuidId'
+    WorkspaceId:
+      $ref: '#/components/schemas/UuidId'
+    ProjectId:
+      $ref: '#/components/schemas/UuidId'
+    UserId:
+      $ref: '#/components/schemas/UuidId'
+    AuditEventId:
+      $ref: '#/components/schemas/UuidId'
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              minLength: 1
+            message:
+              type: string
+              minLength: 1
+            details: {}
+    PageNumber:
+      type: integer
+      minimum: 1
+      default: 1
+    PageSize:
+      type: integer
+      minimum: 1
+      maximum: 100
+      default: 20
+    PaginationMeta:
+      type: object
+      additionalProperties: false
+      required: [page, pageSize, totalItems, totalPages]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalItems:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+    CurrentUser:
+      type: object
+      additionalProperties: false
+      required: [id, email, displayName, tenantId, roles]
+      properties:
+        id:
+          $ref: '#/components/schemas/UserId'
+        email:
+          type: string
+          format: email
+          pattern: '^(?:[A-Za-z0-9_''+\-]+\.)*[A-Za-z0-9_''+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$'
+        displayName:
+          type: string
+          minLength: 1
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        workspaceIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkspaceId'
+        roles:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+            maxLength: 60
+    CreateProjectInput:
+      type: object
+      additionalProperties: false
+      required: [name, workspaceId]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          pattern: '\S'
+        description:
+          type: string
+          maxLength: 2000
+        workspaceId:
+          $ref: '#/components/schemas/WorkspaceId'
+    Project:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, workspaceId, name, description, createdAt, updatedAt, permissions]
+      properties:
+        id:
+          $ref: '#/components/schemas/ProjectId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        workspaceId:
+          $ref: '#/components/schemas/WorkspaceId'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          anyOf:
+            - type: string
+              maxLength: 2000
+            - type: 'null'
+        createdAt:
+          $ref: '#/components/schemas/DateTime'
+        updatedAt:
+          $ref: '#/components/schemas/DateTime'
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PermissionName'
+    PermissionName:
+      type: string
+      pattern: '^[a-z][a-z0-9]*:[a-z][a-zA-Z0-9]*$'
+    DateTime:
+      type: string
+      format: date-time
+      pattern: '^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$'
+    ProjectPage:
+      type: object
+      additionalProperties: false
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+    AuditEventInput:
+      type: object
+      additionalProperties: false
+      required: [tenantId, actorId, action, targetType, targetId, occurredAt, requestId]
+      properties:
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        workspaceId:
+          $ref: '#/components/schemas/WorkspaceId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        actorId:
+          $ref: '#/components/schemas/UserId'
+        action:
+          type: string
+          minLength: 1
+          maxLength: 120
+        targetType:
+          type: string
+          minLength: 1
+          maxLength: 60
+        targetId:
+          type: string
+          minLength: 1
+          maxLength: 120
+        occurredAt:
+          $ref: '#/components/schemas/DateTime'
+        requestId:
+          type: string
+          minLength: 1
+          maxLength: 120
+        metadata:
+          type: object
+          propertyNames:
+            type: string
+          additionalProperties: {}
+    Sha256:
+      type: string
+      pattern: '^[a-f0-9]{64}$'
+    AuditEventRecord:
+      type: object
+      additionalProperties: false
+      required: [tenantId, actorId, action, targetType, targetId, occurredAt, requestId, id, sequence, previousHash, eventHash]
+      properties:
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        workspaceId:
+          $ref: '#/components/schemas/WorkspaceId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        actorId:
+          $ref: '#/components/schemas/UserId'
+        action:
+          type: string
+          minLength: 1
+          maxLength: 120
+        targetType:
+          type: string
+          minLength: 1
+          maxLength: 60
+        targetId:
+          type: string
+          minLength: 1
+          maxLength: 120
+        occurredAt:
+          $ref: '#/components/schemas/DateTime'
+        requestId:
+          type: string
+          minLength: 1
+          maxLength: 120
+        metadata:
+          type: object
+          propertyNames:
+            type: string
+          additionalProperties: {}
+        id:
+          $ref: '#/components/schemas/AuditEventId'
+        sequence:
+          type: integer
+          exclusiveMinimum: 0
+        previousHash:
+          anyOf:
+            - $ref: '#/components/schemas/Sha256'
+            - type: 'null'
+        eventHash:
+          $ref: '#/components/schemas/Sha256'
+    AuditEventPage:
+      type: object
+      additionalProperties: false
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEventRecord'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+    AuditVerificationResult:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [valid, checkedEvents]
+          properties:
+            valid:
+              type: boolean
+              const: true
+            checkedEvents:
+              type: integer
+              minimum: 0
+        - type: object
+          additionalProperties: false
+          required: [valid, checkedEvents, failureIndex, reason]
+          properties:
+            valid:
+              type: boolean
+              const: false
+            checkedEvents:
+              type: integer
+              minimum: 0
+            failureIndex:
+              type: integer
+              minimum: 0
+            reason:
+              type: string
+              enum: [HASH_MISMATCH, BROKEN_LINK, OUT_OF_ORDER]
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status, checkedAt]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded, unavailable]
+        checkedAt:
+          $ref: '#/components/schemas/DateTime'
+        dependencies:
+          type: object
+          propertyNames:
+            type: string
+          additionalProperties:
+            type: string
+            enum: [ok, degraded, unavailable]
