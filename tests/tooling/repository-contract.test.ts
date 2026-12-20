@@ -28,7 +28,7 @@ describe('repository foundation', () => {
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter((line) => line && !line.startsWith('#'))
-      .map((line) => line.match(/^[A-Za-z_][A-Za-z0-9_]*\s*=\s*(.*)$/)?.[1])
+      .map((line) => line.match(/^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*(.*)$/)?.[1])
       .filter((value): value is string => value !== undefined);
 
     expect(assignments.length).toBeGreaterThan(0);
