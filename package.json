@@ -7,7 +7,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "build": "tsc --noEmit -p tsconfig.json",
+    "build": "tsc --noEmit false --outDir dist -p tsconfig.json",
     "validate:contracts": "tsc --noEmit -p packages/contracts/tsconfig.json"
   },
   "devDependencies": {

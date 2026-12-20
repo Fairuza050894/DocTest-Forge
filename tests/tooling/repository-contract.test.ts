@@ -24,8 +24,17 @@ describe('repository foundation', () => {
   });
 
   it('keeps environment examples placeholder-only', () => {
-    expect(exampleEnv).toMatch(/<[^<>]+>/);
-    expect(exampleEnv).not.toMatch(/(password|secret|token)\s*=\s*[^\s#<>]+/i);
+    const assignments = exampleEnv
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('#'))
+      .map((line) => line.match(/^[A-Za-z_][A-Za-z0-9_]*\s*=\s*(.*)$/)?.[1])
+      .filter((value): value is string => value !== undefined);
+
+    expect(assignments.length).toBeGreaterThan(0);
+    for (const value of assignments) {
+      expect(value).toMatch(/^<[^<>]+>$/);
+    }
   });
 
   it('enables strict TypeScript checks', () => {

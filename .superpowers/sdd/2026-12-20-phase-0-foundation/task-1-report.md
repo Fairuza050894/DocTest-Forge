@@ -24,3 +24,18 @@
 ## Concerns
 - The environment example intentionally contains only a placeholder. Apps and packages are minimal boundaries; no later domain features were implemented.
 - Initial registry access was refused; dependency installation later completed and frozen-lockfile verification passed. pnpm reports esbuild's install script ignored, as designed by its install-script policy; current checks pass without it.
+
+## Review fix round
+
+### Changed files
+- `tests/tooling/repository-contract.test.ts` — validate every non-comment assignment in `.env.example`; each value must be exactly a non-empty `<placeholder>` token.
+- `package.json` — `build` now emits compiled JavaScript and declarations to `dist` instead of repeating the no-emit typecheck.
+- `.superpowers/sdd/2026-12-20-phase-0-foundation/task-1-report.md` — this review-fix record.
+
+### Verification
+- `pnpm test tests/tooling/repository-contract.test.ts` — passed; 1 test file, 3 tests.
+- `pnpm typecheck` — passed (`tsc --noEmit -p tsconfig.json`, exit 0).
+- `pnpm build` — passed (`tsc --noEmit false --outDir dist -p tsconfig.json`, exit 0).
+
+### Commit
+- Review fixes: recorded in the commit containing this report update.
