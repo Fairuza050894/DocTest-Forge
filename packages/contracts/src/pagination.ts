@@ -6,17 +6,12 @@ export const ListPageQuerySchema = z.strictObject({
 });
 export type ListPageQuery = z.infer<typeof ListPageQuerySchema>;
 
-export const PaginationMetaSchema = z
-  .strictObject({
-    page: z.number().int().min(1),
-    pageSize: z.number().int().min(1).max(100),
-    totalItems: z.number().int().min(0),
-    totalPages: z.number().int().min(0),
-  })
-  .refine(
-    ({ totalItems, pageSize, totalPages }) => totalPages === Math.ceil(totalItems / pageSize),
-    'totalPages must match totalItems and pageSize',
-  );
+export const PaginationMetaSchema = z.strictObject({
+  page: z.number().int().min(1),
+  pageSize: z.number().int().min(1).max(100),
+  totalItems: z.number().int().min(0),
+  totalPages: z.number().int().min(0),
+});
 export type PaginationMeta = z.infer<typeof PaginationMetaSchema>;
 
 export const PageSchema = <T extends z.ZodType>(itemSchema: T) =>

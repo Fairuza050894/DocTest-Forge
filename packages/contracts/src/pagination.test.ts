@@ -9,7 +9,10 @@ describe('pagination contracts', () => {
       expect(ListPageQuerySchema.safeParse(query).success).toBe(false);
     }
   });
-  it('rejects inconsistent page totals', () => {
-    expect(PageSchema(z.string()).safeParse({ data: [], pagination: { page: 1, pageSize: 20, totalItems: 21, totalPages: 1 } }).success).toBe(false);
+  it('validates page metadata bounds for externally supplied pages', () => {
+    const page = { data: ['a'], pagination: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 } };
+    expect(PageSchema(z.string()).safeParse(page).success).toBe(true);
+    expect(PageSchema(z.string()).safeParse({ ...page, pagination: { ...page.pagination, pageSize: 0 } }).success).toBe(false);
+    expect(PageSchema(z.string()).safeParse({ ...page, pagination: { ...page.pagination, totalItems: -1 } }).success).toBe(false);
   });
 });
