@@ -38,4 +38,4 @@
 - `pnpm build` — passed (`tsc --noEmit false --outDir dist -p tsconfig.json`, exit 0).
 
 ### Commit
-- Review fixes: recorded in the commit containing this report update.
+- Review fixes: `d171d2d5180ea5aa03a9a1c751e4dbc2fafd7b8c` (`fix: enforce env placeholders and emit build output`).
