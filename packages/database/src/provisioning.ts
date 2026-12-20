@@ -19,6 +19,12 @@ export async function provisionRequestRole(pool: Pool, roleName: string): Promis
     await pool.query(
       `create role ${quoted} login nosuperuser nobypassrls nocreatedb nocreaterole`,
     );
+  } else {
+    // Fail closed: an existing role must not retain privileged attributes
+    // that bypass RLS or the audit-append-only revokes.
+    await pool.query(
+      `alter role ${quoted} login nosuperuser nobypassrls nocreatedb nocreaterole`,
+    );
   }
   await pool.query(`grant usage on schema public to ${quoted}`);
   await pool.query(

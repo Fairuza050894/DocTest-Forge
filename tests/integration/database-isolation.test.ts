@@ -10,6 +10,7 @@ import {
 import { createDisposableDatabase, type DisposableDatabase } from '../../packages/database/src/testing.js';
 import { configureDatabase } from '../../packages/database/src/client.js';
 import { migrate } from '../../packages/database/src/migrate.js';
+import { provisionRequestRole } from '../../packages/database/src/provisioning.js';
 import { createScopedRepositories } from '../../packages/database/src/scoped-repositories.js';
 
 interface Fixture {
@@ -143,6 +144,38 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await db?.cleanup();
+});
+
+describe('request role provisioning', () => {
+  it('strips privileged attributes from an existing request role', async () => {
+    const fresh = await createDisposableDatabase();
+    try {
+      await fresh.pool.query(
+        `alter role ${fresh.appRole} superuser bypassrls createdb createrole`,
+      );
+      await provisionRequestRole(fresh.pool, fresh.appRole);
+      const { rows } = await fresh.pool.query<{
+        rolsuper: boolean;
+        rolbypassrls: boolean;
+        rolcreatedb: boolean;
+        rolcreaterole: boolean;
+        rolcanlogin: boolean;
+      }>(
+        `select rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, rolcanlogin
+         from pg_roles where rolname = $1`,
+        [fresh.appRole],
+      );
+      expect(rows[0]).toMatchObject({
+        rolsuper: false,
+        rolbypassrls: false,
+        rolcreatedb: false,
+        rolcreaterole: false,
+        rolcanlogin: true,
+      });
+    } finally {
+      await fresh.cleanup();
+    }
+  });
 });
 
 describe('migration runner', () => {
