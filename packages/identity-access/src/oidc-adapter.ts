@@ -114,6 +114,7 @@ const DEFAULT_ALLOWED_ALGORITHMS = [
 const ASYMMETRIC_ALGORITHM = /^(?:RS(?:256|384|512)|PS(?:256|384|512)|ES(?:256|384|512)|EdDSA)$/;
 const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_LOGIN_TIMEOUT_MS = 15 * 60 * 1000;
+const DISCOVERY_TIMEOUT_MS = 5000;
 
 function oidcError(code: IdentityAccessErrorCode, message: string, cause?: unknown): IdentityAccessError {
   return new IdentityAccessError(code, message, cause === undefined ? undefined : { cause });
@@ -381,6 +382,7 @@ export class OidcAdapter implements IdentityProvider {
         method: 'GET',
         headers: { accept: 'application/json' },
         redirect: 'error',
+        signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
       });
     } catch (cause) {
       throw oidcError('OIDC_DISCOVERY_FAILED', 'OIDC discovery request failed', cause);

@@ -241,8 +241,9 @@ export class SessionService {
     const tenantParsed = TenantIdSchema.safeParse(match[1]);
     if (!tenantParsed.success) return null;
     const tenantId = tenantParsed.data;
-    const sessionRowId = match[2]!;
-    if (!/^[0-9a-f-]{36}$/.test(sessionRowId)) return null;
+    const sessionRowParsed = z.uuid().safeParse(match[2]);
+    if (!sessionRowParsed.success) return null;
+    const sessionRowId = sessionRowParsed.data;
     const tokenHash = sha256Hex(token);
 
     return this.runInTenant(tenantId, async (client) => {
@@ -318,7 +319,9 @@ function parseSessionHandle(
   if (!match) return null;
   const tenantId = TenantIdSchema.safeParse(match[1]);
   if (!tenantId.success) return null;
-  return { tenantId: tenantId.data, sessionRowId: match[2]! };
+  const sessionRowParsed = z.uuid().safeParse(match[2]);
+  if (!sessionRowParsed.success) return null;
+  return { tenantId: tenantId.data, sessionRowId: sessionRowParsed.data };
 }
 
 function sha256Hex(value: string): string {

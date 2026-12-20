@@ -227,4 +227,16 @@ describe('SessionService configuration and lifecycle', () => {
       await expect(service.resolve(token)).resolves.toBeNull();
     }
   });
+
+  it('fails closed for non-UUID session row identifiers without querying PostgreSQL', async () => {
+    const { service, queries } = setupService();
+    const fakeRow = '------------------------------------';
+    const token = `v1.${tenantId}.${fakeRow}.${'s'.repeat(43)}`;
+    await expect(service.resolve(token)).resolves.toBeNull();
+    expect(queries).toHaveLength(0);
+    await expect(service.revoke(`sess_${tenantId}_${fakeRow}`)).rejects.toMatchObject({
+      code: 'INVALID_SESSION_ID',
+    });
+    expect(queries).toHaveLength(0);
+  });
 });

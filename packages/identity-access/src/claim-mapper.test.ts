@@ -177,6 +177,14 @@ describe('claim mapping', () => {
     ).rejects.toMatchObject({ code: 'IDENTITY_EMAIL_REQUIRED' });
   });
 
+  it('normalizes verified email case before querying the lowercase database column', async () => {
+    const fake = fakeRunInTenant({ user: userRow, memberships: membershipRows });
+    const mapper = new ClaimMapper({ runInTenant: fake.runInTenant });
+    await mapper.resolve({ ...verified, email: 'Alice@Example.test' });
+    const userQuery = fake.calls.find((call) => /from users/i.test(call.sql));
+    expect(userQuery?.params).toEqual([tenantId, 'alice@example.test']);
+  });
+
   it('validates the verified identity shape and rejects malformed input', async () => {
     const fake = fakeRunInTenant({ user: userRow, memberships: membershipRows });
     const mapper = new ClaimMapper({ runInTenant: fake.runInTenant });

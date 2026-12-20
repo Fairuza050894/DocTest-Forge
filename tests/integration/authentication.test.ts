@@ -293,8 +293,13 @@ describe('server-side sessions with real PostgreSQL', () => {
     await expect(service.resolve('v1.unknown.signature')).resolves.toBeNull();
     await expect(service.resolve('')).resolves.toBeNull();
 
-    const [version, sessionId, secret] = session.token.split('.') as [string, string, string];
-    const forged = [version, sessionId, `${secret.slice(0, -2)}AA`].join('.');
+    const [version, tenantId, sessionRowId, secret] = session.token.split('.') as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    const forged = [version, tenantId, sessionRowId, `${secret.slice(0, -2)}AA`].join('.');
     await expect(service.resolve(forged)).resolves.toBeNull();
 
     const shortLived = createSessionService({
@@ -337,9 +342,14 @@ describe('server-side sessions with real PostgreSQL', () => {
     await expect(service.resolve(foreign.token)).resolves.toMatchObject({ userId: fx.otherUserId });
 
     const aliceSession = await service.create(dbIdentity());
-    const [version, , secret] = aliceSession.token.split('.');
+    const [version, , sessionRowId, secret] = aliceSession.token.split('.') as [
+      string,
+      string,
+      string,
+      string,
+    ];
     const foreignPrefix = foreign.token.split('.')[1];
-    const crossTenantToken = [version, foreignPrefix, secret].join('.');
+    const crossTenantToken = [version, foreignPrefix, sessionRowId, secret].join('.');
     await expect(service.resolve(crossTenantToken)).resolves.toBeNull();
   });
 });

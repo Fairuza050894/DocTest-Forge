@@ -105,7 +105,10 @@ export class DevelopmentAdapter implements IdentityProvider {
             identity.displayName.length > 120)) ||
         (identity.tenantHints !== undefined &&
           (!Array.isArray(identity.tenantHints) ||
-            identity.tenantHints.some((hint) => typeof hint !== 'string' || hint.length === 0)))
+            identity.tenantHints.length > 20 ||
+            identity.tenantHints.some(
+              (hint) => typeof hint !== 'string' || hint.length === 0 || hint.length > 120,
+            )))
       ) {
         throw devError('DEV_IDENTITY_CONFIG_INVALID', 'development identity configuration is invalid');
       }

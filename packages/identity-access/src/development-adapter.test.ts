@@ -41,6 +41,18 @@ describe('development identity adapter', () => {
         identities: [{ ...identity, email: 'invalid' }],
       }),
     ).toThrow(expect.objectContaining({ code: 'DEV_IDENTITY_CONFIG_INVALID' }));
+    expect(() =>
+      createDevelopmentAdapter({
+        nodeEnv: 'test',
+        identities: [{ ...identity, tenantHints: Array.from({ length: 21 }, (_, i) => `t-${i}`) }],
+      }),
+    ).toThrow(expect.objectContaining({ code: 'DEV_IDENTITY_CONFIG_INVALID' }));
+    expect(() =>
+      createDevelopmentAdapter({
+        nodeEnv: 'test',
+        identities: [{ ...identity, tenantHints: ['h'.repeat(121)] }],
+      }),
+    ).toThrow(expect.objectContaining({ code: 'DEV_IDENTITY_CONFIG_INVALID' }));
   });
 
   it('returns a visibly non-production login redirect', async () => {

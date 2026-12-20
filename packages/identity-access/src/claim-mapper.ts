@@ -136,6 +136,8 @@ export class ClaimMapper {
     tenantId: TenantId,
     identity: VerifiedIdentity,
   ): Promise<MappedIdentity | null> {
+    if (!identity.email) return null;
+    const normalizedEmail = identity.email.toLowerCase();
     return this.runInTenant(tenantId, async (client) => {
       const userResult = await client.query<UserRow>(
         `select u.id, u.tenant_id, u.email, u.display_name,
@@ -143,7 +145,7 @@ export class ClaimMapper {
          from users u
          join tenants t on t.id = u.tenant_id
          where u.tenant_id = $1 and u.email = $2`,
-        [tenantId, identity.email],
+        [tenantId, normalizedEmail],
       );
       const user = userResult.rows[0];
       if (!user) return null;
