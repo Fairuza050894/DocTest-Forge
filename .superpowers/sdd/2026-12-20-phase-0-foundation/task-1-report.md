@@ -19,7 +19,7 @@
 
 ## Commit SHA(s)
 - Foundation: `d804ae8748e6e6cb99977976261a1fd161b1e219` (`initialize doctest forge monorepo`).
-- This report is committed separately; its SHA is reported in the completion message.
+- Report: `cb2d14e519dc8145a86961d997e86fa46b830810` (`document task 1 foundation verification`).
 
 ## Concerns
 - The environment example intentionally contains only a placeholder. Apps and packages are minimal boundaries; no later domain features were implemented.
