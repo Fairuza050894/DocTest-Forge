@@ -39,3 +39,29 @@
 
 ### Commit
 - Review fixes: `d171d2d5180ea5aa03a9a1c751e4dbc2fafd7b8c` (`fix: enforce env placeholders and emit build output`).
+
+## Re-review fix round
+
+### Changed files
+- `tests/tooling/repository-contract.test.ts` — parse optional `export` prefixes so exported assignments are validated like ordinary assignments; comments remain ignored.
+
+### Verification
+- Command: `pnpm test tests/tooling/repository-contract.test.ts`
+- Exact output:
+  ```text
+  > doctest-forge@0.1.0 test /Users/user/Projects/DocTest-Forge-repo
+  > vitest run tests/tooling/repository-contract.test.ts
+
+
+   RUN  v3.2.4 /Users/user/Projects/DocTest-Forge-repo
+
+   ✓ tests/tooling/repository-contract.test.ts (3 tests) 2ms
+
+   Test Files  1 passed (1)
+       Tests  3 passed (3)
+   Start at  11:32:25
+   Duration  254ms (transform 20ms, setup 0ms, collect 14ms, tests 2ms, environment 0ms, prepare 53ms)
+  ```
+
+### Commit
+- `84d5a02a42a8312db4398eef10ab14882736381f` (`fix: parse exported env assignments`).
