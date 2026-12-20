@@ -1,0 +1,26 @@
+# Task 1 — Repository foundation
+
+## Changed files
+- Root workspace/tooling: `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `tsconfig.json`, `.editorconfig`, `.gitignore`, `.env.example`, `eslint.config.mjs`, `prettier.config.mjs`, `vitest.config.ts`.
+- Workspace boundaries and entrypoints: `apps/{web,api,worker}/package.json`, `apps/{web,api,worker}/src/index.ts`, `packages/{contracts,config,platform}/package.json`, `packages/{contracts,config,platform}/src/index.ts`; `packages/contracts/tsconfig.json`.
+- Repository contract: `tests/tooling/repository-contract.test.ts`.
+
+## RED test
+- Command: `pnpm run test -- tests/tooling/repository-contract.test.ts`
+- Result: failed as expected before foundation existed: `ERR_PNPM_NO_SCRIPT` / missing `test` script.
+
+## GREEN verification
+- `pnpm install --frozen-lockfile` — passed.
+- `pnpm lint` — passed.
+- `pnpm typecheck` — passed.
+- `pnpm test tests/tooling/repository-contract.test.ts` — passed (1 file, 3 tests).
+- `pnpm build` — passed.
+- `pnpm validate:contracts` — passed.
+
+## Commit SHA(s)
+- Foundation: `d804ae8748e6e6cb99977976261a1fd161b1e219` (`initialize doctest forge monorepo`).
+- This report is committed separately; its SHA is reported in the completion message.
+
+## Concerns
+- The environment example intentionally contains only a placeholder. Apps and packages are minimal boundaries; no later domain features were implemented.
+- Initial registry access was refused; dependency installation later completed and frozen-lockfile verification passed. pnpm reports esbuild's install script ignored, as designed by its install-script policy; current checks pass without it.
