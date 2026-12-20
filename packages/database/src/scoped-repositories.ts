@@ -481,11 +481,11 @@ export function createScopedRepositories(contextInput: TenantContext): ScopedRep
           const values: unknown[] = [context.tenantId];
           if (context.workspaceId) {
             values.push(context.workspaceId);
-            conditions.push(`workspace_id = $${values.length}`);
+            conditions.push(`(workspace_id is null or workspace_id = $${values.length})`);
           }
           if (context.projectId) {
             values.push(context.projectId);
-            conditions.push(`project_id = $${values.length}`);
+            conditions.push(`(project_id is null or project_id = $${values.length})`);
           }
           const { rows } = await client.query<MembershipRow>(
             `select ${MEMBERSHIP_COLUMNS} from memberships

@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node -e \"require('node:fs').cpSync('migrations', 'dist/migrations', { recursive: true })\"",
+    "db:setup": "node dist/seed.js"
+  },
   "dependencies": {
     "@doctest-forge/contracts": "workspace:*",
     "pg": "^8.16.3",

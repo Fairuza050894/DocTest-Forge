@@ -77,6 +77,12 @@ export async function seedSystemRoles(pool: Pool): Promise<void> {
         [permission],
       );
     }
+    // System role grants converge on the fixed matrix: stale grants are
+    // removed so a permission dropped from the matrix cannot linger.
+    await client.query(
+      `delete from role_permissions
+       where role_id in (select id from roles where is_system = true)`,
+    );
     for (const role of SYSTEM_ROLES) {
       for (const permission of ROLE_PERMISSIONS[role]) {
         await client.query(

@@ -9,6 +9,7 @@ import {
 } from '../../packages/contracts/src/index.js';
 import { createDisposableDatabase, type DisposableDatabase } from '../../packages/database/src/testing.js';
 import { configureDatabase } from '../../packages/database/src/client.js';
+import { migrate } from '../../packages/database/src/migrate.js';
 import { createScopedRepositories } from '../../packages/database/src/scoped-repositories.js';
 
 interface Fixture {
@@ -144,6 +145,21 @@ afterAll(async () => {
   await db?.cleanup();
 });
 
+describe('migration runner', () => {
+  it('serializes concurrent migration runs on a fresh database', async () => {
+    const fresh = await createDisposableDatabase({ migrate: false, provisionAppRole: false });
+    try {
+      await Promise.all([migrate(fresh.pool), migrate(fresh.pool), migrate(fresh.pool)]);
+      const { rows } = await fresh.pool.query<{ count: string }>(
+        `select count(*) from schema_migrations`,
+      );
+      expect(Number(rows[0]?.count)).toBeGreaterThan(0);
+    } finally {
+      await fresh.cleanup();
+    }
+  });
+});
+
 describe('scoped repositories', () => {
   const context = () => ({
     tenantId: TenantIdSchema.parse(fx.tenantId),
@@ -229,6 +245,20 @@ describe('scoped repositories', () => {
     );
   });
 
+  it('includes tenant-level memberships in workspace-scoped lookups', async () => {
+    const roleId = (
+      await db.pool.query<{ id: string }>(`select id from roles where name = 'Platform Admin'`)
+    ).rows[0]!.id;
+    await db.pool.query(
+      `insert into memberships (tenant_id, user_id, role_id) values ($1, $2, $3)`,
+      [fx.tenantId, fx.userId, roleId],
+    );
+    const repos = createScopedRepositories(context());
+    const memberships = await repos.memberships.list();
+    expect(memberships.some((row) => row.workspaceId === null)).toBe(true);
+    expect(memberships.every((row) => row.tenantId === fx.tenantId)).toBe(true);
+  });
+
   it('rejects malformed tenant context', () => {
     expect(() =>
       createScopedRepositories({
@@ -236,6 +266,13 @@ describe('scoped repositories', () => {
         actorId: UserIdSchema.parse(fx.userId),
       }),
     ).toThrow();
+    expect(() =>
+      createScopedRepositories({
+        tenantId: TenantIdSchema.parse(fx.tenantId),
+        projectId: ProjectIdSchema.parse(fx.projectId),
+        actorId: UserIdSchema.parse(fx.userId),
+      }),
+    ).toThrow(/workspaceId/);
   });
 });
 

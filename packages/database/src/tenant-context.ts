@@ -10,12 +10,17 @@ import {
   type WorkspaceId,
 } from '@doctest-forge/contracts';
 
-export const TenantContextSchema = z.strictObject({
-  tenantId: TenantIdSchema,
-  workspaceId: WorkspaceIdSchema.optional(),
-  projectId: ProjectIdSchema.optional(),
-  actorId: UserIdSchema,
-});
+export const TenantContextSchema = z
+  .strictObject({
+    tenantId: TenantIdSchema,
+    workspaceId: WorkspaceIdSchema.optional(),
+    projectId: ProjectIdSchema.optional(),
+    actorId: UserIdSchema,
+  })
+  .refine((context) => !context.projectId || Boolean(context.workspaceId), {
+    message: 'workspaceId is required when projectId is set',
+    path: ['workspaceId'],
+  });
 
 export interface TenantContext {
   tenantId: TenantId;

@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { migrate } from './migrate.js';
+import { provisionRequestRole, quoteIdentifier } from './provisioning.js';
 import { seedSystemRoles } from './seed.js';
 
 const DEFAULT_ADMIN_URL = 'postgresql://localhost:5432/postgres';
 
 export interface DisposableDatabase {
   readonly name: string;
+  readonly connectionString: string;
   readonly appRole: string;
   /** Cluster-level administrative connection; migrations, DB lifecycle only. */
   readonly clusterAdminPool: Pool;
@@ -17,6 +19,12 @@ export interface DisposableDatabase {
   cleanup(): Promise<void>;
 }
 
+export interface DisposableDatabaseOptions {
+  migrate?: boolean;
+  seed?: boolean;
+  provisionAppRole?: boolean;
+}
+
 function adminUrl(): string {
   const value = process.env.TEST_DATABASE_ADMIN_URL ?? DEFAULT_ADMIN_URL;
   if (!/^postgres(ql)?:\/\//.test(value)) {
@@ -25,48 +33,36 @@ function adminUrl(): string {
   return value;
 }
 
-function quoteIdentifier(value: string): string {
-  if (!/^[a-z][a-z0-9_]{0,62}$/.test(value)) {
-    throw new Error('unsafe generated identifier');
-  }
-  return `"${value}"`;
-}
-
 function databaseUrl(base: URL, name: string): string {
   const url = new URL(base.toString());
   url.pathname = `/${name}`;
   return url.toString();
 }
 
-export async function createDisposableDatabase(): Promise<DisposableDatabase> {
+export async function createDisposableDatabase(
+  options: DisposableDatabaseOptions = {},
+): Promise<DisposableDatabase> {
   const suffix = `${process.pid}_${Date.now().toString(36)}_${randomUUID().slice(0, 8)}`;
   const name = `doctest_forge_test_${suffix}`;
   const appRole = `doctest_forge_app_${suffix}`;
   const base = new URL(adminUrl());
   const clusterAdminPool = new Pool({ connectionString: base.toString() });
   await clusterAdminPool.query(`CREATE DATABASE ${quoteIdentifier(name)}`);
-  const pool = new Pool({ connectionString: databaseUrl(base, name) });
+  const connectionString = databaseUrl(base, name);
+  const pool = new Pool({ connectionString });
   try {
-    await migrate(pool);
-    await seedSystemRoles(pool);
-    await clusterAdminPool.query(
-      `CREATE ROLE ${quoteIdentifier(appRole)} LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`,
-    );
-    const quotedRole = quoteIdentifier(appRole);
-    await pool.query(`GRANT USAGE ON SCHEMA public TO ${quotedRole}`);
-    await pool.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${quotedRole}`);
-    await pool.query(`REVOKE ALL ON TABLE schema_migrations FROM ${quotedRole}`);
-    await pool.query(`REVOKE UPDATE, DELETE ON TABLE audit_events FROM ${quotedRole}`);
-    await pool.query(
-      `REVOKE INSERT, UPDATE, DELETE ON TABLE roles, permissions, role_permissions FROM ${quotedRole}`,
-    );
-    await pool.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${quotedRole}`);
-    const appUrl = new URL(databaseUrl(base, name));
+    if (options.migrate !== false) {
+      await migrate(pool);
+      if (options.seed !== false) await seedSystemRoles(pool);
+      if (options.provisionAppRole !== false) await provisionRequestRole(pool, appRole);
+    }
+    const appUrl = new URL(connectionString);
     appUrl.username = appRole;
     appUrl.password = '';
     const appPool = new Pool({ connectionString: appUrl.toString() });
     return {
       name,
+      connectionString,
       appRole,
       clusterAdminPool,
       pool,

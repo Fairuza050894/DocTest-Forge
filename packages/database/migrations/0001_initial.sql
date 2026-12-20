@@ -122,10 +122,12 @@ create table audit_events (
   event_hash char(64) not null,
   created_at timestamptz not null default now(),
   foreign key (tenant_id, workspace_id) references workspaces (tenant_id, id),
-  foreign key (tenant_id, project_id) references projects (tenant_id, id),
+  foreign key (tenant_id, workspace_id, project_id)
+    references projects (tenant_id, workspace_id, id),
   foreign key (tenant_id, actor_id) references users (tenant_id, id),
   unique (tenant_id, sequence),
   unique (tenant_id, id),
+  check (project_id is null or workspace_id is not null),
   check (previous_hash is null or previous_hash ~ '^[a-f0-9]{64}$'),
   check (event_hash ~ '^[a-f0-9]{64}$')
 );

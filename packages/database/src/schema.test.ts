@@ -89,6 +89,38 @@ describe('database schema', () => {
     expect(rows.every((row) => row.forced)).toBe(true);
   });
 
+  it('rejects an audit event whose project is in another workspace', async () => {
+    const tenant = await db.pool.query<{ id: string }>(
+      `insert into tenants (slug, name) values ('audit-tenant', 'Audit') returning id`,
+    );
+    const tenantId = tenant.rows[0]!.id;
+    const user = await db.pool.query<{ id: string }>(
+      `insert into users (tenant_id, email, display_name) values ($1, 'a@example.test', 'A') returning id`,
+      [tenantId],
+    );
+    const first = await db.pool.query<{ id: string }>(
+      `insert into workspaces (tenant_id, slug, name) values ($1, 'one', 'One') returning id`,
+      [tenantId],
+    );
+    const second = await db.pool.query<{ id: string }>(
+      `insert into workspaces (tenant_id, slug, name) values ($1, 'two', 'Two') returning id`,
+      [tenantId],
+    );
+    const project = await db.pool.query<{ id: string }>(
+      `insert into projects (tenant_id, workspace_id, name) values ($1, $2, 'P') returning id`,
+      [tenantId, first.rows[0]!.id],
+    );
+    await expect(
+      db.pool.query(
+        `insert into audit_events
+           (tenant_id, sequence, workspace_id, project_id, actor_id, action, target_type,
+            target_id, occurred_at, request_id, event_hash)
+         values ($1, 1, $2, $3, $4, 'x', 'project', 'p', now(), 'r', $5)`,
+        [tenantId, second.rows[0]!.id, project.rows[0]!.id, user.rows[0]!.id, 'a'.repeat(64)],
+      ),
+    ).rejects.toThrow(/foreign key/i);
+  });
+
   it('seeds the fixed system roles and their permissions', async () => {
     const roles = await db.pool.query<{ name: string }>(`select name from roles order by name`);
     expect(roles.rows.map((row) => row.name)).toEqual(
