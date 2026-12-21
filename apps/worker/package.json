@@ -1,0 +1,11 @@
+{
+  "name": "@doctest-forge/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@doctest-forge/config": "workspace:*",
+    "@doctest-forge/platform": "workspace:*"
+  }
+}

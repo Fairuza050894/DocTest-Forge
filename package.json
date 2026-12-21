@@ -1,0 +1,27 @@
+{
+  "name": "doctest-forge",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.30.3",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "build": "tsc --noEmit false --outDir dist -p tsconfig.json",
+    "validate:contracts": "tsc --noEmit -p packages/contracts/tsconfig.json",
+    "bundle": "node scripts/bundle.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "@types/node": "^22.15.30",
+    "@types/pg": "^8.15.5",
+    "eslint": "^9.39.1",
+    "pg": "^8.16.3",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1",
+    "esbuild": "^0.28.2"
+  }
+}

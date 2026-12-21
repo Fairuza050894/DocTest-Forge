@@ -1,0 +1,298 @@
+import { randomUUID } from 'node:crypto';
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
+import { AuthController } from '../auth/auth.controller.js';
+import { AuditController } from '../audit/audit.controller.js';
+import { HealthController } from '../health/health.controller.js';
+import { ProjectsController } from '../projects/projects.controller.js';
+import {
+  ApiError,
+  IdempotencyConflictError,
+  IdempotencyInFlightError,
+  IdempotencyKeyRequiredError,
+  RateLimitError,
+  toErrorResponse,
+} from './error-filter.js';
+import {
+  hashRequest,
+  scopeIdempotencyKey,
+  type IdempotencyStore,
+  type StoredResponse,
+} from '@doctest-forge/platform';
+
+export interface RateLimitHook {
+  /** Returns false when the request should be rejected with 429. */
+  consume(key: string): boolean | Promise<boolean>;
+}
+
+export interface ApiServerOptions {
+  authController: AuthController;
+  projectsController: ProjectsController;
+  auditController?: AuditController;
+  healthController?: HealthController;
+  idempotency?: IdempotencyStore;
+  allowedOrigins: readonly string[];
+  rateLimit?: RateLimitHook;
+  requestIdFactory?: () => string;
+  bodyLimitBytes?: number;
+}
+
+const DEFAULT_BODY_LIMIT = 1024 * 1024;
+const CSRF_HEADER = 'x-csrf-token';
+
+const SECURITY_HEADERS: Record<string, string> = {
+  'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'cache-control': 'no-store',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+interface RequestContext {
+  requestId: string;
+  ip: string;
+}
+
+/**
+ * Minimal Node HTTP transport around the controllers. It owns cross-cutting
+ * concerns only: security headers, explicit CORS, CSRF for cookie-backed
+ * mutations, correlation IDs, rate limiting, body limits, and the error
+ * envelope.
+ */
+export function createApiServer(options: ApiServerOptions): Server {
+  const requestIdFactory = options.requestIdFactory ?? (() => randomUUID());
+  const bodyLimit = options.bodyLimitBytes ?? DEFAULT_BODY_LIMIT;
+
+  const handler = async (
+    request: IncomingMessage,
+    response: ServerResponse,
+    context: RequestContext,
+  ): Promise<void> => {
+    const url = new URL(request.url ?? '/', 'http://api.invalid');
+    const method = request.method ?? 'GET';
+    const origin = firstHeader(request.headers.origin);
+    const headers: Record<string, string> = {
+      ...SECURITY_HEADERS,
+      'x-request-id': context.requestId,
+    };
+    if (origin && options.allowedOrigins.includes(origin)) {
+      headers['access-control-allow-origin'] = origin;
+      headers['access-control-allow-credentials'] = 'true';
+      headers.vary = 'Origin';
+    } else if (origin) {
+      const error = toErrorResponse(new ApiError(403, 'CORS_ORIGIN_DENIED', 'Origin is not allowed'));
+      writeJson(response, error.status, error.body, headers);
+      return;
+    }
+    if (method === 'OPTIONS') {
+      headers['access-control-allow-methods'] = 'GET, POST, OPTIONS';
+      headers['access-control-allow-headers'] = `content-type, ${CSRF_HEADER}, x-request-id`;
+      headers['access-control-max-age'] = '600';
+      response.writeHead(204, headers);
+      response.end();
+      return;
+    }
+
+    if (options.rateLimit && !(await options.rateLimit.consume(context.ip))) {
+      const error = toErrorResponse(new RateLimitError());
+      headers['retry-after'] = '60';
+      writeJson(response, error.status, error.body, headers);
+      return;
+    }
+
+    const csrfToken = firstHeader(request.headers[CSRF_HEADER]);
+
+    try {
+      const body =
+        method === 'POST' || method === 'PUT' || method === 'PATCH'
+          ? await readJsonBody(request, bodyLimit)
+          : undefined;
+      const result = await route({
+        method,
+        pathname: url.pathname,
+        query: Object.fromEntries(url.searchParams),
+        headers: request.headers,
+        body,
+        csrfToken,
+        idempotencyKey: firstHeader(request.headers['idempotency-key']),
+      });
+      writeJson(response, result.status, result.body, { ...headers, ...result.headers });
+    } catch (error) {
+      const rendered = toErrorResponse(error);
+      writeJson(response, rendered.status, rendered.body, headers);
+    }
+  };
+
+  return createServer((request, response) => {
+    const context = {
+      requestId: requestIdFactory(),
+      ip: request.socket.remoteAddress ?? 'unknown',
+    };
+    void handler(request, response, context).catch(() => {
+      if (!response.headersSent) {
+        response.writeHead(500, { 'content-type': 'application/json' });
+      }
+      response.end();
+    });
+  });
+
+  async function route(input: {
+    method: string;
+    pathname: string;
+    query: Record<string, string>;
+    headers: IncomingMessage['headers'];
+    body: unknown;
+    csrfToken: string | undefined;
+    idempotencyKey: string | undefined;
+  }): Promise<{
+    status: number;
+    body?: unknown;
+    headers?: Record<string, string>;
+  }> {
+    const request = {
+      method: input.method,
+      url: input.pathname,
+      headers: input.headers as Record<string, string | string[] | undefined>,
+      body: input.body,
+      csrfToken: input.csrfToken,
+    };
+    if (input.pathname === '/api/v1/health' && input.method === 'GET') {
+      if (!options.healthController) {
+        return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route not found' } } };
+      }
+      return options.healthController.liveness();
+    }
+    if (input.pathname === '/api/v1/ready' && input.method === 'GET') {
+      if (!options.healthController) {
+        return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route not found' } } };
+      }
+      return options.healthController.readiness();
+    }
+    if (input.pathname === '/api/v1/me' && input.method === 'GET') {
+      return options.authController.currentUser(request);
+    }
+    if (input.pathname === '/api/v1/auth/logout' && input.method === 'POST') {
+      return options.authController.logout(request);
+    }
+    if (input.pathname === '/api/v1/projects' && input.method === 'POST') {
+      const context = await options.authController.authenticate(request);
+      options.authController.assertCsrf(request, context);
+      return runIdempotent(
+        {
+          ...input,
+          idempotencyKey: input.idempotencyKey
+            ? scopeIdempotencyKey(
+                `${context.session.tenantId}:${context.session.userId}`,
+                input.idempotencyKey,
+              )
+            : undefined,
+        },
+        () => options.projectsController.create(input.body, context),
+      );
+    }
+    const projectMatch = /^\/api\/v1\/projects\/([^/]+)$/.exec(input.pathname);
+    if (input.method === 'GET' && projectMatch) {
+      const context = await options.authController.authenticate(request);
+      return options.projectsController.getById(decodeURIComponent(projectMatch[1]!), context);
+    }
+    if (input.pathname === '/api/v1/projects' && input.method === 'GET') {
+      const context = await options.authController.authenticate(request);
+      return options.projectsController.list(input.query, context);
+    }
+    if (input.pathname === '/api/v1/audit-events' && input.method === 'GET') {
+      if (!options.auditController) {
+        return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route not found' } } };
+      }
+      const context = await options.authController.authenticate(request);
+      return options.auditController.list(input.query, context, false);
+    }
+    if (input.pathname === '/api/v1/audit-events/verify' && input.method === 'GET') {
+      if (!options.auditController) {
+        return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route not found' } } };
+      }
+      const context = await options.authController.authenticate(request);
+      return options.auditController.list(input.query, context, true);
+    }
+    return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route not found' } } };
+  }
+
+  async function runIdempotent(
+    input: { idempotencyKey?: string; method: string; pathname: string; body: unknown },
+    execute: () => Promise<{
+      status: number;
+      body?: unknown;
+      headers?: Record<string, string>;
+    }>,
+  ): Promise<{ status: number; body?: unknown; headers?: Record<string, string> }> {
+    const store = options.idempotency;
+    if (!store) return execute();
+    const key = input.idempotencyKey;
+    if (!key) throw new IdempotencyKeyRequiredError();
+    const requestHash = hashRequest(input.method, input.pathname, input.body);
+    const claim = await store.claim(key, requestHash);
+    if ('conflict' in claim) throw new IdempotencyConflictError();
+    if ('inFlight' in claim) throw new IdempotencyInFlightError();
+    if (!claim.claimed && claim.response) {
+      return {
+        status: claim.response.status,
+        body: claim.response.body,
+        headers: { ...claim.response.headers, 'idempotent-replayed': 'true' },
+      };
+    }
+    const result = await execute();
+    const stored: StoredResponse = {
+      status: result.status,
+      body: result.body,
+      headers: result.headers,
+    };
+    await store.complete(key, stored);
+    return result;
+  }
+}
+
+async function readJsonBody(request: IncomingMessage, limit: number): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.length;
+    if (size > limit) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'Request body is too large');
+    chunks.push(buffer);
+  }
+  if (chunks.length === 0) return undefined;
+  const raw = Buffer.concat(chunks).toString('utf8');
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    throw new ApiError(400, 'INVALID_JSON', 'Request body must be valid JSON');
+  }
+}
+
+function firstHeader(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function writeJson(
+  response: ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Record<string, string>,
+): void {
+  if (status === 204 || body === undefined) {
+    response.writeHead(status, headers);
+    response.end();
+    return;
+  }
+  const payload = JSON.stringify(body);
+  response.writeHead(status, {
+    ...headers,
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(payload).toString(),
+  });
+  response.end(payload);
+}
