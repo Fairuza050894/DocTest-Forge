@@ -7,6 +7,7 @@ import {
 } from 'node:http';
 import { AuthController } from '../auth/auth.controller.js';
 import { AuditController } from '../audit/audit.controller.js';
+import { HealthController } from '../health/health.controller.js';
 import { ProjectsController } from '../projects/projects.controller.js';
 import {
   ApiError,
@@ -27,6 +28,7 @@ export interface ApiServerOptions {
   authController: AuthController;
   projectsController: ProjectsController;
   auditController?: AuditController;
+  healthController?: HealthController;
   idempotency?: IdempotencyStore;
   allowedOrigins: readonly string[];
   rateLimit?: RateLimitHook;
@@ -158,6 +160,18 @@ export function createApiServer(options: ApiServerOptions): Server {
       body: input.body,
       csrfToken: input.csrfToken,
     };
+    if (input.pathname === '/api/v1/health' && input.method === 'GET') {
+      if (!options.healthController) {
+        return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route not found' } } };
+      }
+      return options.healthController.liveness();
+    }
+    if (input.pathname === '/api/v1/ready' && input.method === 'GET') {
+      if (!options.healthController) {
+        return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route not found' } } };
+      }
+      return options.healthController.readiness();
+    }
     if (input.pathname === '/api/v1/me' && input.method === 'GET') {
       return options.authController.currentUser(request);
     }
