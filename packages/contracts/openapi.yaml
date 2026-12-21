@@ -204,6 +204,256 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
+  /api/v1/projects/{projectId}/sources:
+    get:
+      operationId: listSources
+      tags: [intake]
+      summary: List sources in a project
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+      responses:
+        '200':
+          description: A page of sources visible to the caller.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Source'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+    post:
+      operationId: uploadSource
+      tags: [intake]
+      summary: Upload a source document into a project
+      description: |
+        Accepts a base64 body under the size limit and queues ingestion.
+        Requires an Idempotency-Key header scoped to the authenticated tenant
+        and user. Identical content deduplicates per project.
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+            pattern: '^[A-Za-z0-9._:-]+$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadSourceRequest'
+      responses:
+        '201':
+          description: The created source; ingestion is queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Source'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          description: The upload exceeds the size limit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+  /api/v1/sources/{sourceId}:
+    get:
+      operationId: getSource
+      tags: [intake]
+      summary: Read one source
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SourceId'
+      responses:
+        '200':
+          description: The source.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Source'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deleteSource
+      tags: [intake]
+      summary: Request source deletion
+      description: |
+        Deletes artifacts, chunks, links, jobs, and the source in one workflow.
+        A source under legal hold cannot be deleted.
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SourceId'
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+            pattern: '^[A-Za-z0-9._:-]+$'
+      responses:
+        '202':
+          description: Deletion accepted and recorded in the audit chain.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The source is under legal hold.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/v1/sources/{sourceId}/chunks:
+    get:
+      operationId: listSourceChunks
+      tags: [intake]
+      summary: List source chunks
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SourceId'
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+      responses:
+        '200':
+          description: A page of chunks in ordinal order.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SourceChunk'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/sources/{sourceId}/verify:
+    get:
+      operationId: verifySourceProvenance
+      tags: [intake]
+      summary: Verify source provenance
+      description: Recomputes chunk and artifact hashes and reports per-chunk failures.
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SourceId'
+        - name: verify
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ['true', 'false']
+      responses:
+        '200':
+          description: The verification result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceVerification'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/ingestion-jobs/{jobId}:
+    get:
+      operationId: getIngestionJob
+      tags: [intake]
+      summary: Read ingestion job status
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/IngestionJobId'
+      responses:
+        '200':
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestionJob'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   responses:
     Unauthorized:
@@ -226,6 +476,16 @@ components:
             error:
               code: FORBIDDEN
               message: You do not have permission to access this resource
+    NotFound:
+      description: The resource does not exist in the caller's tenant scope.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            error:
+              code: NOT_FOUND
+              message: The requested resource was not found
     Conflict:
       description: The request conflicts with current state.
       content:
@@ -562,3 +822,238 @@ components:
           additionalProperties:
             type: string
             enum: [ok, degraded, unavailable]
+    SourceId:
+      $ref: '#/components/schemas/UuidId'
+    SourceVersionId:
+      $ref: '#/components/schemas/UuidId'
+    SourceChunkId:
+      $ref: '#/components/schemas/UuidId'
+    IngestionJobId:
+      $ref: '#/components/schemas/UuidId'
+    UploadSourceRequest:
+      type: object
+      properties:
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 255
+        contentType:
+          type: string
+          enum:
+            - text/markdown
+            - text/plain
+            - application/json
+            - text/csv
+            - text/html
+            - application/pdf
+            - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+        contentBase64:
+          type: string
+          minLength: 1
+          pattern: ^[A-Za-z0-9+/\r\n]+={0,2}$
+        declaredSize:
+          type: integer
+          exclusiveMinimum: 0
+          maximum: 26214400
+      required:
+        - fileName
+        - contentType
+        - contentBase64
+      additionalProperties: false
+    Source:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UuidId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 255
+        contentType:
+          type: string
+          enum:
+            - text/markdown
+            - text/plain
+            - application/json
+            - text/csv
+            - text/html
+            - application/pdf
+            - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+        latestVersion:
+          type: integer
+          exclusiveMinimum: 0
+        sha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        byteSize:
+          type: integer
+          minimum: 0
+        status:
+          type: string
+          enum:
+            - processing
+            - ready
+            - failed
+            - deleted
+        legalHold:
+          type: boolean
+        createdBy:
+          $ref: '#/components/schemas/UserId'
+        createdAt:
+          $ref: '#/components/schemas/DateTime'
+        deletedAt:
+          anyOf:
+            - $ref: '#/components/schemas/DateTime'
+            - type: 'null'
+      required:
+        - id
+        - tenantId
+        - projectId
+        - fileName
+        - contentType
+        - latestVersion
+        - sha256
+        - byteSize
+        - status
+        - legalHold
+        - createdBy
+        - createdAt
+        - deletedAt
+      additionalProperties: false
+    SourceChunk:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UuidId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        sourceId:
+          $ref: '#/components/schemas/SourceId'
+        sourceVersionId:
+          $ref: '#/components/schemas/SourceVersionId'
+        ordinal:
+          type: integer
+          minimum: 0
+        text:
+          type: string
+          minLength: 1
+        sha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        byteStart:
+          type: integer
+          minimum: 0
+        byteEnd:
+          type: integer
+          exclusiveMinimum: 0
+        charStart:
+          type: integer
+          minimum: 0
+        charEnd:
+          type: integer
+          exclusiveMinimum: 0
+      required:
+        - id
+        - tenantId
+        - sourceId
+        - sourceVersionId
+        - ordinal
+        - text
+        - sha256
+        - byteStart
+        - byteEnd
+        - charStart
+        - charEnd
+      additionalProperties: false
+    IngestionJob:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UuidId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        sourceVersionId:
+          $ref: '#/components/schemas/SourceVersionId'
+        state:
+          type: string
+          enum:
+            - queued
+            - running
+            - succeeded
+            - failed
+            - cancelled
+        attempts:
+          type: integer
+          minimum: 0
+        lastError:
+          anyOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
+        createdAt:
+          $ref: '#/components/schemas/DateTime'
+        updatedAt:
+          $ref: '#/components/schemas/DateTime'
+      required:
+        - id
+        - tenantId
+        - projectId
+        - sourceVersionId
+        - state
+        - attempts
+        - lastError
+        - createdAt
+        - updatedAt
+      additionalProperties: false
+    SourceVerification:
+      type: object
+      properties:
+        sourceId:
+          $ref: '#/components/schemas/SourceId'
+        valid:
+          type: boolean
+        checkedChunks:
+          type: integer
+          minimum: 0
+        failures:
+          type: array
+          items:
+            type: object
+            properties:
+              chunkId:
+                $ref: '#/components/schemas/SourceChunkId'
+              ordinal:
+                type: integer
+                minimum: 0
+              reason:
+                type: string
+                enum:
+                  - HASH_MISMATCH
+                  - ARTIFACT_MISMATCH
+                  - MISSING_CHUNK
+            required:
+              - chunkId
+              - ordinal
+              - reason
+            additionalProperties: false
+      required:
+        - sourceId
+        - valid
+        - checkedChunks
+        - failures
+      additionalProperties: false
+    VerifySourceQuery:
+      type: object
+      properties:
+        verify:
+          type: string
+          enum:
+            - "true"
+            - "false"
+      additionalProperties: false

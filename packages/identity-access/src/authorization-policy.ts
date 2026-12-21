@@ -44,10 +44,20 @@ export const AUTHORIZATION_PERMISSIONS = [
   'audit:read',
   'audit:verify',
   'session:revoke',
+  'source:read',
+  'source:upload',
+  'source:delete',
+  'job:read',
 ] as const satisfies readonly PermissionName[];
 export type AuthorizationPermission = (typeof AUTHORIZATION_PERMISSIONS)[number];
 
-const READ_ONLY = ['tenant:read', 'workspace:read', 'project:read'] as const;
+const READ_ONLY = [
+  'tenant:read',
+  'workspace:read',
+  'project:read',
+  'source:read',
+  'job:read',
+] as const;
 
 /**
  * Explicit fixed role/permission matrix. This is intentionally independent of
@@ -69,6 +79,10 @@ export const ROLE_PERMISSION_MATRIX: Record<
     'membership:read',
     'membership:manage',
     'audit:read',
+    'source:read',
+    'source:upload',
+    'source:delete',
+    'job:read',
   ],
   'Business Analyst': READ_ONLY,
   'Product Manager': READ_ONLY,
