@@ -17,7 +17,12 @@ import {
   RateLimitError,
   toErrorResponse,
 } from './error-filter.js';
-import { hashRequest, type IdempotencyStore, type StoredResponse } from '@doctest-forge/platform';
+import {
+  hashRequest,
+  scopeIdempotencyKey,
+  type IdempotencyStore,
+  type StoredResponse,
+} from '@doctest-forge/platform';
 
 export interface RateLimitHook {
   /** Returns false when the request should be rejected with 429. */
@@ -116,9 +121,6 @@ export function createApiServer(options: ApiServerOptions): Server {
         csrfToken,
         idempotencyKey: firstHeader(request.headers['idempotency-key']),
       });
-      if (result.clearSession) {
-        headers['set-cookie'] = 'clear';
-      }
       writeJson(response, result.status, result.body, { ...headers, ...result.headers });
     } catch (error) {
       const rendered = toErrorResponse(error);
@@ -151,7 +153,6 @@ export function createApiServer(options: ApiServerOptions): Server {
     status: number;
     body?: unknown;
     headers?: Record<string, string>;
-    clearSession?: boolean;
   }> {
     const request = {
       method: input.method,
@@ -178,13 +179,21 @@ export function createApiServer(options: ApiServerOptions): Server {
     if (input.pathname === '/api/v1/auth/logout' && input.method === 'POST') {
       return options.authController.logout(request);
     }
-    if (input.pathname === '/api/v1/me' && input.method === 'GET') {
-      return options.authController.currentUser(request);
-    }
     if (input.pathname === '/api/v1/projects' && input.method === 'POST') {
       const context = await options.authController.authenticate(request);
       options.authController.assertCsrf(request, context);
-      return runIdempotent(input, () => options.projectsController.create(input.body, context));
+      return runIdempotent(
+        {
+          ...input,
+          idempotencyKey: input.idempotencyKey
+            ? scopeIdempotencyKey(
+                `${context.session.tenantId}:${context.session.userId}`,
+                input.idempotencyKey,
+              )
+            : undefined,
+        },
+        () => options.projectsController.create(input.body, context),
+      );
     }
     const projectMatch = /^\/api\/v1\/projects\/([^/]+)$/.exec(input.pathname);
     if (input.method === 'GET' && projectMatch) {

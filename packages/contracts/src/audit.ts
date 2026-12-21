@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AuditEventIdSchema, ProjectIdSchema, TenantIdSchema, UserIdSchema, WorkspaceIdSchema } from './ids.js';
+import { PaginationMetaSchema } from './pagination.js';
 
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 
@@ -30,3 +31,10 @@ export const AuditVerificationResultSchema = z.discriminatedUnion('valid', [
   z.strictObject({ valid: z.literal(false), checkedEvents: z.number().int().min(0), failureIndex: z.number().int().min(0), reason: z.enum(['HASH_MISMATCH', 'BROKEN_LINK', 'OUT_OF_ORDER']) }),
 ]);
 export type AuditVerificationResult = z.infer<typeof AuditVerificationResultSchema>;
+
+export const AuditVerificationPageSchema = z.strictObject({
+  data: z.array(AuditEventRecordSchema),
+  pagination: PaginationMetaSchema,
+  verification: AuditVerificationResultSchema,
+});
+export type AuditVerificationPage = z.infer<typeof AuditVerificationPageSchema>;

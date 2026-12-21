@@ -55,6 +55,15 @@ const StoredResponseSchema = z.object({
   headers: z.record(z.string(), z.string()).optional(),
 });
 
+/**
+ * Namespaces a client idempotency key by the authenticated caller, so two
+ * tenants (or users) reusing the same key value never share a stored response.
+ */
+export function scopeIdempotencyKey(scope: string, key: string): string {
+  const digest = createHash('sha256').update(`${scope}\u0000${key}`).digest('hex');
+  return `scoped-${digest.slice(0, 64)}`;
+}
+
 /** Stable request fingerprint: method, path, and canonicalized payload. */
 export function hashRequest(method: string, path: string, payload: unknown): string {
   const canonical = JSON.stringify({ method: method.toUpperCase(), path, payload }, (_key, value) => {

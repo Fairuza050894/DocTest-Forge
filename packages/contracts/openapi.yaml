@@ -108,8 +108,19 @@ paths:
       tags: [projects]
       summary: Create a project
       description: |
-        Retry-safe semantics arrive with the idempotency task; until then
-        clients must not retry this request blindly.
+        Retry-safe: send an Idempotency-Key header. Repeating the same key with
+        the same payload replays the stored response; reusing the key with a
+        different payload returns 409 IDEMPOTENCY_KEY_REUSED. Keys are scoped
+        to the authenticated tenant and user.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+            pattern: '^[A-Za-z0-9._:-]+$'
       requestBody:
         required: true
         content:
@@ -154,6 +165,39 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuditEventPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+  /api/v1/audit-events/verify:
+    get:
+      operationId: verifyAuditChain
+      tags: [audit]
+      summary: Verify the current tenant's full audit chain
+      description: |
+        Walks the tenant's complete hash chain in sequence order and returns the
+        requested page together with the verification result. Requires the
+        audit:verify permission.
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+      responses:
+        '200':
+          description: A page of audit records plus whole-chain verification.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditVerificationPage'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -460,6 +504,19 @@ components:
             $ref: '#/components/schemas/AuditEventRecord'
         pagination:
           $ref: '#/components/schemas/PaginationMeta'
+    AuditVerificationPage:
+      type: object
+      additionalProperties: false
+      required: [data, pagination, verification]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEventRecord'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        verification:
+          $ref: '#/components/schemas/AuditVerificationResult'
     AuditVerificationResult:
       oneOf:
         - type: object

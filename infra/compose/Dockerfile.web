@@ -20,7 +20,7 @@ FROM deps AS build
 COPY tsconfig.base.json tsconfig.json ./
 COPY apps ./apps
 COPY packages ./packages
-RUN pnpm build
+RUN pnpm build && pnpm bundle
 
 FROM base AS runtime
 ENV NODE_ENV=production
@@ -30,4 +30,4 @@ COPY --from=deps /app/apps ./apps
 COPY --from=build /app/dist ./dist
 USER 1000:1000
 EXPOSE 3001
-CMD ["node", "dist/apps/web/src/index.js"]
+CMD ["node", "dist/bundles/web.mjs"]

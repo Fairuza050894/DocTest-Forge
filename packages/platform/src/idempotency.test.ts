@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hashRequest, IdempotencyStore } from './idempotency.js';
+import { hashRequest, IdempotencyStore, scopeIdempotencyKey } from './idempotency.js';
 
 const hashA = hashRequest('POST', '/api/v1/projects', { name: 'A', workspaceId: 'w' });
 const hashB = hashRequest('POST', '/api/v1/projects', { name: 'B', workspaceId: 'w' });
@@ -71,6 +71,21 @@ describe('idempotency store', () => {
     await expect(store.complete('key-0006', { status: 99, body: {} })).rejects.toThrow();
     await store.complete('key-0006', { status: 200, body: {} });
     await expect(store.complete('key-0006', { status: 200, body: {} })).rejects.toThrow(/already/);
+  });
+
+  it('never shares a stored response between callers reusing the same key', async () => {
+    const { store } = setup();
+    const tenantA = scopeIdempotencyKey('tenant-a:user-1', 'project-create-0001');
+    const tenantB = scopeIdempotencyKey('tenant-b:user-1', 'project-create-0001');
+    expect(tenantA).not.toBe(tenantB);
+    expect(tenantA).toMatch(/^scoped-[a-f0-9]{64}$/);
+    await store.claim(tenantA, hashA);
+    await store.complete(tenantA, { status: 201, body: { id: 'a' } });
+    await expect(store.claim(tenantB, hashA)).resolves.toMatchObject({ claimed: true });
+    await expect(store.claim(tenantA, hashA)).resolves.toMatchObject({
+      claimed: false,
+      response: { status: 201, body: { id: 'a' } },
+    });
   });
 
   it('binds the request fingerprint to method, path, and payload ordering', () => {

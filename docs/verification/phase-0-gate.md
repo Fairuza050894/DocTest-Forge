@@ -12,8 +12,9 @@
 |---|---|
 | `pnpm lint` | exit 0 |
 | `pnpm typecheck` | exit 0 |
-| `pnpm test` | exit 0 — 30 test files, 197 tests passed |
+| `pnpm test` | exit 0 — 30 test files, 204 tests passed |
 | `pnpm build` | exit 0 |
+| `pnpm bundle` | exit 0 — api, worker, web entrypoints bundled |
 | `pnpm validate:contracts` | exit 0 |
 | `pnpm audit --audit-level=high` | exit 0 — "No known vulnerabilities found" |
 | `pnpm exec vitest run tests/e2e/login-project-audit.spec.ts` | exit 0 — 5 tests passed |
@@ -64,13 +65,11 @@ HTTP boundary:
   advisories (tinypool); all suites pass on it.
 - Idempotency storage is in-process for Phase 0; multi-instance deployments
   need the PostgreSQL/Redis implementation of the same interface.
-- Audit verification via the API currently verifies the returned page, not the
-  entire tenant chain.
 - Exact retention periods, legal-hold workflow, and PII masking policy remain
   open decisions.
-- Independent code/security review of the complete Phase 0 diff is requested;
-      stakeholder gate approval is still required before Phase 1 (plan Task 11
-      Steps 5-6).
+- Final whole-branch review was performed by the controller inline after five
+  subagent review dispatches failed on provider outages. Stakeholder gate
+  approval is still required before Phase 1 (plan Task 11 Steps 5-6).
 
 ## Evidence locations
 

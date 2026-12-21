@@ -10,7 +10,6 @@ export interface ResponseLike {
   status: number;
   body?: unknown;
   headers?: Record<string, string>;
-  clearSession?: boolean;
 }
 
 export interface AuthenticatedSession {

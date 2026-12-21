@@ -1,45 +1,71 @@
-import { AuditVerificationResultSchema, type AuditEventRecord, type AuditVerificationResult } from '@doctest-forge/contracts';
+import {
+  AuditVerificationResultSchema,
+  type AuditEventRecord,
+  type AuditVerificationResult,
+} from '@doctest-forge/contracts';
 import { calculateEventHash } from './canonical-json.js';
 
+export type AuditFailureReason = 'HASH_MISMATCH' | 'BROKEN_LINK' | 'OUT_OF_ORDER';
+
+export interface AuditChainProgress {
+  previousHash: string | null;
+  expectedSequence: number;
+  checkedEvents: number;
+}
+
+export type ChainStep =
+  | { ok: true; progress: AuditChainProgress }
+  | { ok: false; progress: AuditChainProgress; reason: AuditFailureReason };
+
+export function startChain(): AuditChainProgress {
+  return { previousHash: null, expectedSequence: 1, checkedEvents: 0 };
+}
+
 /**
- * Verifies one tenant's sequence-ordered chain. A changed payload fails
- * HASH_MISMATCH, a removed event fails BROKEN_LINK, and a reordered event fails
- * OUT_OF_ORDER.
+ * Validates one event against the chain so far. Exported so the API can verify
+ * a whole tenant chain page by page without holding it in memory; a changed
+ * payload fails HASH_MISMATCH, a removed event fails BROKEN_LINK or
+ * OUT_OF_ORDER, and a reordered event fails OUT_OF_ORDER.
  */
+export function advanceChain(progress: AuditChainProgress, event: AuditEventRecord): ChainStep {
+  if (event.sequence !== progress.expectedSequence) {
+    return { ok: false, progress, reason: 'OUT_OF_ORDER' };
+  }
+  if (event.previousHash !== progress.previousHash) {
+    return { ok: false, progress, reason: 'BROKEN_LINK' };
+  }
+  if (calculateEventHash(progress.previousHash, event) !== event.eventHash) {
+    return { ok: false, progress, reason: 'HASH_MISMATCH' };
+  }
+  return {
+    ok: true,
+    progress: {
+      previousHash: event.eventHash,
+      expectedSequence: progress.expectedSequence + 1,
+      checkedEvents: progress.checkedEvents + 1,
+    },
+  };
+}
+
 export class AuditVerifier {
   verify(events: readonly AuditEventRecord[]): AuditVerificationResult {
-    let previousHash: string | null = null;
-    let expectedSequence = 1;
-    for (let index = 0; index < events.length; index += 1) {
-      const event = events[index]!;
-      if (event.sequence !== expectedSequence) {
+    let progress = startChain();
+    while (progress.checkedEvents < events.length) {
+      const step = advanceChain(progress, events[progress.checkedEvents]!);
+      if (!step.ok) {
         return AuditVerificationResultSchema.parse({
           valid: false,
-          checkedEvents: index,
-          failureIndex: index,
-          reason: 'OUT_OF_ORDER',
+          checkedEvents: progress.checkedEvents,
+          failureIndex: progress.checkedEvents,
+          reason: step.reason,
         });
       }
-      if (event.previousHash !== previousHash) {
-        return AuditVerificationResultSchema.parse({
-          valid: false,
-          checkedEvents: index,
-          failureIndex: index,
-          reason: 'BROKEN_LINK',
-        });
-      }
-      if (calculateEventHash(previousHash, event) !== event.eventHash) {
-        return AuditVerificationResultSchema.parse({
-          valid: false,
-          checkedEvents: index,
-          failureIndex: index,
-          reason: 'HASH_MISMATCH',
-        });
-      }
-      previousHash = event.eventHash;
-      expectedSequence += 1;
+      progress = step.progress;
     }
-    return AuditVerificationResultSchema.parse({ valid: true, checkedEvents: events.length });
+    return AuditVerificationResultSchema.parse({
+      valid: true,
+      checkedEvents: progress.checkedEvents,
+    });
   }
 }
 

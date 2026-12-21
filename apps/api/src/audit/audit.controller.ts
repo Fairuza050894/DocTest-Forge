@@ -1,17 +1,14 @@
 import {
+  AuditVerificationPageSchema,
   ListPageQuerySchema,
-  type AuditEventRecord,
-  type Page,
+  type AuditVerificationResult,
 } from '@doctest-forge/contracts';
 import type { ScopedRepositories } from '@doctest-forge/database';
-import {
-  authorize,
-  type ActorContext,
-} from '@doctest-forge/identity-access';
+import { authorize, type ActorContext } from '@doctest-forge/identity-access';
 import type { MembershipGrant } from '@doctest-forge/tenant-project';
+import { advanceChain, startChain } from '@doctest-forge/audit';
 import { ApiError, ForbiddenError } from '../common/error-filter.js';
 import type { AuthenticatedRequestContext, ResponseLike } from '../common/http-types.js';
-import { AuditVerifier } from '@doctest-forge/audit';
 
 export interface AuditControllerOptions {
   memberships: { listForUser(tenantId: string, userId: string): Promise<MembershipGrant[]> };
@@ -19,9 +16,10 @@ export interface AuditControllerOptions {
   now?: () => Date;
 }
 
-interface AuditListResult extends Page<AuditEventRecord> {
-  verification: ReturnType<AuditVerifier['verify']> | null;
-}
+/** Upper bound on events walked by one verification request. */
+const MAX_VERIFIED_EVENTS = 100_000;
+/** Page size used when walking the chain for verification. */
+const VERIFY_PAGE_SIZE = 100;
 
 /**
  * Auditor read and verification boundary. There is deliberately no mutation
@@ -76,10 +74,53 @@ export class AuditController {
       page: parsed.data.page,
       pageSize: parsed.data.pageSize,
     });
-    const result: AuditListResult = {
-      ...page,
-      verification: verify ? new AuditVerifier().verify(page.data) : null,
+    if (!verify) return { status: 200, body: page };
+    return {
+      status: 200,
+      body: AuditVerificationPageSchema.parse({
+        ...page,
+        verification: await verifyWholeChain(repositories),
+      }),
     };
-    return { status: 200, body: result };
   }
+}
+
+/**
+ * Walks every page of the tenant chain in sequence order. Verifying only the
+ * returned page would miss tampering elsewhere in the chain.
+ */
+async function verifyWholeChain(
+  repositories: Pick<ScopedRepositories, 'auditRecords'>,
+): Promise<AuditVerificationResult> {
+  let progress = startChain();
+  let pageNumber = 1;
+  for (;;) {
+    const page = await repositories.auditRecords.list({
+      page: pageNumber,
+      pageSize: VERIFY_PAGE_SIZE,
+    });
+    for (const event of page.data) {
+      if (progress.checkedEvents >= MAX_VERIFIED_EVENTS) {
+        return {
+          valid: false,
+          checkedEvents: progress.checkedEvents,
+          failureIndex: progress.checkedEvents,
+          reason: 'OUT_OF_ORDER',
+        };
+      }
+      const step = advanceChain(progress, event);
+      if (!step.ok) {
+        return {
+          valid: false,
+          checkedEvents: progress.checkedEvents,
+          failureIndex: progress.checkedEvents,
+          reason: step.reason,
+        };
+      }
+      progress = step.progress;
+    }
+    if (pageNumber >= page.pagination.totalPages || page.data.length === 0) break;
+    pageNumber += 1;
+  }
+  return { valid: true, checkedEvents: progress.checkedEvents };
 }

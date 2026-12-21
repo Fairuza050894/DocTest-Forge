@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { z } from 'zod';
-import { AuditEventInputSchema, AuditEventRecordSchema, AuditVerificationResultSchema } from './audit.js';
+import {
+  AuditEventInputSchema,
+  AuditEventRecordSchema,
+  AuditVerificationPageSchema,
+  AuditVerificationResultSchema,
+} from './audit.js';
 import { ApiErrorSchema } from './errors.js';
 import { HealthResponseSchema } from './health.js';
 import { CurrentUserSchema } from './identity.js';
@@ -76,7 +81,14 @@ describe('OpenAPI 3.1 contract', () => {
   it('is an OpenAPI 3.1 document exposing every required path', () => {
     expect(document.openapi).toMatch(/^3\.1\./);
     expect(Object.keys(document.paths as object)).toEqual(
-      expect.arrayContaining(['/api/v1/health', '/api/v1/ready', '/api/v1/me', '/api/v1/projects', '/api/v1/audit-events']),
+      expect.arrayContaining([
+        '/api/v1/health',
+        '/api/v1/ready',
+        '/api/v1/me',
+        '/api/v1/projects',
+        '/api/v1/audit-events',
+        '/api/v1/audit-events/verify',
+      ]),
     );
   });
 
@@ -96,6 +108,7 @@ describe('OpenAPI 3.1 contract', () => {
     ['AuditEventInput', AuditEventInputSchema],
     ['AuditEventRecord', AuditEventRecordSchema],
     ['AuditVerificationResult', AuditVerificationResultSchema],
+    ['AuditVerificationPage', AuditVerificationPageSchema],
     ['HealthResponse', HealthResponseSchema],
   ])('documents %s exactly as the runtime schema enforces it', (name, schema) => {
     expect(openApiShape(name)).toEqual(runtimeShape(schema));
@@ -104,6 +117,7 @@ describe('OpenAPI 3.1 contract', () => {
   it.each([
     ['/api/v1/projects', 'get', ListProjectsQuerySchema],
     ['/api/v1/audit-events', 'get', ListPageQuerySchema],
+    ['/api/v1/audit-events/verify', 'get', ListPageQuerySchema],
   ])('documents every runtime query parameter for %s %s', (path, method, schema) => {
     const { properties = {} } = runtimeShape(schema) as { properties?: Record<string, Json> };
     expect(queryParameters(path, method)).toEqual(properties);
@@ -116,6 +130,7 @@ describe('OpenAPI 3.1 contract', () => {
     ['/api/v1/projects', 'get', '200', PageSchema(ProjectSchema)],
     ['/api/v1/projects', 'post', '201', ProjectSchema],
     ['/api/v1/audit-events', 'get', '200', PageSchema(AuditEventRecordSchema)],
+    ['/api/v1/audit-events/verify', 'get', '200', AuditVerificationPageSchema],
   ])('wires the %s %s %s response to the runtime schema', (path, method, status, schema) => {
     expect(responseSchema(path, method, status)).toEqual(runtimeShape(schema, 'output'));
   });
