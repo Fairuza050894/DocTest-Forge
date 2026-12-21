@@ -80,7 +80,13 @@ describe('Phase 0 documentation', () => {
   });
 
   it('has no empty documentation directories or stray build output', () => {
-    expect(readdirSync('docs').sort()).toEqual(['adr', 'architecture', 'operations', 'superpowers']);
+    expect(readdirSync('docs').sort()).toEqual([
+      'adr',
+      'architecture',
+      'operations',
+      'superpowers',
+      'verification',
+    ]);
     expect(join('docs', 'missing')).not.toSatisfy(existsSync);
   });
 });
