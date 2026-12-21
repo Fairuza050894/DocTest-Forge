@@ -1,0 +1,63 @@
+# Non-secret configuration only. Secret values come from existing Secrets
+# referenced by name; never inline credentials in this file.
+
+images:
+  api:
+    repository: ghcr.io/example/doctest-forge-api
+    tag: '0.1.0'
+    pullPolicy: IfNotPresent
+  worker:
+    repository: ghcr.io/example/doctest-forge-worker
+    tag: '0.1.0'
+    pullPolicy: IfNotPresent
+  web:
+    repository: ghcr.io/example/doctest-forge-web
+    tag: '0.1.0'
+    pullPolicy: IfNotPresent
+
+service:
+  port: 80
+
+ingress:
+  enabled: false
+  className: ''
+  host: doctest-forge.example.invalid
+
+resources:
+  api:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: '1', memory: 512Mi }
+  worker:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: '1', memory: 512Mi }
+  web:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+
+endpoints:
+  database: ''
+  redis: ''
+  artifactStorage: ''
+  workflow: ''
+
+# Names of pre-existing Secrets; the chart creates no secret material.
+secrets:
+  applicationSecretName: doctest-forge-app
+  databaseSecretName: doctest-forge-database
+  redisSecretName: doctest-forge-redis
+  artifactStorageSecretName: doctest-forge-artifacts
+
+security:
+  allowedOrigins: []
+  runAsNonRoot: true
+  runAsUser: 1000
+  readOnlyRootFilesystem: true
+  dropAllCapabilities: true
+
+podSecurityContext:
+  seccompProfile: RuntimeDefault
+
+replicaCount:
+  api: 2
+  worker: 1
+  web: 2
