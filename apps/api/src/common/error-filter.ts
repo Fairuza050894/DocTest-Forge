@@ -68,6 +68,27 @@ export class CsrfError extends ApiError {
   }
 }
 
+export class IdempotencyConflictError extends ApiError {
+  constructor() {
+    super(409, 'IDEMPOTENCY_KEY_REUSED', 'The idempotency key was already used with a different request');
+    this.name = 'IdempotencyConflictError';
+  }
+}
+
+export class IdempotencyInFlightError extends ApiError {
+  constructor() {
+    super(409, 'IDEMPOTENCY_IN_PROGRESS', 'A request with this idempotency key is still in progress');
+    this.name = 'IdempotencyInFlightError';
+  }
+}
+
+export class IdempotencyKeyRequiredError extends ApiError {
+  constructor() {
+    super(422, 'IDEMPOTENCY_KEY_REQUIRED', 'An Idempotency-Key header is required for this mutation');
+    this.name = 'IdempotencyKeyRequiredError';
+  }
+}
+
 export class RateLimitError extends ApiError {
   constructor() {
     super(429, 'RATE_LIMITED', 'Too many requests');

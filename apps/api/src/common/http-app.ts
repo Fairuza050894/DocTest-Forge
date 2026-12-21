@@ -8,7 +8,15 @@ import {
 import { AuthController } from '../auth/auth.controller.js';
 import { AuditController } from '../audit/audit.controller.js';
 import { ProjectsController } from '../projects/projects.controller.js';
-import { ApiError, RateLimitError, toErrorResponse } from './error-filter.js';
+import {
+  ApiError,
+  IdempotencyConflictError,
+  IdempotencyInFlightError,
+  IdempotencyKeyRequiredError,
+  RateLimitError,
+  toErrorResponse,
+} from './error-filter.js';
+import { hashRequest, type IdempotencyStore, type StoredResponse } from '@doctest-forge/platform';
 
 export interface RateLimitHook {
   /** Returns false when the request should be rejected with 429. */
@@ -19,6 +27,7 @@ export interface ApiServerOptions {
   authController: AuthController;
   projectsController: ProjectsController;
   auditController?: AuditController;
+  idempotency?: IdempotencyStore;
   allowedOrigins: readonly string[];
   rateLimit?: RateLimitHook;
   requestIdFactory?: () => string;
@@ -103,6 +112,7 @@ export function createApiServer(options: ApiServerOptions): Server {
         headers: request.headers,
         body,
         csrfToken,
+        idempotencyKey: firstHeader(request.headers['idempotency-key']),
       });
       if (result.clearSession) {
         headers['set-cookie'] = 'clear';
@@ -134,6 +144,7 @@ export function createApiServer(options: ApiServerOptions): Server {
     headers: IncomingMessage['headers'];
     body: unknown;
     csrfToken: string | undefined;
+    idempotencyKey: string | undefined;
   }): Promise<{
     status: number;
     body?: unknown;
@@ -159,7 +170,7 @@ export function createApiServer(options: ApiServerOptions): Server {
     if (input.pathname === '/api/v1/projects' && input.method === 'POST') {
       const context = await options.authController.authenticate(request);
       options.authController.assertCsrf(request, context);
-      return options.projectsController.create(input.body, context);
+      return runIdempotent(input, () => options.projectsController.create(input.body, context));
     }
     const projectMatch = /^\/api\/v1\/projects\/([^/]+)$/.exec(input.pathname);
     if (input.method === 'GET' && projectMatch) {
@@ -185,6 +196,39 @@ export function createApiServer(options: ApiServerOptions): Server {
       return options.auditController.list(input.query, context, true);
     }
     return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route not found' } } };
+  }
+
+  async function runIdempotent(
+    input: { idempotencyKey?: string; method: string; pathname: string; body: unknown },
+    execute: () => Promise<{
+      status: number;
+      body?: unknown;
+      headers?: Record<string, string>;
+    }>,
+  ): Promise<{ status: number; body?: unknown; headers?: Record<string, string> }> {
+    const store = options.idempotency;
+    if (!store) return execute();
+    const key = input.idempotencyKey;
+    if (!key) throw new IdempotencyKeyRequiredError();
+    const requestHash = hashRequest(input.method, input.pathname, input.body);
+    const claim = await store.claim(key, requestHash);
+    if ('conflict' in claim) throw new IdempotencyConflictError();
+    if ('inFlight' in claim) throw new IdempotencyInFlightError();
+    if (!claim.claimed && claim.response) {
+      return {
+        status: claim.response.status,
+        body: claim.response.body,
+        headers: { ...claim.response.headers, 'idempotent-replayed': 'true' },
+      };
+    }
+    const result = await execute();
+    const stored: StoredResponse = {
+      status: result.status,
+      body: result.body,
+      headers: result.headers,
+    };
+    await store.complete(key, stored);
+    return result;
   }
 }
 

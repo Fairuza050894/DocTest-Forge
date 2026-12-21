@@ -9,6 +9,7 @@
     "@doctest-forge/contracts": "workspace:*",
     "@doctest-forge/database": "workspace:*",
     "@doctest-forge/identity-access": "workspace:*",
+    "@doctest-forge/platform": "workspace:*",
     "@doctest-forge/tenant-project": "workspace:*",
     "zod": "^4.6.7"
   }
