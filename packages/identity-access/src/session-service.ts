@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Pool, PoolClient } from 'pg';
 import {
   IdentityAccessError,
+  ProjectIdSchema,
   TenantIdSchema,
   UserIdSchema,
   VerifiedIdentitySchema,
@@ -39,6 +40,12 @@ export interface SessionCookieInput {
   name?: string;
 }
 
+export interface SessionMembership {
+  role: string;
+  workspaceId: WorkspaceId | null;
+  projectId: import('@doctest-forge/contracts').ProjectId | null;
+}
+
 export interface Session {
   /** Opaque server-side session handle (`sess_<tenantId>_<sessionRowId>`). */
   id: string;
@@ -61,6 +68,7 @@ export interface ResolvedSession {
   };
   roles: string[];
   workspaceIds: WorkspaceId[];
+  memberships: SessionMembership[];
   expiresAt: string;
 }
 
@@ -86,6 +94,7 @@ interface SessionLookupRow {
 interface MembershipLookupRow {
   role_name: string;
   workspace_id: string | null;
+  project_id: string | null;
 }
 
 function sessionError(
@@ -261,15 +270,15 @@ export class SessionService {
       if (expiresAt.getTime() <= this.now().getTime()) return null;
 
       const memberships = await client.query<MembershipLookupRow>(
-        `select r.name as role_name, m.workspace_id
+        `select r.name as role_name, m.workspace_id, m.project_id
          from memberships m
          join roles r on r.id = m.role_id
          where m.tenant_id = $1 and m.user_id = $2
          order by m.created_at, m.id`,
         [tenantId, row.user_id],
       );
+      if (memberships.rows.length === 0) return null;
       const roles = [...new Set(memberships.rows.map((membership) => membership.role_name))];
-      if (roles.length === 0) return null;
       const workspaceIds = [
         ...new Set(
           memberships.rows
@@ -278,6 +287,17 @@ export class SessionService {
             .map((workspaceId) => WorkspaceIdSchema.parse(workspaceId)),
         ),
       ];
+      const sessionMemberships: SessionMembership[] = memberships.rows.map((membership) => ({
+        role: membership.role_name,
+        workspaceId:
+          membership.workspace_id === null
+            ? null
+            : WorkspaceIdSchema.parse(membership.workspace_id),
+        projectId:
+          membership.project_id === null
+            ? null
+            : (ProjectIdSchema.parse(membership.project_id) as import('@doctest-forge/contracts').ProjectId),
+      }));
       const userId = UserIdSchema.parse(row.user_id);
       return {
         id: `sess_${tenantId}_${sessionRowId}`,
@@ -291,6 +311,7 @@ export class SessionService {
         },
         roles,
         workspaceIds,
+        memberships: sessionMemberships,
         expiresAt: expiresAt.toISOString(),
       };
     });
