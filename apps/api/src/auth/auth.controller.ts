@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { serializeClearSessionCookie } from '@doctest-forge/identity-access';
-import { CsrfError, UnauthenticatedError } from '../common/error-filter.js';
+import { CsrfError, ForbiddenError, UnauthenticatedError } from '../common/error-filter.js';
 import type { AuthenticatedRequestContext, RequestLike, ResponseLike } from '../common/http-types.js';
 
 const processCsrfSecret = randomBytes(32);
@@ -103,4 +103,4 @@ function readCookie(cookieHeader: string | undefined, name: string): string | nu
   return null;
 }
 
-export { UnauthenticatedError };
+export { ForbiddenError, UnauthenticatedError };

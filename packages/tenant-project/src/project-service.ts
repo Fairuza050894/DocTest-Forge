@@ -11,6 +11,7 @@ import {
   type Project,
   type ProjectId,
 } from '@doctest-forge/contracts';
+import type { AuditEventInput, AuditEventRecord } from '@doctest-forge/contracts';
 import {
   createScopedRepositories,
   type ScopedRepositories,
@@ -37,15 +38,27 @@ export interface ProjectServiceOptions {
   repositories?: (context: TenantContext) => ScopedRepositories;
   /** Membership lookup for the verified actor; defaults to a tenant-scoped query. */
   memberships?: Pick<MembershipDirectory, 'listForUser'>;
+  /**
+   * Audit sink for authorization-relevant mutations. When supplied, a project
+   * creation is recorded before the success response; a failing sink fails the
+   * request rather than returning an unrecorded mutation.
+   */
+  audit?: { append(input: AuditEventInput): Promise<AuditEventRecord> };
+  /** Correlation ID for the audit event; required when `audit` is supplied. */
+  requestId?: string;
 }
 
 export class ProjectService {
   private readonly repositories: (context: TenantContext) => ScopedRepositories;
   private readonly memberships: Pick<MembershipDirectory, 'listForUser'>;
+  private readonly audit?: ProjectServiceOptions['audit'];
+  private readonly requestId: string;
 
   constructor(options: ProjectServiceOptions = {}) {
     this.repositories = options.repositories ?? createScopedRepositories;
     this.memberships = options.memberships ?? new MembershipDirectory();
+    this.audit = options.audit;
+    this.requestId = options.requestId ?? 'project-service';
   }
 
   private async actorFor(context: ProjectRequestContext): Promise<ActorContext> {
@@ -75,6 +88,20 @@ export class ProjectService {
       workspaceId: parsed.workspaceId,
     });
     const created = await repositories.projects.create(parsed);
+    if (this.audit) {
+      await this.audit.append({
+        tenantId: actor.tenantId,
+        workspaceId: created.workspaceId,
+        projectId: created.id,
+        actorId: actor.userId,
+        action: 'project.created',
+        targetType: 'project',
+        targetId: created.id,
+        occurredAt: new Date().toISOString(),
+        requestId: this.requestId,
+        metadata: { name: created.name },
+      });
+    }
     return ProjectSchema.parse({
       ...created,
       permissions: permissionsFor(actor, resource),

@@ -6,6 +6,7 @@ import {
   type ServerResponse,
 } from 'node:http';
 import { AuthController } from '../auth/auth.controller.js';
+import { AuditController } from '../audit/audit.controller.js';
 import { ProjectsController } from '../projects/projects.controller.js';
 import { ApiError, RateLimitError, toErrorResponse } from './error-filter.js';
 
@@ -17,6 +18,7 @@ export interface RateLimitHook {
 export interface ApiServerOptions {
   authController: AuthController;
   projectsController: ProjectsController;
+  auditController?: AuditController;
   allowedOrigins: readonly string[];
   rateLimit?: RateLimitHook;
   requestIdFactory?: () => string;
@@ -167,6 +169,20 @@ export function createApiServer(options: ApiServerOptions): Server {
     if (input.pathname === '/api/v1/projects' && input.method === 'GET') {
       const context = await options.authController.authenticate(request);
       return options.projectsController.list(input.query, context);
+    }
+    if (input.pathname === '/api/v1/audit-events' && input.method === 'GET') {
+      if (!options.auditController) {
+        return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route not found' } } };
+      }
+      const context = await options.authController.authenticate(request);
+      return options.auditController.list(input.query, context, false);
+    }
+    if (input.pathname === '/api/v1/audit-events/verify' && input.method === 'GET') {
+      if (!options.auditController) {
+        return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route not found' } } };
+      }
+      const context = await options.authController.authenticate(request);
+      return options.auditController.list(input.query, context, true);
     }
     return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route not found' } } };
   }
