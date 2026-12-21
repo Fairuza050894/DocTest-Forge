@@ -1,4 +1,5 @@
 import {
+  CreateProjectInputSchema,
   ListProjectsQuerySchema,
   ProjectIdSchema,
   type CreateProjectInput,
@@ -6,7 +7,8 @@ import {
   type Project,
   type Page,
 } from '@doctest-forge/contracts';
-import { ApiError, NotFoundError } from '../common/error-filter.js';
+import { ProjectAccessError } from '@doctest-forge/tenant-project';
+import { ApiError, ForbiddenError, NotFoundError } from '../common/error-filter.js';
 import type { AuthenticatedRequestContext, ResponseLike } from '../common/http-types.js';
 
 export interface ProjectServiceLike {
@@ -41,11 +43,17 @@ export class ProjectsController {
   }
 
   async create(body: unknown, context: AuthenticatedRequestContext): Promise<ResponseLike> {
-    const project = await this.projects.create(
-      body as CreateProjectInput,
-      toProjectContext(context),
-    );
-    return { status: 201, body: project };
+    const parsed = CreateProjectInputSchema.safeParse(body);
+    if (!parsed.success) throw ApiError.validation(parsed.error);
+    try {
+      return {
+        status: 201,
+        body: await this.projects.create(parsed.data, toProjectContext(context)),
+      };
+    } catch (error) {
+      if (error instanceof ProjectAccessError) throw new ForbiddenError();
+      throw error;
+    }
   }
 
   async getById(id: string, context: AuthenticatedRequestContext): Promise<ResponseLike> {

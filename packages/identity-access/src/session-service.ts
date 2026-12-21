@@ -8,6 +8,7 @@ import {
   UserIdSchema,
   VerifiedIdentitySchema,
   WorkspaceIdSchema,
+  type ProjectId,
   type TenantId,
   type UserId,
   type VerifiedIdentity,
@@ -43,7 +44,7 @@ export interface SessionCookieInput {
 export interface SessionMembership {
   role: string;
   workspaceId: WorkspaceId | null;
-  projectId: import('@doctest-forge/contracts').ProjectId | null;
+  projectId: ProjectId | null;
 }
 
 export interface Session {
@@ -294,9 +295,7 @@ export class SessionService {
             ? null
             : WorkspaceIdSchema.parse(membership.workspace_id),
         projectId:
-          membership.project_id === null
-            ? null
-            : (ProjectIdSchema.parse(membership.project_id) as import('@doctest-forge/contracts').ProjectId),
+          membership.project_id === null ? null : ProjectIdSchema.parse(membership.project_id),
       }));
       const userId = UserIdSchema.parse(row.user_id);
       return {

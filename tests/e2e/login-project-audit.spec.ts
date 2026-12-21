@@ -166,27 +166,22 @@ describe('login to project e2e smoke', () => {
   });
 
   it('clears the session cookie on logout and rejects reuse', async () => {
-    const secondDb = await createDisposableDatabase();
-    try {
-      const response = await fetch(`${baseUrl}/api/v1/auth/logout`, {
-        method: 'POST',
-        headers: {
-          cookie: cookieHeader(),
-          'x-csrf-token': 'e2e-csrf-token-'.padEnd(40, 'x'),
-        },
-      });
-      expect(response.status).toBe(204);
-      const clearedCookie = response.headers.get('set-cookie') ?? '';
-      expect(clearedCookie).toContain('__Host-doctest_session=;');
-      expect(clearedCookie).toContain('Max-Age=0');
-      expect(clearedCookie).toContain('HttpOnly');
-      expect(clearedCookie).toContain('Secure');
-      const reuse = await fetch(`${baseUrl}/api/v1/me`, {
-        headers: { cookie: cookieHeader() },
-      });
-      expect(reuse.status).toBe(401);
-    } finally {
-      await secondDb.cleanup();
-    }
+    const response = await fetch(`${baseUrl}/api/v1/auth/logout`, {
+      method: 'POST',
+      headers: {
+        cookie: cookieHeader(),
+        'x-csrf-token': 'e2e-csrf-token-'.padEnd(40, 'x'),
+      },
+    });
+    expect(response.status).toBe(204);
+    const clearedCookie = response.headers.get('set-cookie') ?? '';
+    expect(clearedCookie).toContain('__Host-doctest_session=;');
+    expect(clearedCookie).toContain('Max-Age=0');
+    expect(clearedCookie).toContain('HttpOnly');
+    expect(clearedCookie).toContain('Secure');
+    const reuse = await fetch(`${baseUrl}/api/v1/me`, {
+      headers: { cookie: cookieHeader() },
+    });
+    expect(reuse.status).toBe(401);
   });
 });
