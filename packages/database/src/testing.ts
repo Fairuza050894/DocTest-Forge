@@ -50,6 +50,10 @@ export async function createDisposableDatabase(
   await clusterAdminPool.query(`CREATE DATABASE ${quoteIdentifier(name)}`);
   const connectionString = databaseUrl(base, name);
   const pool = new Pool({ connectionString });
+  // Cleanup drops the database with FORCE, which terminates stragglers; an
+  // unhandled pool/client error event would crash the whole test run.
+  pool.on('error', () => undefined);
+  clusterAdminPool.on('error', () => undefined);
   try {
     if (options.migrate !== false) {
       await migrate(pool);
@@ -60,6 +64,7 @@ export async function createDisposableDatabase(
     appUrl.username = appRole;
     appUrl.password = '';
     const appPool = new Pool({ connectionString: appUrl.toString() });
+    appPool.on('error', () => undefined);
     return {
       name,
       connectionString,
