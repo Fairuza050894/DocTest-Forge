@@ -1,11 +1,14 @@
 import type { PoolClient } from 'pg';
+import { createHash } from 'node:crypto';
 import {
+  AuditEventInputSchema,
   IngestionJobIdSchema,
   ProjectIdSchema,
   SourceChunkIdSchema,
   SourceIdSchema,
   SourceVersionIdSchema,
   TenantIdSchema,
+  WorkspaceIdSchema,
   UserIdSchema,
   type IngestionJob,
   type IngestionJobState,
@@ -16,6 +19,7 @@ import {
   type SourceVersionId,
 } from '@doctest-forge/contracts';
 import { withTenantTransaction } from '@doctest-forge/database';
+import type { AuditEventInput } from '@doctest-forge/contracts';
 
 export interface IntakeContext {
   tenantId: string;
@@ -91,11 +95,12 @@ interface SourceRow {
   deleted_at: Date | string | null;
 }
 
-interface VersionRow {
+export interface SourceVersionRecord {
   id: string;
   tenant_id: string;
   source_id: string;
   project_id: string;
+  workspace_id: string;
   version: number;
   sha256: string;
   byte_size: number;
@@ -105,6 +110,7 @@ interface VersionRow {
   parser_version: string;
   created_at: Date | string;
 }
+type SourceVersionRow = SourceVersionRecord;
 
 interface ChunkRow {
   id: string;
@@ -193,8 +199,8 @@ export interface SourceRepository {
 
 export interface VersionRepository {
   create(input: CreateVersionInput): Promise<{ id: SourceVersionId; storageKey: string }>;
-  findById(id: string): Promise<VersionRow | null>;
-  listBySource(sourceId: string): Promise<VersionRow[]>;
+  findById(id: string): Promise<SourceVersionRow | null>;
+  listBySource(sourceId: string): Promise<SourceVersionRow[]>;
 }
 
 export interface ChunkRepository {
@@ -216,6 +222,10 @@ export interface JobRepository {
 }
 
 export interface IntakeRepositories {
+  ingestion: {
+    complete(jobId: string, sourceId: string, sourceVersionId: string, drafts: readonly ChunkDraftRow[], audit: { appendInTransaction(client: PoolClient, input: AuditEventInput): Promise<unknown>; event: AuditEventInput }): Promise<number>;
+    fail(jobId: string, errorCode: string, audit: { appendInTransaction(client: PoolClient, input: AuditEventInput): Promise<unknown>; event: AuditEventInput }): Promise<void>;
+  };
   sources: SourceRepository;
   versions: VersionRepository;
   chunks: ChunkRepository;
@@ -325,7 +335,7 @@ export function createIntakeRepositories(input: IntakeContext): IntakeRepositori
   const versions: VersionRepository = {
     create: (createInput) =>
       inScope(async (client) => {
-        const { rows } = await client.query<VersionRow>(
+        const { rows } = await client.query<SourceVersionRow>(
           `insert into source_versions
              (tenant_id, source_id, project_id, version, sha256, byte_size, content_type,
               storage_key, parser_id, parser_version)
@@ -349,15 +359,17 @@ export function createIntakeRepositories(input: IntakeContext): IntakeRepositori
       }),
     findById: (id) =>
       inScope(async (client) => {
-        const { rows } = await client.query<VersionRow>(
-          `select * from source_versions where tenant_id = $1 and id = $2`,
+        const { rows } = await client.query<SourceVersionRow>(
+          `select sv.*, p.workspace_id from source_versions sv
+           join projects p on p.tenant_id = sv.tenant_id and p.id = sv.project_id
+           where sv.tenant_id = $1 and sv.id = $2`,
           [tenantId, SourceVersionIdSchema.parse(id)],
         );
         return rows[0] ?? null;
       }),
     listBySource: (sourceId) =>
       inScope(async (client) => {
-        const { rows } = await client.query<VersionRow>(
+        const { rows } = await client.query<SourceVersionRow>(
           `select * from source_versions where tenant_id = $1 and source_id = $2 order by version`,
           [tenantId, SourceIdSchema.parse(sourceId)],
         );
@@ -497,12 +509,94 @@ export function createIntakeRepositories(input: IntakeContext): IntakeRepositori
       }),
   };
 
+  const ingestion: IntakeRepositories['ingestion'] = {
+    complete: (jobId, sourceId, sourceVersionId, drafts, audit) =>
+      inScope(async (client) => {
+        const locked = await client.query<{ id: string; state: string; project_id: string; source_version_id: string }>(
+          `select id, state, project_id, source_version_id from ingestion_jobs where tenant_id = $1 and id = $2 for update`,
+          [tenantId, IngestionJobIdSchema.parse(jobId)],
+        );
+        const job = locked.rows[0];
+        if (job?.state !== 'running') throw new Error('ingestion job is not running');
+        const versionScope = await client.query<{ project_id: string }>(
+          `select project_id from source_versions where tenant_id = $1 and id = $2 and source_id = $3`,
+          [tenantId, SourceVersionIdSchema.parse(sourceVersionId), SourceIdSchema.parse(sourceId)],
+        );
+        if (job.project_id !== versionScope.rows[0]?.project_id || job.source_version_id !== SourceVersionIdSchema.parse(sourceVersionId)) {
+          throw new Error('ingestion job source scope does not match');
+        }
+        for (const draft of drafts) {
+          await client.query(
+            `insert into source_chunks
+               (tenant_id, source_id, source_version_id, ordinal, text, sha256,
+                byte_start, byte_end, char_start, char_end)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+            [tenantId, SourceIdSchema.parse(sourceId), SourceVersionIdSchema.parse(sourceVersionId), draft.ordinal,
+              draft.text, draft.sha256, draft.byteStart, draft.byteEnd, draft.charStart, draft.charEnd],
+          );
+        }
+        await client.query(
+          `insert into evidence_links (tenant_id, source_version_id, chunk_id, kind, digest)
+           select tenant_id, source_version_id, id, 'chunk-hash', sha256 from source_chunks
+           where tenant_id = $1 and source_version_id = $2`,
+          [tenantId, SourceVersionIdSchema.parse(sourceVersionId)],
+        );
+        const version = await client.query<{ sha256: string }>(
+          `select sha256 from source_versions where tenant_id = $1 and id = $2`,
+          [tenantId, SourceVersionIdSchema.parse(sourceVersionId)],
+        );
+        await client.query(
+          `insert into evidence_links (tenant_id, source_version_id, chunk_id, kind, digest)
+           values ($1,$2,null,'source-hash',$3), ($1,$2,null,'offset-map',$4)`,
+          [tenantId, SourceVersionIdSchema.parse(sourceVersionId), version.rows[0]!.sha256,
+            createHash('sha256').update(JSON.stringify(drafts.map(({ ordinal, charStart, charEnd, byteStart, byteEnd }) => ({ ordinal, charStart, charEnd, byteStart, byteEnd })))).digest('hex')],
+        );
+        await client.query(
+          `update ingestion_jobs set state = 'succeeded', lease_owner = null, lease_expires_at = null,
+             last_error = null, updated_at = now() where tenant_id = $1 and id = $2`,
+          [tenantId, IngestionJobIdSchema.parse(jobId)],
+        );
+        await client.query(
+          `update sources set status = 'ready' where tenant_id = $1 and id = $2`,
+          [tenantId, SourceIdSchema.parse(sourceId)],
+        );
+        await audit.appendInTransaction(client, audit.event);
+        return drafts.length;
+      }),
+    fail: (jobId, errorCode, audit) =>
+      inScope(async (client) => {
+        const failed = await client.query<{ state: string; project_id: string; source_id: string; workspace_id: string }>(
+          `update ingestion_jobs j set state = 'failed', lease_owner = null, lease_expires_at = null,
+             last_error = $3, updated_at = now()
+           from source_versions v join projects p on p.tenant_id = v.tenant_id and p.id = v.project_id
+           where j.tenant_id = $1 and j.id = $2 and j.state in ('queued', 'running')
+             and v.tenant_id = j.tenant_id and v.id = j.source_version_id
+           returning j.project_id, v.source_id, p.workspace_id`,
+          [tenantId, IngestionJobIdSchema.parse(jobId), errorCode.slice(0, 500)],
+        );
+        if (!failed.rows[0]) return;
+        await client.query(
+          `update sources set status = 'failed' where tenant_id = $1 and id = $2`,
+          [tenantId, failed.rows[0].source_id],
+        );
+        await audit.appendInTransaction(client, AuditEventInputSchema.parse({
+          ...audit.event,
+          tenantId: TenantIdSchema.parse(tenantId),
+          projectId: ProjectIdSchema.parse(failed.rows[0].project_id),
+          workspaceId: WorkspaceIdSchema.parse(failed.rows[0].workspace_id),
+          actorId: UserIdSchema.parse(audit.event.actorId),
+          targetId: failed.rows[0].source_id,
+        }));
+      }),
+  };
+
   return {
     sources,
     versions,
     chunks,
     evidence,
     jobs,
+    ingestion,
     transaction: (work) => inScope(work),
   };
 }
