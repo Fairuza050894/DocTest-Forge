@@ -8,6 +8,7 @@ import {
   UnsupportedSourceTypeError,
   type SourceService,
 } from '../../../../packages/intake-evidence/src/source-service.js';
+import { ProvenanceSourceNotFoundError } from '../../../../packages/intake-evidence/src/provenance-verifier.js';
 import { ApiError, ForbiddenError, NotFoundError } from '../common/error-filter.js';
 import type { AuthenticatedRequestContext, ResponseLike } from '../common/http-types.js';
 
@@ -29,6 +30,21 @@ export class SourceController {
     return this.render(async () => ({ status: 200, body: await this.options.sourceService.list(projectId, parsed.data, toContext(context)) }));
   }
 
+  async chunks(sourceId: string, query: Record<string, string>, context: AuthenticatedRequestContext): Promise<ResponseLike> {
+    if (!SourceIdSchema.safeParse(sourceId).success) throw new NotFoundError('Source not found');
+    const parsed = ListPageQuerySchema.safeParse({
+      ...(query.page !== undefined ? { page: Number(query.page) } : {}),
+      ...(query.pageSize !== undefined ? { pageSize: Number(query.pageSize) } : {}),
+    });
+    if (!parsed.success) throw ApiError.validation(parsed.error);
+    return this.render(async () => ({ status: 200, body: await this.options.sourceService.listChunks(sourceId, parsed.data, toContext(context)) }));
+  }
+
+  async verify(sourceId: string, context: AuthenticatedRequestContext): Promise<ResponseLike> {
+    if (!SourceIdSchema.safeParse(sourceId).success) throw new NotFoundError('Source not found');
+    return this.render(async () => ({ status: 200, body: await this.options.sourceService.verify(sourceId, toContext(context)) }));
+  }
+
   async get(sourceId: string, context: AuthenticatedRequestContext): Promise<ResponseLike> {
     if (!SourceIdSchema.safeParse(sourceId).success) throw new NotFoundError('Source not found');
     return this.render(async () => ({ status: 200, body: await this.options.sourceService.getById(sourceId, toContext(context)) }));
@@ -37,7 +53,7 @@ export class SourceController {
   private async render(work: () => Promise<ResponseLike>): Promise<ResponseLike> {
     try { return await work(); } catch (error) {
       if (error instanceof SourceAccessError) throw new ForbiddenError();
-      if (error instanceof SourceNotFoundError) throw new NotFoundError('Source not found');
+      if (error instanceof SourceNotFoundError || error instanceof ProvenanceSourceNotFoundError) throw new NotFoundError('Source not found');
       if (error instanceof DuplicateSourceError) throw new ApiError(409, 'DUPLICATE_SOURCE', 'This content already exists in the project');
       if (error instanceof SourceTooLargeError) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'Upload exceeds the size limit');
       if (error instanceof UnsupportedSourceTypeError) throw new ApiError(422, 'UNSUPPORTED_CONTENT', 'Content type is not supported');

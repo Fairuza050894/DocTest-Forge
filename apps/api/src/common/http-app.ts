@@ -194,6 +194,14 @@ export function createApiServer(options: ApiServerOptions): Server {
       }
       if (input.method === 'GET') return options.sourceController.list(projectId, input.query, context);
     }
+    const sourceEvidenceMatch = /^\/api\/v1\/sources\/([^/]+)\/(chunks|verify)$/.exec(input.pathname);
+    if (sourceEvidenceMatch && options.sourceController && input.method === 'GET') {
+      const context = await options.authController.authenticate(request);
+      const sourceId = decodeURIComponent(sourceEvidenceMatch[1]!);
+      return sourceEvidenceMatch[2] === 'chunks'
+        ? options.sourceController.chunks(sourceId, input.query, context)
+        : options.sourceController.verify(sourceId, context);
+    }
     const sourceMatch = /^\/api\/v1\/sources\/([^/]+)$/.exec(input.pathname);
     if (sourceMatch && options.sourceController) {
       const context = await options.authController.authenticate(request);

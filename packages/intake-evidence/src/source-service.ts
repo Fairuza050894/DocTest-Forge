@@ -18,6 +18,7 @@ import { withTenantTransaction } from '@doctest-forge/database';
 import type { ArtifactStorage } from '@doctest-forge/platform';
 import { createDefaultParserRegistry } from './parsers/registry.js';
 import { createIntakeRepositories } from './intake-repositories.js';
+import { verifySourceProvenance } from './provenance-verifier.js';
 
 export class SourceAccessError extends Error {}
 export class SourceNotFoundError extends Error {}
@@ -107,6 +108,20 @@ export class SourceService {
     if (!source) throw new SourceNotFoundError();
     await this.project(source.projectId, context, 'source:read');
     return source;
+  }
+
+  async listChunks(sourceId: string, query: { page: number; pageSize: number }, context: SourceUploadContext) {
+    const source = await this.getById(sourceId, context);
+    const repositories = createIntakeRepositories(context);
+    const versions = await repositories.versions.listBySource(source.id);
+    const version = versions.find((item) => item.version === source.latestVersion);
+    const result = version ? await repositories.chunks.listByVersion(version.id, query) : { items: [], totalItems: 0 };
+    return { data: result.items, pagination: { ...query, totalItems: result.totalItems, totalPages: Math.ceil(result.totalItems / query.pageSize) } };
+  }
+
+  async verify(sourceId: string, context: SourceUploadContext) {
+    await this.getById(sourceId, context);
+    return verifySourceProvenance(createIntakeRepositories(context), this.dependencies.storage, sourceId);
   }
 
   async list(projectId: string, query: { page: number; pageSize: number }, context: SourceUploadContext): Promise<Page<Source>> {

@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { configureDatabase, withTenantTransaction } from '../../packages/database/src/client.js';
 import { createDisposableDatabase, type DisposableDatabase } from '../../packages/database/src/testing.js';
@@ -9,6 +9,7 @@ import { AuditService } from '../../packages/audit/src/audit-service.js';
 import { InMemoryArtifactStorage } from '../../packages/platform/src/artifact-storage.js';
 import { IdempotencyStore } from '../../packages/platform/src/idempotency.js';
 import { SourceService } from '../../packages/intake-evidence/src/source-service.js';
+import { createIntakeRepositories } from '../../packages/intake-evidence/src/intake-repositories.js';
 import { SourceController } from '../../apps/api/src/sources/source.controller.js';
 import { ProjectsController } from '../../apps/api/src/projects/projects.controller.js';
 import { AuthController } from '../../apps/api/src/auth/auth.controller.js';
@@ -152,6 +153,32 @@ describe('source upload API', () => {
   it('hides foreign source ids and validates pagination', async () => {
     expect((await fetch(`${base}/api/v1/sources/${foreignSourceId}`, { headers: headers() })).status).toBe(404);
     expect((await fetch(`${base}/api/v1/projects/${projectId}/sources?page=nope`, { headers: headers() })).status).toBe(422);
+  });
+  it('lists latest-version chunks and reports chunk and artifact corruption', async () => {
+    const text = 'Provenance original';
+    const source = await (await post(upload(text))).json() as Source & { sourceVersionId: string };
+    const repositories = createIntakeRepositories({ tenantId, actorId: userId });
+    const chunks = await repositories.chunks.createMany(source.sourceVersionId, source.id, ['Provenance', 'original'].map((value, ordinal) => ({
+      ordinal, text: value, sha256: createHash('sha256').update(value).digest('hex'),
+      byteStart: ordinal * 11, byteEnd: ordinal * 11 + value.length,
+      charStart: ordinal * 11, charEnd: ordinal * 11 + value.length,
+    })));
+    await repositories.sources.setStatus(source.id, 'ready');
+    const get = (suffix: string, token = 'viewer') => fetch(`${base}/api/v1/sources/${source.id}/${suffix}`, { headers: headers(token) });
+    const listed = await get('chunks?page=2&pageSize=1');
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toMatchObject({ data: [{ id: chunks[1]!.id }], pagination: { page: 2, pageSize: 1, totalItems: 2, totalPages: 2 } });
+    expect(await (await get('verify')).json()).toMatchObject({ valid: true, checkedChunks: 2, failures: [] });
+    await db.pool.query('update source_chunks set text = $2 where id = $1', [chunks[0]!.id, 'Changed']);
+    expect(await (await get('verify')).json()).toMatchObject({ valid: false, failures: [{ chunkId: chunks[0]!.id, reason: 'HASH_MISMATCH' }] });
+    await db.pool.query('update source_chunks set text = $2 where id = $1', [chunks[0]!.id, chunks[0]!.text]);
+    const version = await repositories.versions.findById(source.sourceVersionId);
+    await storage.put({ tenantId, key: version!.storage_key, contentType: 'text/markdown', body: Buffer.from('Tampered') });
+    expect(await (await get('verify')).json()).toMatchObject({ valid: false, failures: chunks.map((chunk) => ({ chunkId: chunk.id, reason: 'ARTIFACT_MISMATCH' })) });
+    expect((await get('chunks?page=nope')).status).toBe(422);
+    expect((await fetch(`${base}/api/v1/sources/${foreignSourceId}/verify`, { headers: headers() })).status).toBe(404);
+    expect((await fetch(`${base}/api/v1/sources/${foreignSourceId}/chunks`, { headers: headers() })).status).toBe(404);
+    expect((await fetch(`${base}/api/v1/sources/${source.id}/verify`)).status).toBe(401);
   });
   it('rolls back metadata when the upload audit cannot be appended', async () => {
     const service = new SourceService({ projects: new ProjectService(), storage, audit: { appendInTransaction: async () => { throw new Error('audit unavailable'); } } });
