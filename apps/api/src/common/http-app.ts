@@ -9,6 +9,7 @@ import { AuthController } from '../auth/auth.controller.js';
 import { AuditController } from '../audit/audit.controller.js';
 import { HealthController } from '../health/health.controller.js';
 import { ProjectsController } from '../projects/projects.controller.js';
+import { SourceController } from '../sources/source.controller.js';
 import {
   ApiError,
   IdempotencyConflictError,
@@ -32,6 +33,7 @@ export interface RateLimitHook {
 export interface ApiServerOptions {
   authController: AuthController;
   projectsController: ProjectsController;
+  sourceController?: SourceController;
   auditController?: AuditController;
   healthController?: HealthController;
   idempotency?: IdempotencyStore;
@@ -110,7 +112,7 @@ export function createApiServer(options: ApiServerOptions): Server {
     try {
       const body =
         method === 'POST' || method === 'PUT' || method === 'PATCH'
-          ? await readJsonBody(request, bodyLimit)
+          ? await readJsonBody(request, request.url?.startsWith('/api/v1/projects/') && request.url.includes('/sources') ? Math.ceil(25 * 1024 * 1024 * 4 / 3) + 2048 : bodyLimit)
           : undefined;
       const result = await route({
         method,
@@ -179,6 +181,26 @@ export function createApiServer(options: ApiServerOptions): Server {
     if (input.pathname === '/api/v1/auth/logout' && input.method === 'POST') {
       return options.authController.logout(request);
     }
+    const projectSourcesMatch = /^\/api\/v1\/projects\/([^/]+)\/sources$/.exec(input.pathname);
+    if (projectSourcesMatch && options.sourceController) {
+      const context = await options.authController.authenticate(request);
+      const projectId = decodeURIComponent(projectSourcesMatch[1]!);
+      if (input.method === 'POST') {
+        options.authController.assertCsrf(request, context);
+        return runIdempotent(
+          { ...input, idempotencyKey: input.idempotencyKey ? scopeIdempotencyKey(`${context.session.tenantId}:${context.session.userId}`, input.idempotencyKey) : undefined },
+          () => options.sourceController!.upload(projectId, input.body, context),
+        );
+      }
+      if (input.method === 'GET') return options.sourceController.list(projectId, input.query, context);
+    }
+    const sourceMatch = /^\/api\/v1\/sources\/([^/]+)$/.exec(input.pathname);
+    if (sourceMatch && options.sourceController) {
+      const context = await options.authController.authenticate(request);
+      const sourceId = decodeURIComponent(sourceMatch[1]!);
+      if (input.method === 'GET') return options.sourceController.get(sourceId, context);
+    }
+
     if (input.pathname === '/api/v1/projects' && input.method === 'POST') {
       const context = await options.authController.authenticate(request);
       options.authController.assertCsrf(request, context);

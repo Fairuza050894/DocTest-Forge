@@ -12,6 +12,9 @@ import { AuthController } from './auth/auth.controller.js';
 import { AuditController } from './audit/audit.controller.js';
 import { HealthController } from './health/health.controller.js';
 import { ProjectsController } from './projects/projects.controller.js';
+import { SourceController } from './sources/source.controller.js';
+import { SourceService } from '../../../packages/intake-evidence/src/source-service.js';
+import { InMemoryArtifactStorage } from '@doctest-forge/platform';
 import { createApiServer } from './common/http-app.js';
 
 export { AuthController, AuditController, ProjectsController, createApiServer };
@@ -37,6 +40,14 @@ export function startApiServer(): ReturnType<typeof createApiServer> {
     }),
     projectsController: new ProjectsController({
       projectService: new ProjectService({ memberships, audit, requestId: 'api' }),
+    }),
+    sourceController: new SourceController({
+      sourceService: new SourceService({
+        projects: new ProjectService({ memberships, audit, requestId: 'api' }),
+        storage: new InMemoryArtifactStorage({ maxBytes: 25 * 1024 * 1024 }),
+        audit,
+        requestId: 'api',
+      }),
     }),
     auditController: new AuditController({
       memberships,

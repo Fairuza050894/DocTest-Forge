@@ -1,4 +1,5 @@
 export * from './intake-repositories.js';
+export * from './source-service.js';
 export * from './chunker.js';
 export * from './errors.js';
 export * from './ingestion-pipeline.js';
