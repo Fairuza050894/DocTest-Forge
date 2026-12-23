@@ -23,11 +23,11 @@ import {
   RequirementNotFoundError,
   RequirementTransitionError,
   RequirementVersionConflictError,
-} from '../../../../packages/requirements-docs/src/errors.js';
-import type { RequirementContext } from '../../../../packages/requirements-docs/src/requirement-repositories.js';
+  type RequirementContext,
+  type RequirementService,
+} from '@doctest-forge/requirements-docs';
 import { ApiError, ForbiddenError, NotFoundError } from '../common/error-filter.js';
 import type { AuthenticatedRequestContext, ResponseLike } from '../common/http-types.js';
-import type { RequirementService } from '../../../../packages/requirements-docs/src/requirement-service.js';
 
 const idempotencyKeyPattern = /^[A-Za-z0-9._:-]{8,200}$/;
 
