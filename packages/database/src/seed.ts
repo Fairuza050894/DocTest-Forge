@@ -27,12 +27,17 @@ export const SYSTEM_PERMISSIONS = [
   'audit:read',
   'audit:verify',
   'session:revoke',
+  'source:read',
+  'source:upload',
+  'source:delete',
+  'job:read',
 ] as const;
 
 export type SystemRole = (typeof SYSTEM_ROLES)[number];
 export type SystemPermission = (typeof SYSTEM_PERMISSIONS)[number];
 
 const ALL = [...SYSTEM_PERMISSIONS];
+const READ_ONLY = ['tenant:read', 'workspace:read', 'project:read', 'source:read', 'job:read'] as const;
 
 /** Fixed Phase 0 role-to-permission grants. */
 export const ROLE_PERMISSIONS: Record<SystemRole, readonly SystemPermission[]> = {
@@ -48,15 +53,19 @@ export const ROLE_PERMISSIONS: Record<SystemRole, readonly SystemPermission[]> =
     'membership:read',
     'membership:manage',
     'audit:read',
+    'source:read',
+    'source:upload',
+    'source:delete',
+    'job:read',
   ],
-  'Business Analyst': ['tenant:read', 'workspace:read', 'project:read'],
-  'Product Manager': ['tenant:read', 'workspace:read', 'project:read'],
-  'Solution Architect': ['tenant:read', 'workspace:read', 'project:read'],
-  Developer: ['tenant:read', 'workspace:read', 'project:read'],
-  'QA Engineer': ['tenant:read', 'workspace:read', 'project:read'],
-  'UAT Approver': ['tenant:read', 'workspace:read', 'project:read'],
-  Auditor: ['tenant:read', 'workspace:read', 'project:read', 'audit:read', 'audit:verify'],
-  Viewer: ['tenant:read', 'workspace:read', 'project:read'],
+  'Business Analyst': READ_ONLY,
+  'Product Manager': READ_ONLY,
+  'Solution Architect': READ_ONLY,
+  Developer: READ_ONLY,
+  'QA Engineer': READ_ONLY,
+  'UAT Approver': READ_ONLY,
+  Auditor: [...READ_ONLY, 'audit:read', 'audit:verify'],
+  Viewer: READ_ONLY,
 };
 
 /** Seed fixed system roles and permissions. Idempotent. */

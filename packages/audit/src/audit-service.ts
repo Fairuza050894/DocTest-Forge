@@ -8,7 +8,7 @@ import {
 import { calculateEventHash } from './canonical-json.js';
 
 export interface AuditAppendClient {
-  query<T extends Record<string, unknown>>(
+  query<T extends Record<string, unknown> = Record<string, unknown>>(
     sql: string,
     values?: unknown[],
   ): Promise<{ rows: T[]; rowCount: number | null }>;
@@ -19,12 +19,12 @@ export interface AuditServiceOptions {
   runInTenant: <T>(tenantId: string, work: (client: PoolClient) => Promise<T>) => Promise<T>;
 }
 
-interface ChainTailRow {
+interface ChainTailRow extends Record<string, unknown> {
   sequence: string | number;
   event_hash: string;
 }
 
-interface AuditRow {
+interface AuditRow extends Record<string, unknown> {
   id: string;
   tenant_id: string;
   sequence: string | number;
@@ -55,61 +55,40 @@ export class AuditService {
 
   async append(input: AuditEventInput): Promise<AuditEventRecord> {
     const parsed = AuditEventInputSchema.parse(input);
-    return this.runInTenant(parsed.tenantId, async (client) => {
-      await client.query(`select pg_advisory_xact_lock(hashtext($1))`, [
-        `audit-chain:${parsed.tenantId}`,
-      ]);
-      const tail = await client.query<ChainTailRow>(
-        `select sequence, event_hash from audit_events
-         where tenant_id = $1 order by sequence desc limit 1`,
-        [parsed.tenantId],
-      );
-      const previous = tail.rows[0];
-      const sequence = previous ? Number(previous.sequence) + 1 : 1;
-      const previousHash = previous ? previous.event_hash : null;
-      const eventHash = calculateEventHash(previousHash, parsed);
-      const inserted = await client.query<AuditRow>(
-        `insert into audit_events
-           (tenant_id, sequence, workspace_id, project_id, actor_id, action, target_type,
-            target_id, occurred_at, request_id, metadata, previous_hash, event_hash)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-         returning id, tenant_id, sequence, workspace_id, project_id, actor_id, action,
-                   target_type, target_id, occurred_at, request_id, metadata,
-                   previous_hash, event_hash`,
-        [
-          parsed.tenantId,
-          sequence,
-          parsed.workspaceId ?? null,
-          parsed.projectId ?? null,
-          parsed.actorId,
-          parsed.action,
-          parsed.targetType,
-          parsed.targetId,
-          parsed.occurredAt,
-          parsed.requestId,
-          parsed.metadata ?? {},
-          previousHash,
-          eventHash,
-        ],
-      );
-      const row = inserted.rows[0];
-      if (!row) throw new Error('audit append returned no row');
-      return AuditEventRecordSchema.parse({
-        id: row.id,
-        tenantId: row.tenant_id,
-        workspaceId: row.workspace_id ?? undefined,
-        projectId: row.project_id ?? undefined,
-        actorId: row.actor_id,
-        action: row.action,
-        targetType: row.target_type,
-        targetId: row.target_id,
-        occurredAt: new Date(row.occurred_at).toISOString(),
-        requestId: row.request_id,
-        metadata: row.metadata,
-        sequence: Number(row.sequence),
-        previousHash: row.previous_hash,
-        eventHash: row.event_hash,
-      });
+    return this.runInTenant(parsed.tenantId, (client) => this.appendInTransaction(client, parsed));
+  }
+
+  async appendInTransaction(client: AuditAppendClient, input: AuditEventInput): Promise<AuditEventRecord> {
+    const parsed = AuditEventInputSchema.parse(input);
+    await client.query(`select pg_advisory_xact_lock(hashtext($1))`, [`audit-chain:${parsed.tenantId}`]);
+    const tail = await client.query<ChainTailRow>(
+      `select sequence, event_hash from audit_events where tenant_id = $1 order by sequence desc limit 1`,
+      [parsed.tenantId],
+    );
+    const previous = tail.rows[0];
+    const sequence = previous ? Number(previous.sequence) + 1 : 1;
+    const previousHash = previous ? previous.event_hash : null;
+    const eventHash = calculateEventHash(previousHash, parsed);
+    const inserted = await client.query<AuditRow>(
+      `insert into audit_events
+         (tenant_id, sequence, workspace_id, project_id, actor_id, action, target_type,
+          target_id, occurred_at, request_id, metadata, previous_hash, event_hash)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+       returning id, tenant_id, sequence, workspace_id, project_id, actor_id, action,
+                 target_type, target_id, occurred_at, request_id, metadata, previous_hash, event_hash`,
+      [parsed.tenantId, sequence, parsed.workspaceId ?? null, parsed.projectId ?? null,
+       parsed.actorId, parsed.action, parsed.targetType, parsed.targetId, parsed.occurredAt,
+       parsed.requestId, parsed.metadata ?? {}, previousHash, eventHash],
+    );
+    const row = inserted.rows[0];
+    if (!row) throw new Error('audit append returned no row');
+    return AuditEventRecordSchema.parse({
+      id: row.id, tenantId: row.tenant_id, workspaceId: row.workspace_id ?? undefined,
+      projectId: row.project_id ?? undefined, actorId: row.actor_id, action: row.action,
+      targetType: row.target_type, targetId: row.target_id,
+      occurredAt: new Date(row.occurred_at).toISOString(), requestId: row.request_id,
+      metadata: row.metadata, sequence: Number(row.sequence), previousHash: row.previous_hash,
+      eventHash: row.event_hash,
     });
   }
 }

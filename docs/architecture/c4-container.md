@@ -18,7 +18,8 @@ flowchart TB
   API -->|"workflow interface"| Temporal
   API -->|"OIDC/SAML"| IdP
   Worker -->|"workflow adapter"| Temporal
-  Worker -->|"scoped data"| PG
+  Worker -->|"scoped data + job queue leases"| PG
+  Worker -->|"artifact interface"| Artifacts
 ```
 
 Module boundaries inside the API (see `spec/capability-map.md`):
@@ -27,7 +28,10 @@ Module boundaries inside the API (see `spec/capability-map.md`):
 - `tenant-project` — project and membership operations.
 - `audit` — canonical JSON, per-tenant chain, verifier.
 - `platform` — health, correlation, idempotency, workflow/storage interfaces.
+- `intake-evidence` — source intake, parsers, chunking, provenance, durable job queue/consumer, and deletion.
 - `database` and `contracts` are foundational; `apps/*` are process boundaries.
 
-The API transport is a Node HTTP boundary with controller classes in Phase 0;
-no feature module depends on a vendor SDK.
+The API transport is a Node HTTP boundary with controller classes; no feature
+module depends on a vendor SDK. The API and worker currently construct separate
+in-memory artifact storage instances, so cross-process artifacts are not yet
+shared or durable.

@@ -13,6 +13,18 @@ import { HealthResponseSchema } from './health.js';
 import { CurrentUserSchema } from './identity.js';
 import { AuditEventIdSchema, ProjectIdSchema, TenantIdSchema, UserIdSchema, WorkspaceIdSchema } from './ids.js';
 import { ListPageQuerySchema, PageSchema, PaginationMetaSchema } from './pagination.js';
+import {
+  IngestionJobIdSchema,
+  IngestionJobSchema,
+  SourceChunkIdSchema,
+  SourceChunkSchema,
+  SourceIdSchema,
+  SourceSchema,
+  SourceVerificationSchema,
+  SourceVersionIdSchema,
+  UploadSourceRequestSchema,
+  VerifySourceQuerySchema,
+} from './intake.js';
 import { CreateProjectInputSchema, ListProjectsQuerySchema, ProjectSchema } from './projects.js';
 
 const document = parse(readFileSync(new URL('../openapi.yaml', import.meta.url), 'utf8')) as Record<string, unknown>;
@@ -88,6 +100,11 @@ describe('OpenAPI 3.1 contract', () => {
         '/api/v1/projects',
         '/api/v1/audit-events',
         '/api/v1/audit-events/verify',
+        '/api/v1/projects/{projectId}/sources',
+        '/api/v1/sources/{sourceId}',
+        '/api/v1/sources/{sourceId}/chunks',
+        '/api/v1/sources/{sourceId}/verify',
+        '/api/v1/ingestion-jobs/{jobId}',
       ]),
     );
   });
@@ -98,6 +115,15 @@ describe('OpenAPI 3.1 contract', () => {
     ['ProjectId', ProjectIdSchema],
     ['UserId', UserIdSchema],
     ['AuditEventId', AuditEventIdSchema],
+    ['SourceId', SourceIdSchema],
+    ['SourceVersionId', SourceVersionIdSchema],
+    ['SourceChunkId', SourceChunkIdSchema],
+    ['IngestionJobId', IngestionJobIdSchema],
+    ['UploadSourceRequest', UploadSourceRequestSchema],
+    ['Source', SourceSchema],
+    ['SourceChunk', SourceChunkSchema],
+    ['IngestionJob', IngestionJobSchema],
+    ['SourceVerification', SourceVerificationSchema],
     ['ApiError', ApiErrorSchema],
     ['PaginationMeta', PaginationMetaSchema],
     ['CurrentUser', CurrentUserSchema],
@@ -118,6 +144,9 @@ describe('OpenAPI 3.1 contract', () => {
     ['/api/v1/projects', 'get', ListProjectsQuerySchema],
     ['/api/v1/audit-events', 'get', ListPageQuerySchema],
     ['/api/v1/audit-events/verify', 'get', ListPageQuerySchema],
+    ['/api/v1/projects/{projectId}/sources', 'get', ListPageQuerySchema],
+    ['/api/v1/sources/{sourceId}/chunks', 'get', ListPageQuerySchema],
+    ['/api/v1/sources/{sourceId}/verify', 'get', VerifySourceQuerySchema],
   ])('documents every runtime query parameter for %s %s', (path, method, schema) => {
     const { properties = {} } = runtimeShape(schema) as { properties?: Record<string, Json> };
     expect(queryParameters(path, method)).toEqual(properties);
@@ -131,8 +160,21 @@ describe('OpenAPI 3.1 contract', () => {
     ['/api/v1/projects', 'post', '201', ProjectSchema],
     ['/api/v1/audit-events', 'get', '200', PageSchema(AuditEventRecordSchema)],
     ['/api/v1/audit-events/verify', 'get', '200', AuditVerificationPageSchema],
+    ['/api/v1/projects/{projectId}/sources', 'get', '200', PageSchema(SourceSchema)],
+    ['/api/v1/projects/{projectId}/sources', 'post', '201', SourceSchema],
+    ['/api/v1/sources/{sourceId}', 'get', '200', SourceSchema],
+    ['/api/v1/sources/{sourceId}/chunks', 'get', '200', PageSchema(SourceChunkSchema)],
+    ['/api/v1/sources/{sourceId}/verify', 'get', '200', SourceVerificationSchema],
+    ['/api/v1/ingestion-jobs/{jobId}', 'get', '200', IngestionJobSchema],
   ])('wires the %s %s %s response to the runtime schema', (path, method, status, schema) => {
     expect(responseSchema(path, method, status)).toEqual(runtimeShape(schema, 'output'));
+  });
+
+  it('wires the source upload request body to the runtime schema', () => {
+    const body = operation('/api/v1/projects/{projectId}/sources', 'post').requestBody as {
+      content: Record<string, { schema: Json }>;
+    };
+    expect(normalize(body.content['application/json'].schema)).toEqual(runtimeShape(UploadSourceRequestSchema));
   });
 
   it('wires the project creation request body to the runtime schema', () => {

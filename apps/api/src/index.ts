@@ -12,6 +12,9 @@ import { AuthController } from './auth/auth.controller.js';
 import { AuditController } from './audit/audit.controller.js';
 import { HealthController } from './health/health.controller.js';
 import { ProjectsController } from './projects/projects.controller.js';
+import { SourceController } from './sources/source.controller.js';
+import { SourceService, SourceDeletionService } from '@doctest-forge/intake-evidence';
+import { InMemoryArtifactStorage } from '@doctest-forge/platform';
 import { createApiServer } from './common/http-app.js';
 
 export { AuthController, AuditController, ProjectsController, createApiServer };
@@ -30,6 +33,7 @@ export function startApiServer(): ReturnType<typeof createApiServer> {
   const sessions = createSessionService({ claimMapper: createClaimMapper(), pool });
   const memberships = new MembershipDirectory();
   const audit = new AuditService({ runInTenant: withTenantTransaction });
+  const storage = new InMemoryArtifactStorage({ maxBytes: 25 * 1024 * 1024 });
   return createApiServer({
     authController: new AuthController({
       sessionService: sessions,
@@ -37,6 +41,15 @@ export function startApiServer(): ReturnType<typeof createApiServer> {
     }),
     projectsController: new ProjectsController({
       projectService: new ProjectService({ memberships, audit, requestId: 'api' }),
+    }),
+    sourceController: new SourceController({
+      sourceService: new SourceService({
+        projects: new ProjectService({ memberships, audit, requestId: 'api' }),
+        storage,
+        audit,
+        requestId: 'api',
+      }),
+      deletionService: new SourceDeletionService({ storage, audit, requestId: 'api' }),
     }),
     auditController: new AuditController({
       memberships,

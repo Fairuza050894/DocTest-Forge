@@ -5,7 +5,12 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
+    "@doctest-forge/audit": "workspace:*",
     "@doctest-forge/config": "workspace:*",
-    "@doctest-forge/platform": "workspace:*"
+    "@doctest-forge/contracts": "workspace:*",
+    "@doctest-forge/database": "workspace:*",
+    "@doctest-forge/intake-evidence": "workspace:*",
+    "@doctest-forge/platform": "workspace:*",
+    "pg": "^8.16.3"
   }
 }

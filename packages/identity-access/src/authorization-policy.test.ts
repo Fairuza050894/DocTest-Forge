@@ -27,7 +27,13 @@ const otherWorkspaceId = WorkspaceIdSchema.parse('55555555-5555-4555-8555-555555
 const projectId = ProjectIdSchema.parse('66666666-6666-4666-8666-666666666666');
 const otherProjectId = ProjectIdSchema.parse('77777777-7777-4777-8777-777777777777');
 
-const READ_ONLY: PermissionName[] = ['tenant:read', 'workspace:read', 'project:read'];
+const READ_ONLY: PermissionName[] = [
+  'tenant:read',
+  'workspace:read',
+  'project:read',
+  'source:read',
+  'job:read',
+];
 
 /** Explicit fixed role/permission matrix — must not drift from the seeded roles. */
 const EXPECTED_MATRIX: Record<AuthorizationRole, PermissionName[]> = {
@@ -45,6 +51,10 @@ const EXPECTED_MATRIX: Record<AuthorizationRole, PermissionName[]> = {
     'audit:read',
     'audit:verify',
     'session:revoke',
+    'source:read',
+    'source:upload',
+    'source:delete',
+    'job:read',
   ],
   'Project Owner': [
     'tenant:read',
@@ -57,6 +67,10 @@ const EXPECTED_MATRIX: Record<AuthorizationRole, PermissionName[]> = {
     'membership:read',
     'membership:manage',
     'audit:read',
+    'source:read',
+    'source:upload',
+    'source:delete',
+    'job:read',
   ],
   'Business Analyst': READ_ONLY,
   'Product Manager': READ_ONLY,
@@ -89,9 +103,9 @@ const workspaceScope: ResourceScope = { tenantId, workspaceId };
 const projectScope: ResourceScope = { tenantId, workspaceId, projectId };
 
 describe('fixed system role permission matrix', () => {
-  it('publishes exactly the ten fixed roles and thirteen permissions', () => {
+  it('publishes exactly the ten fixed roles and seventeen permissions', () => {
     expect(AUTHORIZATION_ROLES).toEqual(Object.keys(EXPECTED_MATRIX));
-    expect(AUTHORIZATION_PERMISSIONS).toHaveLength(13);
+    expect(AUTHORIZATION_PERMISSIONS).toHaveLength(17);
     expect(sorted(AUTHORIZATION_PERMISSIONS)).toEqual(sorted(EXPECTED_MATRIX['Platform Admin']));
   });
 
