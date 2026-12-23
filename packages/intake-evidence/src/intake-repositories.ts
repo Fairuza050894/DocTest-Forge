@@ -224,7 +224,7 @@ export interface JobRepository {
 export interface IntakeRepositories {
   ingestion: {
     complete(jobId: string, sourceId: string, sourceVersionId: string, drafts: readonly ChunkDraftRow[], audit: { appendInTransaction(client: PoolClient, input: AuditEventInput): Promise<unknown>; event: AuditEventInput }): Promise<number>;
-    fail(jobId: string, errorCode: string, audit: { appendInTransaction(client: PoolClient, input: AuditEventInput): Promise<unknown>; event: AuditEventInput }): Promise<void>;
+    fail(jobId: string, errorCode: string, audit: { appendInTransaction(client: PoolClient, input: AuditEventInput): Promise<unknown>; event: AuditEventInput }, terminal?: boolean): Promise<void>;
   };
   sources: SourceRepository;
   versions: VersionRepository;
@@ -563,19 +563,25 @@ export function createIntakeRepositories(input: IntakeContext): IntakeRepositori
         await audit.appendInTransaction(client, audit.event);
         return drafts.length;
       }),
-    fail: (jobId, errorCode, audit) =>
+    fail: (jobId, errorCode, audit, terminal = true) =>
       inScope(async (client) => {
         const failed = await client.query<{ state: string; project_id: string; source_id: string; workspace_id: string }>(
-          `update ingestion_jobs j set state = 'failed', lease_owner = null, lease_expires_at = null,
-             last_error = $3, updated_at = now()
-           from source_versions v join projects p on p.tenant_id = v.tenant_id and p.id = v.project_id
-           where j.tenant_id = $1 and j.id = $2 and j.state in ('queued', 'running')
-             and v.tenant_id = j.tenant_id and v.id = j.source_version_id
-           returning j.project_id, v.source_id, p.workspace_id`,
+          terminal
+            ? `update ingestion_jobs j set state = 'failed', lease_owner = null, lease_expires_at = null,
+                 last_error = $3, updated_at = now()
+               from source_versions v join projects p on p.tenant_id = v.tenant_id and p.id = v.project_id
+               where j.tenant_id = $1 and j.id = $2 and j.state in ('queued', 'running')
+                 and v.tenant_id = j.tenant_id and v.id = j.source_version_id
+               returning j.project_id, v.source_id, p.workspace_id`
+            : `update ingestion_jobs j set last_error = $3, updated_at = now()
+               from source_versions v join projects p on p.tenant_id = v.tenant_id and p.id = v.project_id
+               where j.tenant_id = $1 and j.id = $2 and j.state = 'running'
+                 and v.tenant_id = j.tenant_id and v.id = j.source_version_id
+               returning j.project_id, v.source_id, p.workspace_id`,
           [tenantId, IngestionJobIdSchema.parse(jobId), errorCode.slice(0, 500)],
         );
         if (!failed.rows[0]) return;
-        await client.query(
+        if (terminal) await client.query(
           `update sources set status = 'failed' where tenant_id = $1 and id = $2`,
           [tenantId, failed.rows[0].source_id],
         );

@@ -23,7 +23,7 @@ export interface IngestionPipelineOptions {
     versions: { findById(id: string): Promise<SourceVersionRecord | null> };
     ingestion: {
       complete(jobId: string, sourceId: string, sourceVersionId: string, drafts: readonly ReturnType<typeof chunkDocument>[number][], audit: { appendInTransaction(client: import('pg').PoolClient, input: AuditEventInput): Promise<unknown>; event: AuditEventInput }): Promise<number>;
-      fail(jobId: string, errorCode: string, audit: { appendInTransaction(client: import('pg').PoolClient, input: AuditEventInput): Promise<unknown>; event: AuditEventInput }): Promise<void>;
+      fail(jobId: string, errorCode: string, audit: { appendInTransaction(client: import('pg').PoolClient, input: AuditEventInput): Promise<unknown>; event: AuditEventInput }, terminal?: boolean): Promise<void>;
     };
   };
   storage: ArtifactStorage;
@@ -37,7 +37,7 @@ export interface IngestionPipelineOptions {
 export class IngestionPipeline {
   constructor(private readonly dependencies: IngestionPipelineOptions) {}
 
-  async run(job: IngestionJobInput): Promise<IngestionOutcome> {
+  async run(job: IngestionJobInput, signal?: AbortSignal): Promise<IngestionOutcome> {
     let version: SourceVersionRecord | null = null;
     let chunkCount = 0;
     let versionScopeValidated = false;
@@ -54,12 +54,13 @@ export class IngestionPipeline {
         size: version.byte_size,
         sha256: version.sha256,
       };
-      const body = await readStream(await this.dependencies.storage.get(ref), version.byte_size);
+      const body = await readStream(await this.dependencies.storage.get(ref), version.byte_size, signal);
       if (sha256(body) !== version.sha256) throw new ParserError('SOURCE_HASH_MISMATCH', 'Stored artifact hash does not match source metadata');
       const parser = this.dependencies.registry.resolve(version.content_type);
       if (parser.id !== version.parser_id || parser.version !== version.parser_version) {
         throw new ParserError('UNSUPPORTED_CONTENT', 'Recorded parser version is unavailable');
       }
+      if (signal?.aborted) throw new Error('INGESTION_CANCELLED');
       const parsed = parser.parse(body);
       const chunks = chunkDocument(parsed.text, this.dependencies.chunkOptions ?? chunkOptions());
       chunkCount = await this.dependencies.repositories.ingestion.complete(
@@ -84,6 +85,7 @@ export class IngestionPipeline {
         },
       );
     } catch (error) {
+      if (signal?.aborted) return { state: 'failed', errorCode: 'INGESTION_CANCELLED' };
       const errorCode = error instanceof ParserError ? error.code : 'INGESTION_FAILED';
       if (versionScopeValidated) {
         const failedEvent = AuditEventInputSchema.parse({
@@ -101,7 +103,7 @@ export class IngestionPipeline {
         await this.dependencies.repositories.ingestion.fail(job.id, errorCode, {
           appendInTransaction: this.dependencies.audit.appendInTransaction.bind(this.dependencies.audit),
           event: failedEvent,
-        });
+        }, error instanceof ParserError);
       }
       return { state: 'failed', errorCode };
     }
@@ -110,12 +112,13 @@ export class IngestionPipeline {
   }
 }
 
-async function readStream(stream: ReadableStream<Uint8Array>, expectedSize: number): Promise<Uint8Array> {
+async function readStream(stream: ReadableStream<Uint8Array>, expectedSize: number, signal?: AbortSignal): Promise<Uint8Array> {
   const reader = stream.getReader();
   const parts: Uint8Array[] = [];
   let size = 0;
   try {
     while (true) {
+      if (signal?.aborted) throw new Error('INGESTION_CANCELLED');
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;

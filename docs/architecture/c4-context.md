@@ -22,4 +22,4 @@ flowchart LR
 - External systems are untrusted. Identity claims are accepted only after the
   configured provider validates them; source content stays untrusted until
   validated and linked to evidence.
-- No LLM provider is called in Phase 0.
+- No LLM provider is called in Phase 0 or Phase 1. Phase 1 ingests uploaded documents through deterministic parsers and records verifiable chunk provenance.

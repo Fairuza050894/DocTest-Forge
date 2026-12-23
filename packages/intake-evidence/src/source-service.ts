@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   MAX_UPLOAD_BYTES,
+  IngestionJobIdSchema,
   ProjectIdSchema,
   SourceContentTypeSchema,
   SourceIdSchema,
@@ -13,7 +14,7 @@ import {
   type Project,
   type ProjectId,
 } from '@doctest-forge/contracts';
-import type { AuditService } from '../../audit/src/audit-service.js';
+import type { AuditService } from '@doctest-forge/audit';
 import { withTenantTransaction } from '@doctest-forge/database';
 import type { ArtifactStorage } from '@doctest-forge/platform';
 import { createDefaultParserRegistry } from './parsers/registry.js';
@@ -40,7 +41,7 @@ export class SourceService {
     this.requestId = dependencies.requestId ?? 'source-service';
   }
 
-  private async project(projectId: string, context: SourceUploadContext, action: 'source:upload' | 'source:read') {
+  private async project(projectId: string, context: SourceUploadContext, action: 'source:upload' | 'source:read' | 'source:delete' | 'job:read') {
     const actor = { tenantId: TenantIdSchema.parse(context.tenantId), userId: UserIdSchema.parse(context.actorId) };
     const project = await this.dependencies.projects.getById(ProjectIdSchema.parse(projectId), { tenantId: actor.tenantId, actorId: actor.userId });
     if (!project) throw new SourceNotFoundError();
@@ -108,6 +109,21 @@ export class SourceService {
     if (!source) throw new SourceNotFoundError();
     await this.project(source.projectId, context, 'source:read');
     return source;
+  }
+
+  async authorizeDelete(sourceId: string, context: SourceUploadContext): Promise<void> {
+    const source = await createIntakeRepositories(context).sources.findById(SourceIdSchema.parse(sourceId));
+    if (!source) throw new SourceNotFoundError();
+    await this.project(source.projectId, context, 'source:delete');
+  }
+
+  async getJobById(jobIdInput: string, context: SourceUploadContext) {
+    const jobId = IngestionJobIdSchema.parse(jobIdInput);
+    const repositories = createIntakeRepositories(context);
+    const job = await repositories.jobs.findById(jobId);
+    if (!job) throw new SourceNotFoundError();
+    await this.project(job.projectId, context, 'job:read');
+    return job;
   }
 
   async listChunks(sourceId: string, query: { page: number; pageSize: number }, context: SourceUploadContext) {

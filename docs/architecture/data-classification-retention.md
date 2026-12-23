@@ -14,8 +14,9 @@
 - Audit events are append-only and are **not** deleted for ordinary retention.
 - Exact retention periods per class are **open**: they are policy inputs, not
   hardcoded values. Configure them per deployment before production use.
-- Legal hold overrides deletion for held records and must be represented
-  explicitly before deletion tooling ships.
+- Legal hold overrides deletion for held records. Phase 1 source deletion checks
+  the persisted legal_hold flag and returns `LEGAL_HOLD_ACTIVE`; deletion spans
+  PostgreSQL and artifact storage and is not atomic across stores.
 - Session rows expire by `expires_at` and can be revoked; expired rows may be
   purged after their retention window.
 

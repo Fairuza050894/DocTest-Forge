@@ -1,11 +1,17 @@
 # DocTest Forge
 
-Multi-tenant enterprise foundation for documentation-to-test automation.
-Phase 0 proves login, workspace/project RBAC, tamper-evident audit logging,
-validated API contracts, deployment skeletons, and a green quality gate.
+Multi-tenant platform for documentation-to-test automation. Phase 0 established
+identity, tenant/project scope, RBAC, tamper-evident audit logging, API
+contracts, and deployment foundations. Phase 1 adds document intake, deterministic
+chunking, provenance verification, durable job polling, and legal-hold-aware
+source deletion.
 
-Current status: **Phase 0 foundation implemented** on branch
-`2026-12-20-phase-0-foundation`.
+Current status: **Phase 1 intake and evidence implemented (initial slice)** on
+branch `2026-12-22-phase-1-intake-evidence`. The cross-process upload → worker →
+verification → deletion flow remains unverified and artifact storage is
+process-local in-memory; see the
+[Phase 1 runbook](docs/operations/phase-0-runbook.md), [ADR-011](docs/adr/ADR-011-intake-evidence-provenance.md),
+and [Phase 1 gate evidence](docs/verification/phase-1-gate.md).
 
 ## Requirements
 
@@ -50,8 +56,9 @@ See `infra/compose/README.md`.
 - `packages/tenant-project` — project and membership services
 - `packages/audit` — canonical JSON, per-tenant hash chain, verifier
 - `packages/platform` — health, correlation, idempotency, workflow/storage interfaces
-- `spec/` — capability map and Phase 0 specification
-- `docs/` — ADRs, architecture, threat model, operations runbook
+- `packages/intake-evidence` — intake repositories, parsers, chunker, provenance, and worker queue
+- `spec/` — capability map, Phase 0, and Phase 1 intake/evidence specifications
+- `docs/` — ADRs, architecture, threat model, operations guidance, and verification evidence
 
 ## Documentation
 
@@ -60,7 +67,11 @@ See `infra/compose/README.md`.
 - [Data flow](docs/architecture/data-flow.md)
 - [Threat model](docs/architecture/threat-model.md)
 - [Data classification and retention](docs/architecture/data-classification-retention.md)
-- [Phase 0 runbook](docs/operations/phase-0-runbook.md)
+- [Phase 1 operations runbook (retains Phase 0 setup guidance)](docs/operations/phase-0-runbook.md)
+- [Phase 1 intake and evidence specification](spec/SPEC-phase-1-intake-evidence.md)
+- [Phase 1 implementation plan](docs/superpowers/plans/2026-12-22-phase-1-intake-evidence.md)
+- [Phase 1 verification gate evidence](docs/verification/phase-1-gate.md): quality gates passed; worker end-to-end flow remains unverified.
+- [ADR-011: Intake evidence provenance](docs/adr/ADR-011-intake-evidence-provenance.md)
 - [ADRs](docs/adr/)
 
 ## Security posture

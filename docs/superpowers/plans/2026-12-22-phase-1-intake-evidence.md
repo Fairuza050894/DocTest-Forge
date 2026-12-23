@@ -60,12 +60,12 @@
 **Interfaces:**
 - Produces: `SourceIdSchema`, `SourceVersionIdSchema`, `SourceChunkIdSchema`, `IngestionJobIdSchema`, `SourceStatusSchema`, `IngestionJobStateSchema`, `UploadSourceRequestSchema`, `SourceSchema`, `SourceChunkSchema`, `IngestionJobSchema`, `SourceVerificationSchema`, `VerifySourceQuerySchema`, and new permissions `source:read`, `source:upload`, `source:delete`, `job:read`.
 
-- [ ] **Step 1: Write failing tests** in `packages/contracts/src/intake.test.ts` asserting: valid source/chunk/job payloads parse; `pageSize` above 100, unknown content types, empty file names, and oversized declared sizes are rejected; chunk offsets satisfy `byteStart < byteEnd` and `charStart < charEnd`; verification status enum parses.
-- [ ] **Step 2: Run** `pnpm exec vitest run packages/contracts/src/intake.test.ts` and confirm failure (module missing).
-- [ ] **Step 3: Implement the schemas** in `packages/contracts/src/intake.ts` with `z.strictObject`, branded ID schemas following Phase 0 conventions, exported types, and index re-exports. Add the four permissions to `SYSTEM_PERMISSIONS` and the fixed role matrix (`Project Owner` gets all four; `Business Analyst`, `QA Engineer`, `Solution Architect`, `Product Manager`, `Viewer` get `source:read` and `job:read`; `Auditor` gets `source:read`, `job:read`; `Platform Admin` gets all).
-- [ ] **Step 4: Update OpenAPI** with source/chunk/job/verification paths and components mirroring the Zod schemas.
-- [ ] **Step 5: Run** the contract test and `pnpm validate:contracts`; expect pass.
-- [ ] **Step 6: Commit** with `git commit -m "define intake evidence contracts"`.
+- [x] **Step 1: Write failing tests** in `packages/contracts/src/intake.test.ts` asserting: valid source/chunk/job payloads parse; `pageSize` above 100, unknown content types, empty file names, and oversized declared sizes are rejected; chunk offsets satisfy `byteStart < byteEnd` and `charStart < charEnd`; verification status enum parses.
+- [x] **Step 2: Run** `pnpm exec vitest run packages/contracts/src/intake.test.ts` and confirm failure (module missing).
+- [x] **Step 3: Implement the schemas** in `packages/contracts/src/intake.ts` with `z.strictObject`, branded ID schemas following Phase 0 conventions, exported types, and index re-exports. Add the four permissions to `SYSTEM_PERMISSIONS` and the fixed role matrix (`Project Owner` gets all four; `Business Analyst`, `QA Engineer`, `Solution Architect`, `Product Manager`, `Viewer` get `source:read` and `job:read`; `Auditor` gets `source:read`, `job:read`; `Platform Admin` gets all).
+- [x] **Step 4: Update OpenAPI** with source/chunk/job/verification paths and components mirroring the Zod schemas.
+- [x] **Step 5: Run** the contract test and `pnpm validate:contracts`; expect pass.
+- [x] **Step 6: Commit** with `git commit -m "define intake evidence contracts"`.
 
 ### Task 2: Database schema, RLS, and scoped repositories for intake
 
@@ -78,12 +78,12 @@
 - Consumes: `TenantContext`, `withTenantTransaction`, `AuditService`.
 - Produces: `createIntakeRepositories(context)` returning `sources`, `sourceVersions`, `sourceChunks`, `evidenceLinks`, `ingestionJobs` with typed create/find/list/count/update methods.
 
-- [ ] **Step 1: Write failing integration tests** on a disposable database asserting: tenant A cannot select tenant B sources/chunks/jobs through repositories; raw SQL without `app.tenant_id` returns zero rows; composite foreign keys reject a chunk referencing another tenant's version; unique constraints reject duplicate `(tenant_id, source_version_id, ordinal)` and duplicate active jobs.
-- [ ] **Step 2: Run** `pnpm exec vitest run tests/integration/intake-repositories.test.ts` and confirm failure (migration missing).
-- [ ] **Step 3: Write the migration** `0002_intake_evidence.sql` with the five tables from the spec, composite tenant FKs, checks (offsets, sha256 format, positive version), indexes for pagination and queue polling, `enable row level security` + `force row level security` + tenant policy per table, and grants for the request role matching Phase 0 conventions.
-- [ ] **Step 4: Implement repositories** using the tenant transaction helper; every query includes tenant predicates.
-- [ ] **Step 5: Run** the integration test; expect pass. Also run `pnpm exec vitest run tests/integration/database-isolation.test.ts` to prove no regression.
-- [ ] **Step 6: Commit** with `git commit -m "add intake evidence schema and scoped repositories"`.
+- [x] **Step 1: Write failing integration tests** on a disposable database asserting: tenant A cannot select tenant B sources/chunks/jobs through repositories; raw SQL without `app.tenant_id` returns zero rows; composite foreign keys reject a chunk referencing another tenant's version; unique constraints reject duplicate `(tenant_id, source_version_id, ordinal)` and duplicate active jobs.
+- [x] **Step 2: Run** `pnpm exec vitest run tests/integration/intake-repositories.test.ts` and confirm failure (migration missing).
+- [x] **Step 3: Write the migration** `0002_intake_evidence.sql` with the five tables from the spec, composite tenant FKs, checks (offsets, sha256 format, positive version), indexes for pagination and queue polling, `enable row level security` + `force row level security` + tenant policy per table, and grants for the request role matching Phase 0 conventions.
+- [x] **Step 4: Implement repositories** using the tenant transaction helper; every query includes tenant predicates.
+- [x] **Step 5: Run** the integration test; expect pass. Also run `pnpm exec vitest run tests/integration/database-isolation.test.ts` to prove no regression.
+- [x] **Step 6: Commit** with `git commit -m "add intake evidence schema and scoped repositories"`.
 
 ### Task 3: Parsers, chunker, and ingestion pipeline
 
@@ -96,11 +96,11 @@
 - Produces: `DocumentParser { id; version; mediaTypes; parse(bytes: Uint8Array): ParsedDocument }`, `ParserRegistry.resolve(contentType)`, `chunkDocument(parsed, options): ChunkDraft[]`, `IngestionPipeline.run(job): Promise<IngestionOutcome>`.
 - Consumes: repositories from Task 2, `ArtifactStorage`, `AuditService`.
 
-- [ ] **Step 1: Write failing unit tests:** parser selects by media type and rejects unknown types; text/Markdown/JSON/CSV/HTML produce normalized text with a stable parser version; malformed JSON/CSV fail without throwing past the boundary; PDF text-layer extraction returns text for a synthetic PDF and rejects a scanned (image-only) PDF with `UNSUPPORTED_CONTENT`; DOCX extracts `word/document.xml` text; chunker is deterministic, respects target size/overlap, never splits inside a UTF-8 sequence, and preserves ordinal ordering; pipeline stores the artifact with the tenant key, writes chunks and evidence links, marks the job succeeded, and writes audit events; a parser failure rolls back chunks and marks the job failed with the error code.
-- [ ] **Step 2: Run** the unit tests and confirm failure.
-- [ ] **Step 3: Implement parsers, chunker, and pipeline.** Parse PDF text by extracting text-showing operators from the content stream; unzip DOCX with `node:zlib` (`inflateRaw`) after reading the ZIP central directory. No network access, no shell execution.
-- [ ] **Step 4: Run** the unit tests and the integration pipeline test; expect pass.
-- [ ] **Step 5: Commit** with `git commit -m "implement document parsers and ingestion pipeline"`.
+- [x] **Step 1: Write failing unit tests:** parser selects by media type and rejects unknown types; text/Markdown/JSON/CSV/HTML produce normalized text with a stable parser version; malformed JSON/CSV fail without throwing past the boundary; PDF text-layer extraction returns text for a synthetic PDF and rejects a scanned (image-only) PDF with `UNSUPPORTED_CONTENT`; DOCX extracts `word/document.xml` text; chunker is deterministic, respects target size/overlap, never splits inside a UTF-8 sequence, and preserves ordinal ordering; pipeline stores the artifact with the tenant key, writes chunks and evidence links, marks the job succeeded, and writes audit events; a parser failure rolls back chunks and marks the job failed with the error code.
+- [x] **Step 2: Run** the unit tests and confirm failure.
+- [x] **Step 3: Implement parsers, chunker, and pipeline.** Parse PDF text by extracting text-showing operators from the content stream; unzip DOCX with `node:zlib` (`inflateRaw`) after reading the ZIP central directory. No network access, no shell execution.
+- [x] **Step 4: Run** the unit tests and the integration pipeline test; expect pass.
+- [x] **Step 5: Commit** with `git commit -m "implement document parsers and ingestion pipeline"`.
 
 ### Task 4: Source upload API and authorization
 
@@ -112,11 +112,11 @@
 - Consumes: `SourceService.fromUpload(input)`, session resolution, `authorize`, `IdempotencyStore`, `createIntakeRepositories`.
 - Produces: routes `POST /api/v1/projects/{projectId}/sources`, `GET /api/v1/projects/{projectId}/sources`, `GET /api/v1/sources/{sourceId}`, `DELETE /api/v1/sources/{sourceId}`.
 
-- [ ] **Step 1: Write failing integration tests:** unauthenticated 401; missing CSRF on POST 403; missing `Idempotency-Key` 422; Viewer cannot upload 403; Project Owner uploads a Markdown source and receives 201 with job id; oversized body 413; unsupported content type 422 with `UNSUPPORTED_CONTENT`; cross-tenant source id 404; identical re-upload with a new key returns `DUPLICATE_SOURCE`; DELETE under legal hold returns 409 `LEGAL_HOLD_ACTIVE`; successful DELETE returns 202 and an audit event exists.
-- [ ] **Step 2: Run** `pnpm exec vitest run tests/integration/intake-api.test.ts` and confirm failure.
-- [ ] **Step 3: Implement the controller and `SourceService`** with bounded base64/multipart body handling, content-type allowlist, checksum computation, idempotent create, scoped authorization per route, and audit writes.
-- [ ] **Step 4: Run** the test; expect pass. Re-run `tests/integration/api-boundary.test.ts`.
-- [ ] **Step 5: Commit** with `git commit -m "expose authorized source upload api"`.
+- [x] **Step 1: Write failing integration tests:** unauthenticated 401; missing CSRF on POST 403; missing `Idempotency-Key` 422; Viewer cannot upload 403; Project Owner uploads a Markdown source and receives 201 with job id; oversized body 413; unsupported content type 422 with `UNSUPPORTED_CONTENT`; cross-tenant source id 404; identical re-upload with a new key returns `DUPLICATE_SOURCE`; DELETE under legal hold returns 409 `LEGAL_HOLD_ACTIVE`; successful DELETE returns 202 and an audit event exists.
+- [x] **Step 2: Run** `pnpm exec vitest run tests/integration/intake-api.test.ts` and confirm failure.
+- [x] **Step 3: Implement the controller and `SourceService`** with bounded base64/multipart body handling, content-type allowlist, checksum computation, idempotent create, scoped authorization per route, and audit writes.
+- [x] **Step 4: Run** the test; expect pass. Re-run `tests/integration/api-boundary.test.ts`.
+- [x] **Step 5: Commit** with `git commit -m "expose authorized source upload api"`.
 
 ### Task 5: Chunk listing and provenance verification
 
@@ -127,11 +127,11 @@
 **Interfaces:**
 - Produces: `verifySourceProvenance(repositories, storage, sourceId): Promise<SourceVerification>`; routes `GET /api/v1/sources/{sourceId}/chunks` and `GET /api/v1/sources/{sourceId}/verify`.
 
-- [ ] **Step 1: Write failing tests:** chunks list paginates with the `totalPages` invariant; verify returns `ok` for an intact source; after mutating one chunk's text in the database, verify reports that chunk `hashMismatch` and overall `failed`; after mutating artifact bytes, verify reports `artifactMismatch`; a source with a stored hash of another tenant cannot be verified.
-- [ ] **Step 2: Run** tests and confirm failure.
-- [ ] **Step 3: Implement the verifier** (recompute chunk SHA-256 and artifact SHA-256, compare with recorded values, never throw on mismatch) and the two routes with `source:read`.
-- [ ] **Step 4: Run** tests; expect pass.
-- [ ] **Step 5: Commit** with `git commit -m "verify source provenance and list chunks"`.
+- [x] **Step 1: Write failing tests:** chunks list paginates with the `totalPages` invariant; verify returns `ok` for an intact source; after mutating one chunk's text in the database, verify reports that chunk `hashMismatch` and overall `failed`; after mutating artifact bytes, verify reports `artifactMismatch`; a source with a stored hash of another tenant cannot be verified.
+- [x] **Step 2: Run** tests and confirm failure.
+- [x] **Step 3: Implement the verifier** (recompute chunk SHA-256 and artifact SHA-256, compare with recorded values, never throw on mismatch) and the two routes with `source:read`.
+- [x] **Step 4: Run** tests; expect pass.
+- [x] **Step 5: Commit** with `git commit -m "verify source provenance and list chunks"`.
 
 ### Task 6: Durable job queue, worker consumer, retry, and cancellation
 
@@ -167,9 +167,9 @@
 - Create: `docs/adr/ADR-011-intake-evidence-provenance.md`, `docs/verification/phase-1-gate.md`
 - Modify: `docs/operations/runbook.md` (ingestion operations), `README.md`, `packages/contracts/openapi.yaml` if any path changed.
 
-- [ ] **Step 1: Write the ADR** covering parser registry, deterministic chunking, immutable versions, evidence links, queue semantics, and the deletion/legal-hold flow, with alternatives and consequences.
-- [ ] **Step 2: Update the runbook** with ingestion triage (stuck jobs, lease expiry, retries, cancellation, deletion).
-- [ ] **Step 3: Run the full gate:** `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm bundle`, `pnpm validate:contracts`, `pnpm audit --audit-level=high`; record exact results in `docs/verification/phase-1-gate.md`.
+- [x] **Step 1: Write the ADR** covering parser registry, deterministic chunking, immutable versions, evidence links, queue semantics, and the deletion/legal-hold flow, with alternatives and consequences.
+- [x] **Step 2: Update the runbook** with ingestion triage (stuck jobs, lease expiry, retries, cancellation, deletion).
+- [x] **Step 3: Run the full gate:** `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm bundle`, `pnpm validate:contracts`, `pnpm audit --audit-level=high`; record exact results in `docs/verification/phase-1-gate.md`.
 - [ ] **Step 4: Verify the end-to-end flow** against disposable PostgreSQL: upload → worker ingestion → chunk listing → verification → deletion, capturing command output in the gate report.
 - [ ] **Step 5: Commit** with `git commit -m "document intake evidence and record phase one gate"`.
 

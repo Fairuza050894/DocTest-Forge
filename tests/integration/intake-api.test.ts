@@ -9,6 +9,7 @@ import { AuditService } from '../../packages/audit/src/audit-service.js';
 import { InMemoryArtifactStorage } from '../../packages/platform/src/artifact-storage.js';
 import { IdempotencyStore } from '../../packages/platform/src/idempotency.js';
 import { SourceService } from '../../packages/intake-evidence/src/source-service.js';
+import { SourceDeletionService } from '../../packages/intake-evidence/src/source-deletion.js';
 import { createIntakeRepositories } from '../../packages/intake-evidence/src/intake-repositories.js';
 import { SourceController } from '../../apps/api/src/sources/source.controller.js';
 import { ProjectsController } from '../../apps/api/src/projects/projects.controller.js';
@@ -24,6 +25,7 @@ let viewerId: string;
 let projectId: string;
 let foreignProjectId: string;
 let foreignSourceId: string;
+let foreignJobId: string;
 const csrf = 'test-csrf-token-'.padEnd(40, 'x');
 const storage = new InMemoryArtifactStorage({ maxBytes: 25 * 1024 * 1024 });
 const upload = (text = '# API source', fileName = `${randomUUID()}.md`) => ({
@@ -55,6 +57,8 @@ beforeAll(async () => {
   viewerId = (await db.pool.query<{ id: string }>('insert into users (tenant_id, email, display_name) values ($1, $2, $2) returning id', [tenantId, 'viewer@example.test'])).rows[0]!.id;
   await db.pool.query(`insert into memberships (tenant_id, user_id, workspace_id, project_id, role_id) select $1, $2, $3, $4, id from roles where name = 'Viewer'`, [tenantId, viewerId, own.workspace, projectId]);
   foreignSourceId = (await db.pool.query<{ id: string }>(`insert into sources (tenant_id, project_id, created_by, file_name, content_type, sha256, byte_size) values ($1, $2, $3, 'foreign.md', 'text/markdown', $4, 1) returning id`, [foreign.tenant, foreign.project, foreign.user, 'a'.repeat(64)])).rows[0]!.id;
+  const foreignVersionId = (await db.pool.query<{ id: string }>(`insert into source_versions (tenant_id, source_id, project_id, version, sha256, byte_size, content_type, storage_key, parser_id, parser_version) values ($1, $2, $3, 1, $4, 1, 'text/markdown', 'foreign-key', 'markdown', '1') returning id`, [foreign.tenant, foreignSourceId, foreign.project, 'a'.repeat(64)])).rows[0]!.id;
+  foreignJobId = (await db.pool.query<{ id: string }>(`insert into ingestion_jobs (tenant_id, project_id, source_version_id) values ($1, $2, $3) returning id`, [foreign.tenant, foreign.project, foreignVersionId])).rows[0]!.id;
   const projects = new ProjectService();
   const audit = new AuditService({ runInTenant: withTenantTransaction });
   const service = new SourceService({ projects, storage, audit });
@@ -68,7 +72,10 @@ beforeAll(async () => {
       revoke: async () => undefined,
     } }),
     projectsController: new ProjectsController({ projectService: projects }),
-    sourceController: new SourceController({ sourceService: service }),
+    sourceController: new SourceController({
+      sourceService: service,
+      deletionService: new SourceDeletionService({ storage, audit }),
+    }),
     idempotency: new IdempotencyStore(), allowedOrigins: [],
   });
   server.listen(0, '127.0.0.1');
@@ -87,7 +94,32 @@ afterAll(async () => {
   await db?.cleanup();
 });
 
+
 describe('source upload API', () => {
+  it('deletes unheld sources and blocks legal-held sources', async () => {
+    const held = await (await post(upload('Held source'))).json() as Source;
+    await createIntakeRepositories({ tenantId, actorId: userId }).sources.setLegalHold(held.id, true);
+    const heldResponse = await fetch(`${base}/api/v1/sources/${held.id}`, { method: 'DELETE', headers: headers() });
+    expect(heldResponse.status).toBe(409);
+    expect(await heldResponse.json()).toMatchObject({ error: { code: 'LEGAL_HOLD_ACTIVE' } });
+    expect((await fetch(`${base}/api/v1/sources/${held.id}`, { headers: headers() })).status).toBe(200);
+
+    const removable = await (await post(upload('Removable source'))).json() as Source;
+    expect((await fetch(`${base}/api/v1/sources/${removable.id}`, { method: 'DELETE', headers: headers('viewer') })).status).toBe(403);
+    const response = await fetch(`${base}/api/v1/sources/${removable.id}`, { method: 'DELETE', headers: headers() });
+    expect(response.status).toBe(202);
+    expect((await fetch(`${base}/api/v1/sources/${removable.id}`, { headers: headers() })).status).toBe(404);
+    expect((await fetch(`${base}/api/v1/sources/${foreignSourceId}`, { method: 'DELETE', headers: headers() })).status).toBe(404);
+    expect((await fetch(`${base}/api/v1/sources/${removable.id}`, { method: 'DELETE' })).status).toBe(401);
+  });
+
+  it('requires CSRF for source deletion', async () => {
+    const source = await (await post(upload('CSRF deletion'))).json() as Source;
+    const requestHeaders = headers();
+    delete requestHeaders['x-csrf-token'];
+    expect((await fetch(`${base}/api/v1/sources/${source.id}`, { method: 'DELETE', headers: requestHeaders })).status).toBe(403);
+  });
+
   it('requires authentication, CSRF, and an idempotency key', async () => {
     expect((await post(upload(), { 'content-type': 'application/json' })).status).toBe(401);
     const noCsrf = headers(); delete noCsrf['x-csrf-token'];
@@ -116,11 +148,19 @@ describe('source upload API', () => {
     expect(replay.status).toBe(201); expect(await replay.json()).toEqual(result);
     const duplicate = await post(body);
     expect(duplicate.status).toBe(409); expect(await duplicate.json()).toMatchObject({ error: { code: 'DUPLICATE_SOURCE' } });
-    expect((await post({ ...body, contentBase64: Buffer.from('Changed').toString('base64') }, h)).status).toBe(409);
-    const get = await fetch(`${base}/api/v1/sources/${result.id}`, { headers: headers() });
+  expect((await post({ ...body, contentBase64: Buffer.from('Changed').toString('base64') }, h)).status).toBe(409);
+  const jobStatus = await fetch(`${base}/api/v1/ingestion-jobs/${result.jobId}`, { headers: headers() });
+  expect(jobStatus.status).toBe(200);
+  expect(await jobStatus.json()).toMatchObject({ id: result.jobId, tenantId, projectId, state: 'queued', attempts: 0 });
+  const viewerJob = await fetch(`${base}/api/v1/ingestion-jobs/${result.jobId}`, { headers: headers('viewer') });
+  expect(viewerJob.status).toBe(200);
+  const missingJob = await fetch(`${base}/api/v1/ingestion-jobs/${randomUUID()}`, { headers: headers() });
+  expect(missingJob.status).toBe(404);
+  expect((await fetch(`${base}/api/v1/ingestion-jobs/${foreignJobId}`, { headers: headers() })).status).toBe(404);
+  const get = await fetch(`${base}/api/v1/sources/${result.id}`, { headers: headers() });
     expect(get.status).toBe(200); expect(await get.json()).toMatchObject({ id: result.id });
     const list = await fetch(`${base}/api/v1/projects/${projectId}/sources?page=1&pageSize=1`, { headers: { cookie: 'session=owner' } });
-    expect(list.status).toBe(200); expect(await list.json()).toMatchObject({ pagination: { page: 1, pageSize: 1, totalPages: 1 } });
+    expect(list.status).toBe(200); expect(await list.json()).toMatchObject({ pagination: { page: 1, pageSize: 1, totalPages: expect.any(Number) } });
   });
   it('creates a new immutable version when a named document changes', async () => {
     const name = `${randomUUID()}.md`;

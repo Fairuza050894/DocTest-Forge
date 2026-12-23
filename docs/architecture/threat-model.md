@@ -16,16 +16,19 @@ tokens, audit integrity, availability, PII.
 | 8 | Identity callback | Spoofing/tampering: bad signature, state, nonce, expiry | Maintained `jose` verification; one-time expiring transactions; fail-closed adapters | IdP compromise is out of scope |
 | 9 | Sessions | Elevation: token theft/XSS | `__Host-` HttpOnly Secure SameSite cookie; hashed token at rest; server revocation; no browser storage | XSS in the web app would still act as the user |
 | 10 | Development identity | Spoofing in production | Adapter refuses anything but development/test; runtime production check; visible notice | Misconfigured NODE_ENV is a deployment risk |
-| 11 | Uploads/documents (later) | Tampering/malicious content | Not in Phase 0; future parser isolation and validation required | Deferred |
-| 12 | User-controlled URLs (later) | SSRF | No generic fetch helper in Phase 0; future ingestion must enforce DNS/private-range controls | Deferred |
+| 11 | Uploads/documents | Tampering/malicious content | Phase 1 validates content types, bounded sizes, deterministic parsers, and content hashes; no network or shell execution | No sandboxed parser isolation or malware scanning; malformed input coverage is limited to tested formats |
+| 12 | User-controlled URLs | SSRF | Phase 1 ingestion has no external fetch; future connectors must enforce DNS/private-range controls | External connectors remain out of scope |
 | 13 | Integrations/webhooks (later) | Spoofing/replay | Adapter boundaries only in Phase 0; future signature + replay protection | Deferred |
-| 14 | LLM context/output | Information disclosure / injection | No LLM call in Phase 0; tenant-scoped context interfaces; output treated as untrusted | Deferred |
+| 14 | LLM context/output | Information disclosure / injection | No LLM call in Phase 0 or Phase 1; tenant-scoped context interfaces; output treated as untrusted | Deferred |
 | 15 | Generated test scripts | Elevation/RCE | Not executed in Phase 0; future constrained sandbox required | Deferred |
-| 16 | Artifact storage | Information disclosure/tampering | Tenant-prefixed keys; traversal rejection; SHA-256 integrity on read; size cap | In-memory adapter only; S3 policy deferred |
+| 16 | Artifact storage | Information disclosure/tampering | Tenant-prefixed keys; traversal rejection; SHA-256 integrity on read; size cap; tenant-scoped delete | In-memory adapter is process-local and not durable; S3 policy deferred |
 | 17 | Audit export | Tampering/repudiation | Append-only grants; canonical hashing; verifier detects change/removal/reorder | Page verification is not full-chain; legal export controls deferred |
 | 18 | Deployment manifests | Information disclosure | Secret references only; non-root/read-only/no capabilities; no credentials committed | Helm chart not rendered locally |
 | 19 | CI supply chain | Tampering | Frozen install, `--ignore-scripts`, read-only token, no persisted checkout credentials, audit + secret scan, no push | No pinned image digests yet |
 
-## Out of scope for Phase 0
-Production penetration testing, disaster recovery drills, load proof, mobile
+## Scope limits
+Phase 1 adds deterministic document parsing, bounded uploads, provenance
+verification, and legal-hold-aware deletion. Cross-process artifact sharing
+and persistent artifact storage remain unverified/deferred. Out of scope:
+production penetration testing, disaster recovery drills, load proof, mobile
 clients, full connectors, and LLM provider integrations.

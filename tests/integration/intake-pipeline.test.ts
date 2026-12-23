@@ -168,6 +168,7 @@ describe('real ingestion pipeline', () => {
       storage: {
         put: (input) => otherStorage.put(input),
         get: () => otherStorage.get(changedRef),
+        delete: (ref) => otherStorage.delete(ref),
       },
       registry: createDefaultParserRegistry(),
       audit: new AuditService({ runInTenant: withTenantTransaction }),

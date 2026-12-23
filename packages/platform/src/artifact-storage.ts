@@ -16,6 +16,7 @@ export interface ArtifactRef {
 export interface ArtifactStorage {
   put(input: ArtifactWrite): Promise<ArtifactRef>;
   get(ref: ArtifactRef): Promise<ReadableStream<Uint8Array>>;
+  delete(ref: Pick<ArtifactRef, 'tenantId' | 'key'>): Promise<void>;
 }
 
 export interface InMemoryArtifactStorageOptions {
@@ -66,6 +67,10 @@ export class InMemoryArtifactStorage implements ArtifactStorage {
         controller.close();
       },
     });
+  }
+
+  async delete(ref: Pick<ArtifactRef, 'tenantId' | 'key'>): Promise<void> {
+    this.objects.delete(`${ref.tenantId}/${ref.key}`);
   }
 }
 

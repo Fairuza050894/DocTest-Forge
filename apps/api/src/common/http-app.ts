@@ -194,6 +194,11 @@ export function createApiServer(options: ApiServerOptions): Server {
       }
       if (input.method === 'GET') return options.sourceController.list(projectId, input.query, context);
     }
+    const ingestionJobMatch = /^\/api\/v1\/ingestion-jobs\/([^/]+)$/.exec(input.pathname);
+    if (ingestionJobMatch && options.sourceController && input.method === 'GET') {
+      const context = await options.authController.authenticate(request);
+      return options.sourceController.getJob(decodeURIComponent(ingestionJobMatch[1]!), context);
+    }
     const sourceEvidenceMatch = /^\/api\/v1\/sources\/([^/]+)\/(chunks|verify)$/.exec(input.pathname);
     if (sourceEvidenceMatch && options.sourceController && input.method === 'GET') {
       const context = await options.authController.authenticate(request);
@@ -207,6 +212,10 @@ export function createApiServer(options: ApiServerOptions): Server {
       const context = await options.authController.authenticate(request);
       const sourceId = decodeURIComponent(sourceMatch[1]!);
       if (input.method === 'GET') return options.sourceController.get(sourceId, context);
+      if (input.method === 'DELETE') {
+        options.authController.assertCsrf(request, context);
+        return options.sourceController.delete(sourceId, context);
+      }
     }
 
     if (input.pathname === '/api/v1/projects' && input.method === 'POST') {
