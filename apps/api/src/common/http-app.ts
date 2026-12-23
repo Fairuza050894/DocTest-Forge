@@ -10,6 +10,7 @@ import { AuditController } from '../audit/audit.controller.js';
 import { HealthController } from '../health/health.controller.js';
 import { ProjectsController } from '../projects/projects.controller.js';
 import { SourceController } from '../sources/source.controller.js';
+import { RequirementsController } from '../requirements/requirements.controller.js';
 import {
   ApiError,
   IdempotencyConflictError,
@@ -34,6 +35,7 @@ export interface ApiServerOptions {
   authController: AuthController;
   projectsController: ProjectsController;
   sourceController?: SourceController;
+  requirementsController?: RequirementsController;
   auditController?: AuditController;
   healthController?: HealthController;
   idempotency?: IdempotencyStore;
@@ -92,8 +94,8 @@ export function createApiServer(options: ApiServerOptions): Server {
       return;
     }
     if (method === 'OPTIONS') {
-      headers['access-control-allow-methods'] = 'GET, POST, OPTIONS';
-      headers['access-control-allow-headers'] = `content-type, ${CSRF_HEADER}, x-request-id`;
+      headers['access-control-allow-methods'] = 'GET, POST, PATCH, PUT, DELETE, OPTIONS';
+      headers['access-control-allow-headers'] = `content-type, ${CSRF_HEADER}, x-request-id, idempotency-key`;
       headers['access-control-max-age'] = '600';
       response.writeHead(204, headers);
       response.end();
@@ -201,6 +203,35 @@ export function createApiServer(options: ApiServerOptions): Server {
       return sourceEvidenceMatch[2] === 'chunks'
         ? options.sourceController.chunks(sourceId, input.query, context)
         : options.sourceController.verify(sourceId, context);
+    }
+    const projectRequirementsMatch = /^\/api\/v1\/projects\/([^/]+)\/requirements$/.exec(input.pathname);
+    if (projectRequirementsMatch && options.requirementsController && (input.method === 'POST' || input.method === 'GET')) {
+      const context = await options.authController.authenticate(request);
+      const projectId = decodeURIComponent(projectRequirementsMatch[1]!);
+      if (input.method === 'POST') {
+        options.authController.assertCsrf(request, context);
+        return options.requirementsController.create(projectId, input.body, input.idempotencyKey, context);
+      }
+      return options.requirementsController.list(projectId, input.query, context);
+    }
+    const requirementEvidenceMatch = /^\/api\/v1\/requirements\/([^/]+)\/evidence\/([^/]+)$/.exec(input.pathname);
+    if (requirementEvidenceMatch && options.requirementsController && (input.method === 'PUT' || input.method === 'DELETE')) {
+      const context = await options.authController.authenticate(request);
+      options.authController.assertCsrf(request, context);
+      const requirementId = decodeURIComponent(requirementEvidenceMatch[1]!);
+      const chunkId = decodeURIComponent(requirementEvidenceMatch[2]!);
+      if (input.method === 'PUT') return options.requirementsController.linkEvidence(requirementId, chunkId, input.body, context);
+      return options.requirementsController.unlinkEvidence(requirementId, chunkId, input.query, context);
+    }
+    const requirementMatch = /^\/api\/v1\/requirements\/([^/]+)$/.exec(input.pathname);
+    if (requirementMatch && options.requirementsController && (input.method === 'GET' || input.method === 'PATCH')) {
+      const context = await options.authController.authenticate(request);
+      const requirementId = decodeURIComponent(requirementMatch[1]!);
+      if (input.method === 'PATCH') {
+        options.authController.assertCsrf(request, context);
+        return options.requirementsController.update(requirementId, input.body, context);
+      }
+      return options.requirementsController.get(requirementId, context);
     }
     const sourceMatch = /^\/api\/v1\/sources\/([^/]+)$/.exec(input.pathname);
     if (sourceMatch && options.sourceController) {

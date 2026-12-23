@@ -33,6 +33,7 @@ const READ_ONLY: PermissionName[] = [
   'project:read',
   'source:read',
   'job:read',
+  'requirement:read',
 ];
 
 /** Explicit fixed role/permission matrix — must not drift from the seeded roles. */
@@ -55,6 +56,8 @@ const EXPECTED_MATRIX: Record<AuthorizationRole, PermissionName[]> = {
     'source:upload',
     'source:delete',
     'job:read',
+    'requirement:read',
+    'requirement:write',
   ],
   'Project Owner': [
     'tenant:read',
@@ -71,9 +74,11 @@ const EXPECTED_MATRIX: Record<AuthorizationRole, PermissionName[]> = {
     'source:upload',
     'source:delete',
     'job:read',
+    'requirement:read',
+    'requirement:write',
   ],
-  'Business Analyst': READ_ONLY,
-  'Product Manager': READ_ONLY,
+  'Business Analyst': [...READ_ONLY, 'requirement:write'],
+  'Product Manager': [...READ_ONLY, 'requirement:write'],
   'Solution Architect': READ_ONLY,
   Developer: READ_ONLY,
   'QA Engineer': READ_ONLY,
@@ -103,9 +108,9 @@ const workspaceScope: ResourceScope = { tenantId, workspaceId };
 const projectScope: ResourceScope = { tenantId, workspaceId, projectId };
 
 describe('fixed system role permission matrix', () => {
-  it('publishes exactly the ten fixed roles and seventeen permissions', () => {
+  it('publishes exactly the ten fixed roles and nineteen permissions', () => {
     expect(AUTHORIZATION_ROLES).toEqual(Object.keys(EXPECTED_MATRIX));
-    expect(AUTHORIZATION_PERMISSIONS).toHaveLength(17);
+    expect(AUTHORIZATION_PERMISSIONS).toHaveLength(19);
     expect(sorted(AUTHORIZATION_PERMISSIONS)).toEqual(sorted(EXPECTED_MATRIX['Platform Admin']));
   });
 
@@ -172,6 +177,25 @@ describe('scope containment and fail-closed evaluation', () => {
     const projectOwner = actor('Project Owner', 'project');
     expect(authorize(projectOwner, 'project:create', projectScope).allowed).toBe(true);
     expect(authorize(projectOwner, 'project:create', workspaceScope).allowed).toBe(false);
+  });
+
+  it('checks both requirement permissions for every role against foreign and sibling scopes', () => {
+    for (const role of AUTHORIZATION_ROLES) {
+      const scopedActor = actor(role, 'project');
+      for (const permission of ['requirement:read', 'requirement:write'] as const) {
+        expect(
+          authorize(scopedActor, permission, { tenantId: otherTenantId, workspaceId, projectId }),
+        ).toMatchObject({ allowed: false, reason: 'TENANT_MISMATCH' });
+        expect(
+          authorize(scopedActor, permission, { tenantId, workspaceId: otherWorkspaceId, projectId })
+            .allowed,
+        ).toBe(false);
+        expect(
+          authorize(scopedActor, permission, { tenantId, workspaceId, projectId: otherProjectId })
+            .allowed,
+        ).toBe(false);
+      }
+    }
   });
 
   it('denies cross-tenant access even for Platform Admin', () => {

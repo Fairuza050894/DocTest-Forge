@@ -26,6 +26,17 @@ import {
   VerifySourceQuerySchema,
 } from './intake.js';
 import { CreateProjectInputSchema, ListProjectsQuerySchema, ProjectSchema } from './projects.js';
+import {
+  CreateRequirementInputSchema,
+  ListRequirementsQuerySchema,
+  LinkRequirementEvidenceInputSchema,
+  PutRequirementEvidenceBodySchema,
+  RemoveRequirementEvidenceInputSchema,
+  RequirementDetailSchema,
+  RequirementPageSchema,
+  RequirementSummarySchema,
+  UpdateRequirementInputSchema,
+} from './requirements.js';
 
 const document = parse(readFileSync(new URL('../openapi.yaml', import.meta.url), 'utf8')) as Record<string, unknown>;
 
@@ -67,10 +78,10 @@ function openApiShape(name: string): Json {
   return normalize(components.schemas[name]);
 }
 
-type Operation = {
-  parameters?: { name: string; in: string; schema: Json }[];
-  requestBody?: { content: Record<string, { schema: Json }> };
-  responses?: Record<string, { content?: Record<string, { schema?: Json }> }>;
+ type Operation = {
+  parameters?: { name: string; in: string; required?: boolean; schema: Json }[];
+  requestBody?: { required?: boolean; content: Record<string, { schema: Json }> };
+  responses?: Record<string, { $ref?: string; content?: Record<string, { schema?: Json }> }>;
 };
 
 function operation(path: string, method: string): Operation {
@@ -86,7 +97,13 @@ function queryParameters(path: string, method: string): Record<string, Json> {
 }
 
 function responseSchema(path: string, method: string, status: string): Json {
-  return normalize(operation(path, method).responses?.[status]?.content?.['application/json']?.schema ?? null);
+  const response = operation(path, method).responses?.[status];
+  if (response?.$ref) {
+    const componentName = response.$ref.split('/').at(-1)!;
+    const components = document.components as { responses: Record<string, { content?: Record<string, { schema?: Json }> }> };
+    return normalize(components.responses[componentName]?.content?.['application/json']?.schema ?? null);
+  }
+  return normalize(response?.content?.['application/json']?.schema ?? null);
 }
 
 describe('OpenAPI 3.1 contract', () => {
@@ -105,6 +122,9 @@ describe('OpenAPI 3.1 contract', () => {
         '/api/v1/sources/{sourceId}/chunks',
         '/api/v1/sources/{sourceId}/verify',
         '/api/v1/ingestion-jobs/{jobId}',
+        '/api/v1/projects/{projectId}/requirements',
+        '/api/v1/requirements/{requirementId}',
+        '/api/v1/requirements/{requirementId}/evidence/{chunkId}',
       ]),
     );
   });
@@ -136,6 +156,14 @@ describe('OpenAPI 3.1 contract', () => {
     ['AuditVerificationResult', AuditVerificationResultSchema],
     ['AuditVerificationPage', AuditVerificationPageSchema],
     ['HealthResponse', HealthResponseSchema],
+    ['RequirementSummary', RequirementSummarySchema],
+    ['RequirementDetail', RequirementDetailSchema],
+    ['RequirementPage', RequirementPageSchema],
+    ['CreateRequirementInput', CreateRequirementInputSchema],
+    ['UpdateRequirementInput', UpdateRequirementInputSchema],
+    ['LinkRequirementEvidenceInput', LinkRequirementEvidenceInputSchema],
+    ['PutRequirementEvidenceBody', PutRequirementEvidenceBodySchema],
+    ['RemoveRequirementEvidenceInput', RemoveRequirementEvidenceInputSchema],
   ])('documents %s exactly as the runtime schema enforces it', (name, schema) => {
     expect(openApiShape(name)).toEqual(runtimeShape(schema));
   });
@@ -147,6 +175,7 @@ describe('OpenAPI 3.1 contract', () => {
     ['/api/v1/projects/{projectId}/sources', 'get', ListPageQuerySchema],
     ['/api/v1/sources/{sourceId}/chunks', 'get', ListPageQuerySchema],
     ['/api/v1/sources/{sourceId}/verify', 'get', VerifySourceQuerySchema],
+    ['/api/v1/projects/{projectId}/requirements', 'get', ListRequirementsQuerySchema],
   ])('documents every runtime query parameter for %s %s', (path, method, schema) => {
     const { properties = {} } = runtimeShape(schema) as { properties?: Record<string, Json> };
     expect(queryParameters(path, method)).toEqual(properties);
@@ -166,6 +195,12 @@ describe('OpenAPI 3.1 contract', () => {
     ['/api/v1/sources/{sourceId}/chunks', 'get', '200', PageSchema(SourceChunkSchema)],
     ['/api/v1/sources/{sourceId}/verify', 'get', '200', SourceVerificationSchema],
     ['/api/v1/ingestion-jobs/{jobId}', 'get', '200', IngestionJobSchema],
+    ['/api/v1/projects/{projectId}/requirements', 'get', '200', RequirementPageSchema],
+    ['/api/v1/projects/{projectId}/requirements', 'post', '201', RequirementDetailSchema],
+    ['/api/v1/requirements/{requirementId}', 'get', '200', RequirementDetailSchema],
+    ['/api/v1/requirements/{requirementId}', 'patch', '200', RequirementDetailSchema],
+    ['/api/v1/requirements/{requirementId}/evidence/{chunkId}', 'put', '200', RequirementDetailSchema],
+    ['/api/v1/requirements/{requirementId}/evidence/{chunkId}', 'delete', '200', RequirementDetailSchema],
   ])('wires the %s %s %s response to the runtime schema', (path, method, status, schema) => {
     expect(responseSchema(path, method, status)).toEqual(runtimeShape(schema, 'output'));
   });
@@ -175,6 +210,53 @@ describe('OpenAPI 3.1 contract', () => {
       content: Record<string, { schema: Json }>;
     };
     expect(normalize(body.content['application/json'].schema)).toEqual(runtimeShape(UploadSourceRequestSchema));
+  });
+
+  it('wires requirement creation, patch, and evidence mutation request bodies to runtime schemas', () => {
+    const requestBody = (path: string, method: string) =>
+      normalize(operation(path, method).requestBody?.content?.['application/json']?.schema ?? null);
+    expect(requestBody('/api/v1/projects/{projectId}/requirements', 'post')).toEqual(runtimeShape(CreateRequirementInputSchema));
+    expect(requestBody('/api/v1/requirements/{requirementId}', 'patch')).toEqual(runtimeShape(UpdateRequirementInputSchema));
+    expect(requestBody('/api/v1/requirements/{requirementId}/evidence/{chunkId}', 'put')).toEqual(runtimeShape(PutRequirementEvidenceBodySchema));
+    expect(requestBody('/api/v1/requirements/{requirementId}/evidence/{chunkId}', 'put')).not.toEqual(runtimeShape(LinkRequirementEvidenceInputSchema));
+    expect(queryParameters('/api/v1/requirements/{requirementId}/evidence/{chunkId}', 'delete')).toEqual(
+      (runtimeShape(RemoveRequirementEvidenceInputSchema) as { properties: Record<string, Json> }).properties,
+    );
+  });
+
+  it('documents required idempotency and CSRF headers on requirement mutations', () => {
+    const header = (path: string, method: string, name: string) =>
+      operation(path, method).parameters?.find((parameter) => parameter.in === 'header' && parameter.name === name);
+    expect(header('/api/v1/projects/{projectId}/requirements', 'post', 'Idempotency-Key')?.required).toBe(true);
+    expect(operation('/api/v1/projects/{projectId}/requirements', 'post').requestBody?.required).toBe(true);
+    expect(operation('/api/v1/requirements/{requirementId}', 'patch').requestBody?.required).toBe(true);
+    expect(operation('/api/v1/requirements/{requirementId}/evidence/{chunkId}', 'put').requestBody?.required).toBe(true);
+    expect(operation('/api/v1/requirements/{requirementId}/evidence/{chunkId}', 'delete').parameters?.find((parameter) => parameter.in === 'query' && parameter.name === 'expectedVersion')?.required).toBe(true);
+    for (const [path, method] of [
+      ['/api/v1/projects/{projectId}/requirements', 'post'],
+      ['/api/v1/requirements/{requirementId}', 'patch'],
+      ['/api/v1/requirements/{requirementId}/evidence/{chunkId}', 'put'],
+      ['/api/v1/requirements/{requirementId}/evidence/{chunkId}', 'delete'],
+    ]) {
+      expect(header(path, method, 'X-CSRF-Token')?.required).toBe(true);
+    }
+  });
+
+  it('documents all declared requirement error responses with the safe API error envelope', () => {
+    for (const [path, method] of [
+      ['/api/v1/projects/{projectId}/requirements', 'get'],
+      ['/api/v1/projects/{projectId}/requirements', 'post'],
+      ['/api/v1/requirements/{requirementId}', 'get'],
+      ['/api/v1/requirements/{requirementId}', 'patch'],
+      ['/api/v1/requirements/{requirementId}/evidence/{chunkId}', 'put'],
+      ['/api/v1/requirements/{requirementId}/evidence/{chunkId}', 'delete'],
+    ]) {
+      const responses = operation(path, method).responses ?? {};
+      for (const status of Object.keys(responses)) {
+        if (status.startsWith('2')) continue;
+        expect(responseSchema(path, method, status), `${method.toUpperCase()} ${path} ${status}`).toEqual(runtimeShape(ApiErrorSchema, 'output'));
+      }
+    }
   });
 
   it('wires the project creation request body to the runtime schema', () => {

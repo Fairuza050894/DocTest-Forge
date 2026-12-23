@@ -14,6 +14,9 @@ import { HealthController } from './health/health.controller.js';
 import { ProjectsController } from './projects/projects.controller.js';
 import { SourceController } from './sources/source.controller.js';
 import { SourceService } from '../../../packages/intake-evidence/src/source-service.js';
+import { createEvidenceReader } from '@doctest-forge/intake-evidence';
+import { RequirementService, createRequirementRepositories } from '@doctest-forge/requirements-docs';
+import { RequirementsController } from './requirements/requirements.controller.js';
 import { InMemoryArtifactStorage } from '@doctest-forge/platform';
 import { createApiServer } from './common/http-app.js';
 
@@ -33,17 +36,23 @@ export function startApiServer(): ReturnType<typeof createApiServer> {
   const sessions = createSessionService({ claimMapper: createClaimMapper(), pool });
   const memberships = new MembershipDirectory();
   const audit = new AuditService({ runInTenant: withTenantTransaction });
+  const projects = new ProjectService({ memberships, audit, requestId: 'api' });
+  const requirementService = new RequirementService({
+    projects,
+    repositories: createRequirementRepositories,
+    evidenceReader: createEvidenceReader(),
+    audit,
+  });
   return createApiServer({
     authController: new AuthController({
       sessionService: sessions,
       cookieName: '__Host-doctest_session',
     }),
-    projectsController: new ProjectsController({
-      projectService: new ProjectService({ memberships, audit, requestId: 'api' }),
-    }),
+    projectsController: new ProjectsController({ projectService: projects }),
+    requirementsController: new RequirementsController({ requirementService }),
     sourceController: new SourceController({
       sourceService: new SourceService({
-        projects: new ProjectService({ memberships, audit, requestId: 'api' }),
+        projects,
         storage: new InMemoryArtifactStorage({ maxBytes: 25 * 1024 * 1024 }),
         audit,
         requestId: 'api',

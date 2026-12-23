@@ -5,7 +5,10 @@ info:
   description: |
     Phase 0 public API contract. All paths are versioned under /api/v1,
     fields are camelCase, list endpoints are paginated, and every error
-    uses the single ApiError envelope.
+    uses the single ApiError envelope. Requirement lifecycle states do not
+    imply approval; evidence linked/unavailable status is not source artifact
+    or semantic verification. Evidence availability checks source/version/
+    chunk references and digest metadata, not source artifacts or meaning.
 servers:
   - url: /
     description: Same origin as the web application.
@@ -454,8 +457,317 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/projects/{projectId}/requirements:
+    get:
+      operationId: listRequirements
+      tags: [requirements]
+      summary: List requirements in a project
+      description: Returns a stable page ordered by creation time and ID. page defaults to 1 and pageSize to 20 (maximum 100).
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+        - name: state
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/RequirementState'
+      responses:
+        '200':
+          description: A stable, paginated list of requirement summaries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequirementPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createRequirement
+      tags: [requirements]
+      summary: Create a draft requirement
+      description: |
+        Creates a draft at version 1. Idempotency-Key is mandatory. Claims and
+        results are durably scoped to tenant, actor, project, operation and
+        client key for the project's lifetime; creation, response and audit
+        commit atomically. Identical normalized requests replay the original
+        response, including after service reconstruction, but retries are
+        reauthorized before replay. A key reused with a different normalized
+        request returns 409 IDEMPOTENCY_KEY_REUSED. On any 409, reconcile by
+        fetching current project/requirement state before retrying or changing
+        the intent. Mutations require X-CSRF-Token.
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+            pattern: '^[A-Za-z0-9._:-]+$'
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRequirementInput'
+      responses:
+        '201':
+          description: The created requirement detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequirementDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/requirements/{requirementId}:
+    get:
+      operationId: getRequirement
+      tags: [requirements]
+      summary: Read a requirement and its evidence
+      parameters:
+        - name: requirementId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/RequirementId'
+      responses:
+        '200':
+          description: Requirement detail with at most 100 evidence references.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequirementDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: updateRequirement
+      tags: [requirements]
+      summary: Change requirement fields or lifecycle state
+      description: |
+        Requires X-CSRF-Token. Lifecycle permits draft→active/archived,
+        active→draft/archived and archived→draft. Archived requirements reject
+        field and evidence mutations. Every actual field or state mutation
+        increments version exactly once. An equal-field PATCH is a no-op after
+        authorization, expectedVersion and lifecycle checks; it changes neither
+        version, updatedAt nor mutation audit. A 409 requires client
+        reconciliation against the current requirement before retrying.
+      parameters:
+        - name: requirementId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/RequirementId'
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRequirementInput'
+      responses:
+        '200':
+          description: The updated requirement detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequirementDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/requirements/{requirementId}/evidence/{chunkId}:
+    put:
+      operationId: linkRequirementEvidence
+      tags: [requirements]
+      summary: Link a source chunk as requirement evidence
+      description: |
+        Requires X-CSRF-Token. chunkId is supplied only in the path; the strict
+        body contains expectedVersion only. At most 100 evidence references are
+        allowed. Existing links are no-ops only after authorization,
+        expectedVersion and lifecycle checks and do not change version,
+        updatedAt or mutation audit. Actual link mutations increment version
+        once. A 409 requires reconciliation against current requirement state.
+      parameters:
+        - name: requirementId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/RequirementId'
+        - name: chunkId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SourceChunkId'
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PutRequirementEvidenceBody'
+      responses:
+        '200':
+          description: Requirement detail after linking; an already-linked no-op also returns 200 with the existing detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequirementDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: unlinkRequirementEvidence
+      tags: [requirements]
+      summary: Remove a source chunk evidence link
+      description: |
+        Requires X-CSRF-Token. expectedVersion is a required positive integer
+        query parameter (not a request body). An absent-link delete is a no-op
+        only after authorization, expectedVersion and lifecycle checks and does
+        not change version, updatedAt or mutation audit. Actual removal
+        increments version once. A 409 requires reconciliation against current
+        requirement state before retrying.
+      parameters:
+        - name: requirementId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/RequirementId'
+        - name: chunkId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SourceChunkId'
+        - name: expectedVersion
+          in: query
+          required: true
+          schema:
+            type: integer
+            exclusiveMinimum: 0
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: Requirement detail after removal or confirming no link exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequirementDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   responses:
+    BadRequest:
+      description: Malformed request or JSON; no internal parser details are exposed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    InternalError:
+      description: Unexpected failure; response is a safe generic envelope without SQL, stack traces or internal messages.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
     Unauthorized:
       description: No valid session.
       content:
@@ -822,6 +1134,193 @@ components:
           additionalProperties:
             type: string
             enum: [ok, degraded, unavailable]
+    RequirementId:
+      $ref: '#/components/schemas/UuidId'
+    RequirementState:
+      type: string
+      enum: [draft, active, archived]
+    RequirementEvidenceState:
+      type: string
+      enum: [unlinked, linked, unavailable]
+      description: unlinked means no references; linked means every reference resolves with matching tenant/project/source/version/chunk/digest; unavailable means at least one reference does not resolve. Provider failures are errors, not fabricated unavailable states. Neither linked nor unavailable verifies source artifacts or semantics.
+    RequirementTitle:
+      type: string
+      description: Trimmed to 1–200 Unicode code points; limits count Unicode code points rather than UTF-16 code units.
+    RequirementDescription:
+      type: string
+      description: Trimmed to 1–10,000 Unicode code points; limits count Unicode code points rather than UTF-16 code units.
+    RequirementEvidence:
+      type: object
+      additionalProperties: false
+      required: [requirementId, sourceId, sourceVersionId, chunkId, chunkSha256, linkedBy, linkedAt]
+      properties:
+        requirementId:
+          $ref: '#/components/schemas/RequirementId'
+        sourceId:
+          $ref: '#/components/schemas/SourceId'
+        sourceVersionId:
+          $ref: '#/components/schemas/SourceVersionId'
+        chunkId:
+          $ref: '#/components/schemas/SourceChunkId'
+        chunkSha256:
+          $ref: '#/components/schemas/Sha256'
+        linkedBy:
+          $ref: '#/components/schemas/UserId'
+        linkedAt:
+          $ref: '#/components/schemas/DateTime'
+    Requirement:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, projectId, title, description, state, version, createdBy, updatedBy, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/RequirementId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        title:
+          $ref: '#/components/schemas/RequirementTitle'
+        description:
+          $ref: '#/components/schemas/RequirementDescription'
+        state:
+          $ref: '#/components/schemas/RequirementState'
+        version:
+          type: integer
+          exclusiveMinimum: 0
+        createdBy:
+          $ref: '#/components/schemas/UserId'
+        updatedBy:
+          $ref: '#/components/schemas/UserId'
+        createdAt:
+          $ref: '#/components/schemas/DateTime'
+        updatedAt:
+          $ref: '#/components/schemas/DateTime'
+    RequirementSummary:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, projectId, title, description, state, version, createdBy, updatedBy, createdAt, updatedAt, evidenceState]
+      properties:
+        id:
+          $ref: '#/components/schemas/RequirementId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        title:
+          $ref: '#/components/schemas/RequirementTitle'
+        description:
+          $ref: '#/components/schemas/RequirementDescription'
+        state:
+          $ref: '#/components/schemas/RequirementState'
+        version:
+          type: integer
+          exclusiveMinimum: 0
+        createdBy:
+          $ref: '#/components/schemas/UserId'
+        updatedBy:
+          $ref: '#/components/schemas/UserId'
+        createdAt:
+          $ref: '#/components/schemas/DateTime'
+        updatedAt:
+          $ref: '#/components/schemas/DateTime'
+        evidenceState:
+          $ref: '#/components/schemas/RequirementEvidenceState'
+    RequirementDetail:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, projectId, title, description, state, version, createdBy, updatedBy, createdAt, updatedAt, evidenceState, evidence]
+      properties:
+        id:
+          $ref: '#/components/schemas/RequirementId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        title:
+          $ref: '#/components/schemas/RequirementTitle'
+        description:
+          $ref: '#/components/schemas/RequirementDescription'
+        state:
+          $ref: '#/components/schemas/RequirementState'
+        version:
+          type: integer
+          exclusiveMinimum: 0
+        createdBy:
+          $ref: '#/components/schemas/UserId'
+        updatedBy:
+          $ref: '#/components/schemas/UserId'
+        createdAt:
+          $ref: '#/components/schemas/DateTime'
+        updatedAt:
+          $ref: '#/components/schemas/DateTime'
+        evidenceState:
+          $ref: '#/components/schemas/RequirementEvidenceState'
+        evidence:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/RequirementEvidence'
+    RequirementPage:
+      type: object
+      additionalProperties: false
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequirementSummary'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+    CreateRequirementInput:
+      type: object
+      additionalProperties: false
+      required: [title, description]
+      properties:
+        title:
+          $ref: '#/components/schemas/RequirementTitle'
+        description:
+          $ref: '#/components/schemas/RequirementDescription'
+    UpdateRequirementInput:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion:
+          type: integer
+          exclusiveMinimum: 0
+        title:
+          $ref: '#/components/schemas/RequirementTitle'
+        description:
+          $ref: '#/components/schemas/RequirementDescription'
+        state:
+          $ref: '#/components/schemas/RequirementState'
+    LinkRequirementEvidenceInput:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, chunkId]
+      properties:
+        expectedVersion:
+          type: integer
+          exclusiveMinimum: 0
+        chunkId:
+          $ref: '#/components/schemas/SourceChunkId'
+    PutRequirementEvidenceBody:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion:
+          type: integer
+          exclusiveMinimum: 0
+    RemoveRequirementEvidenceInput:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion:
+          type: integer
+          exclusiveMinimum: 0
     SourceId:
       $ref: '#/components/schemas/UuidId'
     SourceVersionId:

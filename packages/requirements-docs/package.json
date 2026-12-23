@@ -1,0 +1,20 @@
+{
+  "name": "@doctest-forge/requirements-docs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@doctest-forge/audit": "workspace:*",
+    "@doctest-forge/contracts": "workspace:*",
+    "@doctest-forge/database": "workspace:*",
+    "@doctest-forge/intake-evidence": "workspace:*",
+    "@doctest-forge/platform": "workspace:*",
+    "@doctest-forge/tenant-project": "workspace:*",
+    "pg": "^8.16.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.5"
+  }
+}

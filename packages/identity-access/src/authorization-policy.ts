@@ -48,6 +48,8 @@ export const AUTHORIZATION_PERMISSIONS = [
   'source:upload',
   'source:delete',
   'job:read',
+  'requirement:read',
+  'requirement:write',
 ] as const satisfies readonly PermissionName[];
 export type AuthorizationPermission = (typeof AUTHORIZATION_PERMISSIONS)[number];
 
@@ -57,6 +59,7 @@ const READ_ONLY = [
   'project:read',
   'source:read',
   'job:read',
+  'requirement:read',
 ] as const;
 
 /**
@@ -83,9 +86,11 @@ export const ROLE_PERMISSION_MATRIX: Record<
     'source:upload',
     'source:delete',
     'job:read',
+    'requirement:read',
+    'requirement:write',
   ],
-  'Business Analyst': READ_ONLY,
-  'Product Manager': READ_ONLY,
+  'Business Analyst': [...READ_ONLY, 'requirement:write'],
+  'Product Manager': [...READ_ONLY, 'requirement:write'],
   'Solution Architect': READ_ONLY,
   Developer: READ_ONLY,
   'QA Engineer': READ_ONLY,

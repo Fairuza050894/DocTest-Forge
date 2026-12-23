@@ -31,13 +31,15 @@ export const SYSTEM_PERMISSIONS = [
   'source:upload',
   'source:delete',
   'job:read',
+  'requirement:read',
+  'requirement:write',
 ] as const;
 
 export type SystemRole = (typeof SYSTEM_ROLES)[number];
 export type SystemPermission = (typeof SYSTEM_PERMISSIONS)[number];
 
 const ALL = [...SYSTEM_PERMISSIONS];
-const READ_ONLY = ['tenant:read', 'workspace:read', 'project:read', 'source:read', 'job:read'] as const;
+const READ_ONLY = ['tenant:read', 'workspace:read', 'project:read', 'source:read', 'job:read', 'requirement:read'] as const;
 
 /** Fixed Phase 0 role-to-permission grants. */
 export const ROLE_PERMISSIONS: Record<SystemRole, readonly SystemPermission[]> = {
@@ -57,9 +59,11 @@ export const ROLE_PERMISSIONS: Record<SystemRole, readonly SystemPermission[]> =
     'source:upload',
     'source:delete',
     'job:read',
+    'requirement:read',
+    'requirement:write',
   ],
-  'Business Analyst': READ_ONLY,
-  'Product Manager': READ_ONLY,
+  'Business Analyst': [...READ_ONLY, 'requirement:write'],
+  'Product Manager': [...READ_ONLY, 'requirement:write'],
   'Solution Architect': READ_ONLY,
   Developer: READ_ONLY,
   'QA Engineer': READ_ONLY,
