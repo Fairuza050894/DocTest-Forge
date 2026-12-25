@@ -1,5 +1,6 @@
 export * from './intake-repositories.js';
 export * from './source-service.js';
+export * from './source-deletion.js';
 export * from './provenance-verifier.js';
 export * from './evidence-reader.js';
 export * from './chunker.js';

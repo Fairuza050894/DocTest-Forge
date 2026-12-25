@@ -39,7 +39,7 @@ Status: specification and implementation plan approved; executed in the existing
 - [x] Checkpoint E: Tasks 10/11 focused checks green; direct review covered real HTTP flow and existing caller regressions.
 
 ## Delivery evidence
-- [x] Task 12: Focused gate and honest delivery evidence — focused tests/static/package checks executed; 2 pre-existing Phase 2 baseline suites fail at import/typecheck; direct main-session review completed (no independent reviewer dispatched); outcomes recorded in [phase-3-gate.md](../docs/verification/phase-3-gate.md).
+- [x] Task 12: Focused gate and honest delivery evidence — focused tests/static/package checks executed; the original run had 2 pre-existing Phase 2 baseline suites fail at import/typecheck, repaired on 2026-12-25 so the focused suite and static/package gates now pass; direct main-session review completed (no independent reviewer dispatched); outcomes recorded in [phase-3-gate.md](../docs/verification/phase-3-gate.md).
 - [x] All ten spec success criteria have executed regression evidence linked in docs/verification/phase-3-gate.md.
 - [x] Phase 1 storage/worker/cross-process limitations and Phase 2 requirements limits remain explicit and unchanged.
 - [x] No claim of test execution, RTM export/UI, approval workflow or complete roadmap capability.

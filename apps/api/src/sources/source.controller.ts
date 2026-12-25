@@ -9,11 +9,12 @@ import {
   type SourceService,
 } from '../../../../packages/intake-evidence/src/source-service.js';
 import { ProvenanceSourceNotFoundError } from '../../../../packages/intake-evidence/src/provenance-verifier.js';
+import type { SourceDeletionService } from '../../../../packages/intake-evidence/src/source-deletion.js';
 import { ApiError, ForbiddenError, NotFoundError } from '../common/error-filter.js';
 import type { AuthenticatedRequestContext, ResponseLike } from '../common/http-types.js';
 
 export class SourceController {
-  constructor(private readonly options: { sourceService: SourceService }) {}
+  constructor(private readonly options: { sourceService: SourceService; deletionService?: SourceDeletionService }) {}
 
   async upload(projectId: string, body: unknown, context: AuthenticatedRequestContext): Promise<ResponseLike> {
     if (!ProjectIdSchema.safeParse(projectId).success) throw new NotFoundError('Project not found');

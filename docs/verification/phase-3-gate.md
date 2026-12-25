@@ -1,10 +1,25 @@
 # Phase 3 gate evidence
 
-Status: **focused traceability regression, lint, contract typecheck, bundle, and dependency audit passed; full typecheck/build remain blocked by the pre-existing Phase 2 missing `packages/intake-evidence/src/source-deletion.js` module; direct main-session review completed, no independent reviewer dispatched; initial project-scoped slice only**.
+Status: **focused traceability regression, lint, typecheck, contract typecheck, build, bundle, and dependency audit passed after the 2026-12-25 baseline repair; direct main-session review completed, no independent reviewer dispatched; initial project-scoped slice only**.
 
 Run from `/Users/user/Projects/DocTest-Forge-repo` on 2026-12-24, branch `2026-12-22-phase-2-requirements-docs` at `d7ce51d`. Work remained uncommitted; Phase 1/Phase 2 work and commit topology were preserved. Disposable PostgreSQL was used; `TEST_DATABASE_ADMIN_URL` was unset and tests used the default local disposable database URL. No production database was targeted.
 
-## Focused regression verification
+## Post-gate baseline repair (2026-12-25)
+
+The pre-existing Phase 2 baseline failure recorded below was repaired in the uncommitted working tree on branch `2026-12-22-phase-2-requirements-docs` at `d3a1de3`. The repair restored the Phase 1 `source-deletion.ts` module, added `ArtifactStorage.delete`, accepted the optional `deletionService` in `SourceController`, exported the module from `@doctest-forge/intake-evidence`, and completed two test storage fakes required by the enlarged storage interface. No test assertion was removed or weakened.
+
+Observed outcomes after the repair:
+
+| Command | Exit | Observed result |
+|---|---:|---|
+| `pnpm lint && pnpm typecheck && pnpm validate:contracts && pnpm build && pnpm bundle && pnpm audit --audit-level=high` | 0 | PASS — all six gates completed; bundle reported `bundled api, worker, web`; audit reported `No known vulnerabilities found` |
+| Focused Phase 3 regression command below | 0 | 15 test files passed; 270 tests passed |
+| `pnpm exec vitest run tests/integration/requirements-service.test.ts tests/integration/requirements-api.test.ts` | 0 | 2 test files passed; 72 tests passed |
+| `pnpm exec vitest run tests/integration/intake-api.test.ts tests/integration/intake-pipeline.test.ts packages/intake-evidence/src/ingestion-pipeline.test.ts` | 0 | 3 test files passed; 19 tests passed |
+
+The repair remains uncommitted. No full `pnpm test` run or CI result was observed.
+
+## Focused regression verification (original Phase 3 gate run, 2026-12-24)
 
 Exact Task 12 command, run once after the final implementation/test edit:
 
@@ -34,7 +49,7 @@ Observed: **exit 1**. Result: **13 test files passed (198 tests passed); 2 test 
 
 All Phase 3 suites and the other selected regression suites passed, including `traceability-schema`, `traceability-repositories`, `requirement-trace-reader`, `traceability-service`, `traceability-api`, `database-isolation`, `project-rbac`, `audit-chain`, `api-boundary`, and `api-operational-semantics`. The missing source-deletion module belongs to the preserved Phase 2 baseline and was not created or silently repaired in this phase.
 
-## Static, package, and dependency gates
+## Static, package, and dependency gates (original Phase 3 gate run, 2026-12-24)
 
 The exact chained command `pnpm lint && pnpm typecheck && pnpm validate:contracts && pnpm build && pnpm bundle && pnpm audit --audit-level=high` was executed and observed **exit 2**, stopping at `pnpm typecheck` after `pnpm lint` passed. Each gate was also run individually so later gates could be observed without suppressing failures:
 
@@ -94,7 +109,7 @@ Findings resolved during this review: `TraceService.unlinkRequirement` now requi
 ## Limits not closed by this phase
 
 - Phase 1 limitations remain: the API and worker construct separate process-local `InMemoryArtifactStorage` instances; upload → separate worker → verification → deletion remains unverified. `tests/integration/intake-worker.test.ts` and `packages/intake-evidence/src/provenance-verifier.test.ts` are absent.
-- Phase 2 limitations remain: `packages/intake-evidence/src/source-deletion.ts` is absent, so `tests/integration/requirements-service.test.ts` and `tests/integration/requirements-api.test.ts` fail at import/typecheck. This is recorded as baseline, not Phase 3 verification, and was not silently fixed. Phase 2 is an initial `requirements-docs` authoring slice.
+- The pre-existing baseline import/typecheck failure caused by the absent `packages/intake-evidence/src/source-deletion.ts` was repaired on 2026-12-25; the affected `requirements-service` and `requirements-api` suites and the full focused command now pass as recorded above. Phase 2 remains an initial `requirements-docs` authoring slice.
 - No full `pnpm test` run or CI result was obtained; no independent reviewer approval was obtained.
 - Trace links are references only. They do not prove requirement satisfaction, verification, or test coverage; `active` does not mean approved or verified.
 - This is an initial project-scoped API/domain slice. It does not complete the `design-traceability` roadmap capability. No frontend, LLM generation, test execution/orchestration, RTM export/UI, approval/baseline workflow, artifact history, binary/upload storage, or worker/storage-provider changes were implemented.

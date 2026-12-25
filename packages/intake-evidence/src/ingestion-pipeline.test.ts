@@ -53,7 +53,7 @@ function fixture(body = bytes) {
       versions: { findById },
       ingestion: { complete, fail },
     },
-    storage: { get, put: vi.fn() },
+    storage: { get, put: vi.fn(), delete: vi.fn() },
     registry: createDefaultParserRegistry(),
     audit: { appendInTransaction },
     actorId: '00000000-0000-4000-8000-000000000002',
