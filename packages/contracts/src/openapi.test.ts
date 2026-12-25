@@ -37,6 +37,28 @@ import {
   RequirementSummarySchema,
   UpdateRequirementInputSchema,
 } from './requirements.js';
+import {
+  CreateDesignArtifactInputSchema,
+  DesignArtifactDetailSchema,
+  DesignArtifactIdSchema,
+  DesignArtifactKindSchema,
+  DesignArtifactPageSchema,
+  DesignArtifactRequirementSchema,
+  DesignArtifactSchema,
+  DesignArtifactStateSchema,
+  DesignArtifactSummarySchema,
+  ListDesignArtifactsQuerySchema,
+  ListRtmQuerySchema,
+  PutTraceLinkBodySchema,
+  RemoveTraceLinkInputSchema,
+  RtmArtifactLinkSchema,
+  RtmPageSchema,
+  RtmRowSchema,
+  TraceFreshnessSchema,
+  TraceLinkInputSchema,
+  TraceStateSchema,
+  UpdateDesignArtifactInputSchema,
+} from './traceability.js';
 
 const document = parse(readFileSync(new URL('../openapi.yaml', import.meta.url), 'utf8')) as Record<string, unknown>;
 
@@ -125,6 +147,10 @@ describe('OpenAPI 3.1 contract', () => {
         '/api/v1/projects/{projectId}/requirements',
         '/api/v1/requirements/{requirementId}',
         '/api/v1/requirements/{requirementId}/evidence/{chunkId}',
+        '/api/v1/projects/{projectId}/design-artifacts',
+        '/api/v1/design-artifacts/{artifactId}',
+        '/api/v1/design-artifacts/{artifactId}/requirements/{requirementId}',
+        '/api/v1/projects/{projectId}/rtm',
       ]),
     );
   });
@@ -164,6 +190,24 @@ describe('OpenAPI 3.1 contract', () => {
     ['LinkRequirementEvidenceInput', LinkRequirementEvidenceInputSchema],
     ['PutRequirementEvidenceBody', PutRequirementEvidenceBodySchema],
     ['RemoveRequirementEvidenceInput', RemoveRequirementEvidenceInputSchema],
+    ['DesignArtifactId', DesignArtifactIdSchema],
+    ['DesignArtifactKind', DesignArtifactKindSchema],
+    ['DesignArtifactState', DesignArtifactStateSchema],
+    ['TraceState', TraceStateSchema],
+    ['TraceFreshness', TraceFreshnessSchema],
+    ['DesignArtifact', DesignArtifactSchema],
+    ['CreateDesignArtifactInput', CreateDesignArtifactInputSchema],
+    ['UpdateDesignArtifactInput', UpdateDesignArtifactInputSchema],
+    ['TraceLinkInput', TraceLinkInputSchema],
+    ['PutTraceLinkBody', PutTraceLinkBodySchema],
+    ['RemoveTraceLinkInput', RemoveTraceLinkInputSchema],
+    ['DesignArtifactRequirement', DesignArtifactRequirementSchema],
+    ['DesignArtifactSummary', DesignArtifactSummarySchema],
+    ['DesignArtifactDetail', DesignArtifactDetailSchema],
+    ['DesignArtifactPage', DesignArtifactPageSchema],
+    ['RtmArtifactLink', RtmArtifactLinkSchema],
+    ['RtmRow', RtmRowSchema],
+    ['RtmPage', RtmPageSchema],
   ])('documents %s exactly as the runtime schema enforces it', (name, schema) => {
     expect(openApiShape(name)).toEqual(runtimeShape(schema));
   });
@@ -176,6 +220,8 @@ describe('OpenAPI 3.1 contract', () => {
     ['/api/v1/sources/{sourceId}/chunks', 'get', ListPageQuerySchema],
     ['/api/v1/sources/{sourceId}/verify', 'get', VerifySourceQuerySchema],
     ['/api/v1/projects/{projectId}/requirements', 'get', ListRequirementsQuerySchema],
+    ['/api/v1/projects/{projectId}/design-artifacts', 'get', ListDesignArtifactsQuerySchema],
+    ['/api/v1/projects/{projectId}/rtm', 'get', ListRtmQuerySchema],
   ])('documents every runtime query parameter for %s %s', (path, method, schema) => {
     const { properties = {} } = runtimeShape(schema) as { properties?: Record<string, Json> };
     expect(queryParameters(path, method)).toEqual(properties);
@@ -201,6 +247,13 @@ describe('OpenAPI 3.1 contract', () => {
     ['/api/v1/requirements/{requirementId}', 'patch', '200', RequirementDetailSchema],
     ['/api/v1/requirements/{requirementId}/evidence/{chunkId}', 'put', '200', RequirementDetailSchema],
     ['/api/v1/requirements/{requirementId}/evidence/{chunkId}', 'delete', '200', RequirementDetailSchema],
+    ['/api/v1/projects/{projectId}/design-artifacts', 'get', '200', DesignArtifactPageSchema],
+    ['/api/v1/projects/{projectId}/design-artifacts', 'post', '201', DesignArtifactDetailSchema],
+    ['/api/v1/design-artifacts/{artifactId}', 'get', '200', DesignArtifactDetailSchema],
+    ['/api/v1/design-artifacts/{artifactId}', 'patch', '200', DesignArtifactDetailSchema],
+    ['/api/v1/design-artifacts/{artifactId}/requirements/{requirementId}', 'put', '200', DesignArtifactDetailSchema],
+    ['/api/v1/design-artifacts/{artifactId}/requirements/{requirementId}', 'delete', '200', DesignArtifactDetailSchema],
+    ['/api/v1/projects/{projectId}/rtm', 'get', '200', RtmPageSchema],
   ])('wires the %s %s %s response to the runtime schema', (path, method, status, schema) => {
     expect(responseSchema(path, method, status)).toEqual(runtimeShape(schema, 'output'));
   });
@@ -256,6 +309,72 @@ describe('OpenAPI 3.1 contract', () => {
         if (status.startsWith('2')) continue;
         expect(responseSchema(path, method, status), `${method.toUpperCase()} ${path} ${status}`).toEqual(runtimeShape(ApiErrorSchema, 'output'));
       }
+    }
+  });
+
+  it('wires traceability create, patch, and link request bodies to runtime schemas', () => {
+    const requestBody = (path: string, method: string) =>
+      normalize(operation(path, method).requestBody?.content?.['application/json']?.schema ?? null);
+    expect(requestBody('/api/v1/projects/{projectId}/design-artifacts', 'post')).toEqual(runtimeShape(CreateDesignArtifactInputSchema));
+    expect(requestBody('/api/v1/design-artifacts/{artifactId}', 'patch')).toEqual(runtimeShape(UpdateDesignArtifactInputSchema));
+    expect(requestBody('/api/v1/design-artifacts/{artifactId}/requirements/{requirementId}', 'put')).toEqual(runtimeShape(PutTraceLinkBodySchema));
+    expect(requestBody('/api/v1/design-artifacts/{artifactId}/requirements/{requirementId}', 'put')).not.toEqual(runtimeShape(TraceLinkInputSchema));
+    expect((runtimeShape(PutTraceLinkBodySchema) as { properties: Record<string, Json> }).properties).not.toHaveProperty('requirementId');
+    expect(queryParameters('/api/v1/design-artifacts/{artifactId}/requirements/{requirementId}', 'delete')).toEqual(
+      (runtimeShape(RemoveTraceLinkInputSchema) as { properties: Record<string, Json> }).properties,
+    );
+  });
+
+  it('documents required idempotency and CSRF headers on traceability mutations', () => {
+    const header = (path: string, method: string, name: string) =>
+      operation(path, method).parameters?.find((parameter) => parameter.in === 'header' && parameter.name === name);
+    expect(header('/api/v1/projects/{projectId}/design-artifacts', 'post', 'Idempotency-Key')?.required).toBe(true);
+    expect(operation('/api/v1/projects/{projectId}/design-artifacts', 'post').requestBody?.required).toBe(true);
+    expect(operation('/api/v1/design-artifacts/{artifactId}', 'patch').requestBody?.required).toBe(true);
+    expect(operation('/api/v1/design-artifacts/{artifactId}/requirements/{requirementId}', 'put').requestBody?.required).toBe(true);
+    expect(operation('/api/v1/design-artifacts/{artifactId}/requirements/{requirementId}', 'delete').parameters?.find((parameter) => parameter.in === 'query' && parameter.name === 'expectedVersion')?.required).toBe(true);
+    for (const [path, method] of [
+      ['/api/v1/projects/{projectId}/design-artifacts', 'post'],
+      ['/api/v1/design-artifacts/{artifactId}', 'patch'],
+      ['/api/v1/design-artifacts/{artifactId}/requirements/{requirementId}', 'put'],
+      ['/api/v1/design-artifacts/{artifactId}/requirements/{requirementId}', 'delete'],
+    ]) {
+      expect(header(path, method, 'X-CSRF-Token')?.required).toBe(true);
+    }
+  });
+
+  it('documents all declared traceability error responses with the safe API error envelope', () => {
+    for (const [path, method] of [
+      ['/api/v1/projects/{projectId}/design-artifacts', 'get'],
+      ['/api/v1/projects/{projectId}/design-artifacts', 'post'],
+      ['/api/v1/design-artifacts/{artifactId}', 'get'],
+      ['/api/v1/design-artifacts/{artifactId}', 'patch'],
+      ['/api/v1/design-artifacts/{artifactId}/requirements/{requirementId}', 'put'],
+      ['/api/v1/design-artifacts/{artifactId}/requirements/{requirementId}', 'delete'],
+      ['/api/v1/projects/{projectId}/rtm', 'get'],
+    ]) {
+      const responses = operation(path, method).responses ?? {};
+      for (const status of Object.keys(responses)) {
+        if (status.startsWith('2')) continue;
+        expect(responseSchema(path, method, status), `${method.toUpperCase()} ${path} ${status}`).toEqual(runtimeShape(ApiErrorSchema, 'output'));
+      }
+    }
+  });
+
+  it('documents traceability semantics without implying proof or coverage', () => {
+    const text = (path: string, method: string) => {
+      const op = operation(path, method) as { summary?: string; description?: string };
+      return `${op.summary ?? ''}\n${op.description ?? ''}`;
+    };
+    expect(text('/api/v1/projects/{projectId}/design-artifacts', 'post')).toMatch(/Idempotency-Key/);
+    expect(text('/api/v1/projects/{projectId}/design-artifacts', 'post')).toMatch(/replay the original/);
+    expect(text('/api/v1/design-artifacts/{artifactId}', 'patch')).toMatch(/no-op/);
+    expect(text('/api/v1/design-artifacts/{artifactId}/requirements/{requirementId}', 'put')).toMatch(/never silently retarget/);
+    expect(text('/api/v1/projects/{projectId}/rtm', 'get')).toMatch(/untraced/);
+    expect(text('/api/v1/projects/{projectId}/rtm', 'get')).toMatch(/derived on read/);
+    expect(text('/api/v1/projects/{projectId}/rtm', 'get')).toMatch(/does not prove satisfaction, verification or test coverage|does not assert requirement\s+evidence state/);
+    for (const method of ['get', 'post']) {
+      expect(text('/api/v1/projects/{projectId}/design-artifacts', method)).not.toMatch(/approved by/);
     }
   });
 

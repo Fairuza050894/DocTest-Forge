@@ -17,6 +17,7 @@ tags:
   - name: identity
   - name: projects
   - name: audit
+  - name: traceability
 paths:
   /api/v1/health:
     get:
@@ -752,6 +753,395 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/projects/{projectId}/design-artifacts:
+    get:
+      operationId: listDesignArtifacts
+      tags: [traceability]
+      summary: List design and test-design artifacts in a project
+      description: |
+        Requires project-scoped design:read. Returns a stable page ordered by
+        createdAt descending, then id descending. page defaults to 1 and
+        pageSize to 20 (maximum 100). Optional kind and state filters narrow
+        the list. Each summary derives traceState and requirementLinkCount
+        from trace links without asserting approval, satisfaction,
+        verification or test coverage. A trace link only records that an
+        artifact references a requirement.
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+        - name: kind
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/DesignArtifactKind'
+        - name: state
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/DesignArtifactState'
+      responses:
+        '200':
+          description: A stable, paginated list of design artifact summaries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DesignArtifactPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createDesignArtifact
+      tags: [traceability]
+      summary: Create a draft design or test-design artifact
+      description: |
+        Requires project-scoped design:write and X-CSRF-Token. Creates a draft
+        artifact at version 1. Idempotency-Key is mandatory and uses 8-200
+        characters from [A-Za-z0-9._:-]. Idempotency claims are durable and
+        scoped to tenant, actor, project, operation and client key for the
+        project's lifetime; artifact, normalized response, claim and audit
+        commit atomically. Identical normalized retries replay the original
+        201 response (with idempotent-replayed: true) after current
+        authorization is rechecked, including after service reconstruction. A
+        key reused with a different normalized request returns 409
+        IDEMPOTENCY_KEY_REUSED. On any 409, reconcile by fetching current
+        project and artifact state before retrying or changing intent; do not
+        blindly retry with a newer version. A trace link is a reference only
+        and does not prove satisfaction, verification or test coverage.
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+            pattern: '^[A-Za-z0-9._:-]+$'
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDesignArtifactInput'
+      responses:
+        '201':
+          description: The created design artifact detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DesignArtifactDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/design-artifacts/{artifactId}:
+    get:
+      operationId: getDesignArtifact
+      tags: [traceability]
+      summary: Read a design artifact and its requirement references
+      description: |
+        Requires project-scoped design:read in the artifact's visible project.
+        Returns detail with at most 100 requirement references. freshness
+        compares the recorded linkedRequirementVersion with the requirement's
+        current version; traceState is derived on read as untraced, traced or
+        stale. Links record references only and do not prove satisfaction,
+        verification or test coverage. Responses never include source text,
+        artifact storage keys or unrestricted requirement descriptions.
+      parameters:
+        - name: artifactId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/DesignArtifactId'
+      responses:
+        '200':
+          description: Design artifact detail with at most 100 requirement references.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DesignArtifactDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: updateDesignArtifact
+      tags: [traceability]
+      summary: Change design artifact fields or lifecycle state
+      description: |
+        Requires project-scoped design:write and X-CSRF-Token. expectedVersion
+        is a required positive integer and at least one of title, body or
+        state must be supplied. Lifecycle is draft, active or archived,
+        independent of trace coverage: draft->active/archived,
+        active->draft/archived and archived->draft. A restore request changes
+        only state. Archived artifacts reject field and trace-link changes.
+        Every actual field or state mutation increments version exactly once.
+        An equal-field PATCH is a no-op after authorization, expectedVersion
+        and lifecycle checks; it changes neither version, updatedAt nor
+        mutation audit. Neither active nor a trace link means approved,
+        verified or true. A 409 requires client reconciliation against the
+        current artifact before retrying.
+      parameters:
+        - name: artifactId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/DesignArtifactId'
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDesignArtifactInput'
+      responses:
+        '200':
+          description: The updated design artifact detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DesignArtifactDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/design-artifacts/{artifactId}/requirements/{requirementId}:
+    put:
+      operationId: linkDesignArtifactRequirement
+      tags: [traceability]
+      summary: Reference a requirement from a design artifact
+      description: |
+        Requires project-scoped design:write and requirement:read in the
+        artifact's visible project, plus X-CSRF-Token. requirementId is
+        supplied only in the path; the strict body contains expectedVersion
+        only. The requirement is resolved within the artifact's tenant and
+        project; missing or foreign identifiers return 404 without writes.
+        A new link records the requirement's current stored version, increments
+        the artifact version once and records
+        design_artifact.requirement_linked. A repeated PUT at a different
+        requirement current version refreshes the recorded version, increments
+        the artifact version once and records
+        design_artifact.requirement_refreshed; at the same recorded version it
+        is a successful no-op after authorization, expectedVersion and
+        lifecycle checks. At most 100 links per artifact and 100 links per
+        requirement; a 101st distinct link returns 409
+        TRACE_LINK_LIMIT_REACHED without partial changes. Archived artifacts
+        reject link changes. Requirement edits never silently retarget a link;
+        only an explicit refresh PUT updates the recorded version. A trace
+        link records a reference only and does not prove satisfaction,
+        verification or test coverage. A 409 requires reconciliation against
+        current artifact and requirement state before retrying.
+      parameters:
+        - name: artifactId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/DesignArtifactId'
+        - name: requirementId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/RequirementId'
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PutTraceLinkBody'
+      responses:
+        '200':
+          description: Design artifact detail after linking or refreshing, or confirming the link is current.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DesignArtifactDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: unlinkDesignArtifactRequirement
+      tags: [traceability]
+      summary: Remove a requirement reference from a design artifact
+      description: |
+        Requires project-scoped design:write and requirement:read in the
+        artifact's visible project, plus X-CSRF-Token. expectedVersion is a
+        required positive integer query parameter (not a request body). The
+        link is removed by artifact and requirement identity without reading
+        the requirement's current version; actual removal increments the
+        artifact version once and records
+        design_artifact.requirement_unlinked. An absent-link delete is a
+        successful no-op after authorization, expectedVersion and lifecycle
+        checks and changes neither version, updatedAt nor mutation audit.
+        Archived artifacts reject link changes. A 409 requires reconciliation
+        against current artifact state before retrying. Removing a link has no
+        approval or verification semantics.
+      parameters:
+        - name: artifactId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/DesignArtifactId'
+        - name: requirementId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/RequirementId'
+        - name: expectedVersion
+          in: query
+          required: true
+          schema:
+            type: integer
+            exclusiveMinimum: 0
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: Design artifact detail after removal or confirming no link exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DesignArtifactDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/projects/{projectId}/rtm:
+    get:
+      operationId: getRtm
+      tags: [traceability]
+      summary: Read the derived requirements traceability matrix
+      description: |
+        Requires both project-scoped design:read and requirement:read in the
+        visible project. Lists all project requirements in stable createdAt
+        descending, then id descending ordering with page/pageSize only (page
+        defaults to 1; pageSize defaults to 20 and is at most 100). Each row
+        reports requirement identity, title, state, current version, derived
+        traceState and at most 100 linked artifact references with derived
+        freshness. traceState is untraced when there are no links, traced when
+        every link records the current requirement version, and stale when at
+        least one link records an older version; freshness is current or stale
+        by comparing recorded and current requirement versions. The RTM is
+        derived on read, not persisted, and does not assert requirement
+        evidence state, approval, satisfaction, verification or test coverage.
+        Provider failures produce structured errors rather than fabricated
+        trace states.
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+      responses:
+        '200':
+          description: A stable, paginated requirements traceability matrix.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RtmPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
 components:
@@ -1556,3 +1946,276 @@ components:
             - "true"
             - "false"
       additionalProperties: false
+    DesignArtifactId:
+      $ref: '#/components/schemas/UuidId'
+    DesignArtifactKind:
+      type: string
+      enum: [architecture, flow, erd_ddl, api_draft, test_strategy, test_scenario, test_case]
+    DesignArtifactState:
+      type: string
+      enum: [draft, active, archived]
+    TraceState:
+      type: string
+      enum: [untraced, traced, stale]
+      description: Derived on read from trace links; never a persisted verification or approval flag.
+    TraceFreshness:
+      type: string
+      enum: [current, stale]
+      description: current when the recorded linked requirement version equals the requirement's current version; otherwise stale.
+    DesignArtifactTitle:
+      type: string
+      description: Trimmed plain-text title of 1-200 Unicode code points; limits count Unicode code points rather than UTF-16 code units.
+    DesignArtifactBody:
+      type: string
+      description: Trimmed plain-text body of 1-20,000 Unicode code points; limits count Unicode code points rather than UTF-16 code units.
+    DesignArtifact:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, projectId, kind, title, body, state, version, createdBy, updatedBy, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/DesignArtifactId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        kind:
+          $ref: '#/components/schemas/DesignArtifactKind'
+        title:
+          $ref: '#/components/schemas/DesignArtifactTitle'
+        body:
+          $ref: '#/components/schemas/DesignArtifactBody'
+        state:
+          $ref: '#/components/schemas/DesignArtifactState'
+        version:
+          type: integer
+          exclusiveMinimum: 0
+        createdBy:
+          $ref: '#/components/schemas/UserId'
+        updatedBy:
+          $ref: '#/components/schemas/UserId'
+        createdAt:
+          $ref: '#/components/schemas/DateTime'
+        updatedAt:
+          $ref: '#/components/schemas/DateTime'
+    CreateDesignArtifactInput:
+      type: object
+      additionalProperties: false
+      required: [kind, title, body]
+      properties:
+        kind:
+          $ref: '#/components/schemas/DesignArtifactKind'
+        title:
+          $ref: '#/components/schemas/DesignArtifactTitle'
+        body:
+          $ref: '#/components/schemas/DesignArtifactBody'
+    UpdateDesignArtifactInput:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion:
+          type: integer
+          exclusiveMinimum: 0
+        title:
+          $ref: '#/components/schemas/DesignArtifactTitle'
+        body:
+          $ref: '#/components/schemas/DesignArtifactBody'
+        state:
+          $ref: '#/components/schemas/DesignArtifactState'
+    TraceLinkInput:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, requirementId]
+      properties:
+        expectedVersion:
+          type: integer
+          exclusiveMinimum: 0
+        requirementId:
+          $ref: '#/components/schemas/RequirementId'
+    PutTraceLinkBody:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion:
+          type: integer
+          exclusiveMinimum: 0
+    RemoveTraceLinkInput:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion:
+          type: integer
+          exclusiveMinimum: 0
+    DesignArtifactRequirement:
+      type: object
+      additionalProperties: false
+      required: [artifactId, requirementId, requirementTitle, requirementState, linkedRequirementVersion, currentRequirementVersion, freshness, linkedBy, linkedAt]
+      properties:
+        artifactId:
+          $ref: '#/components/schemas/DesignArtifactId'
+        requirementId:
+          $ref: '#/components/schemas/RequirementId'
+        requirementTitle:
+          $ref: '#/components/schemas/RequirementTitle'
+        requirementState:
+          $ref: '#/components/schemas/RequirementState'
+        linkedRequirementVersion:
+          type: integer
+          exclusiveMinimum: 0
+        currentRequirementVersion:
+          type: integer
+          exclusiveMinimum: 0
+        freshness:
+          $ref: '#/components/schemas/TraceFreshness'
+        linkedBy:
+          $ref: '#/components/schemas/UserId'
+        linkedAt:
+          $ref: '#/components/schemas/DateTime'
+    DesignArtifactSummary:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, projectId, kind, title, body, state, version, createdBy, updatedBy, createdAt, updatedAt, traceState, requirementLinkCount]
+      properties:
+        id:
+          $ref: '#/components/schemas/DesignArtifactId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        kind:
+          $ref: '#/components/schemas/DesignArtifactKind'
+        title:
+          $ref: '#/components/schemas/DesignArtifactTitle'
+        body:
+          $ref: '#/components/schemas/DesignArtifactBody'
+        state:
+          $ref: '#/components/schemas/DesignArtifactState'
+        version:
+          type: integer
+          exclusiveMinimum: 0
+        createdBy:
+          $ref: '#/components/schemas/UserId'
+        updatedBy:
+          $ref: '#/components/schemas/UserId'
+        createdAt:
+          $ref: '#/components/schemas/DateTime'
+        updatedAt:
+          $ref: '#/components/schemas/DateTime'
+        traceState:
+          $ref: '#/components/schemas/TraceState'
+        requirementLinkCount:
+          type: integer
+          minimum: 0
+          maximum: 100
+    DesignArtifactDetail:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, projectId, kind, title, body, state, version, createdBy, updatedBy, createdAt, updatedAt, traceState, requirementLinkCount, requirements]
+      properties:
+        id:
+          $ref: '#/components/schemas/DesignArtifactId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        kind:
+          $ref: '#/components/schemas/DesignArtifactKind'
+        title:
+          $ref: '#/components/schemas/DesignArtifactTitle'
+        body:
+          $ref: '#/components/schemas/DesignArtifactBody'
+        state:
+          $ref: '#/components/schemas/DesignArtifactState'
+        version:
+          type: integer
+          exclusiveMinimum: 0
+        createdBy:
+          $ref: '#/components/schemas/UserId'
+        updatedBy:
+          $ref: '#/components/schemas/UserId'
+        createdAt:
+          $ref: '#/components/schemas/DateTime'
+        updatedAt:
+          $ref: '#/components/schemas/DateTime'
+        traceState:
+          $ref: '#/components/schemas/TraceState'
+        requirementLinkCount:
+          type: integer
+          minimum: 0
+          maximum: 100
+        requirements:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/DesignArtifactRequirement'
+    DesignArtifactPage:
+      type: object
+      additionalProperties: false
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/DesignArtifactSummary'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+    RtmArtifactLink:
+      type: object
+      additionalProperties: false
+      required: [artifactId, artifactKind, artifactTitle, artifactState, artifactVersion, linkedRequirementVersion, freshness, linkedBy, linkedAt]
+      properties:
+        artifactId:
+          $ref: '#/components/schemas/DesignArtifactId'
+        artifactKind:
+          $ref: '#/components/schemas/DesignArtifactKind'
+        artifactTitle:
+          $ref: '#/components/schemas/DesignArtifactTitle'
+        artifactState:
+          $ref: '#/components/schemas/DesignArtifactState'
+        artifactVersion:
+          type: integer
+          exclusiveMinimum: 0
+        linkedRequirementVersion:
+          type: integer
+          exclusiveMinimum: 0
+        freshness:
+          $ref: '#/components/schemas/TraceFreshness'
+        linkedBy:
+          $ref: '#/components/schemas/UserId'
+        linkedAt:
+          $ref: '#/components/schemas/DateTime'
+    RtmRow:
+      type: object
+      additionalProperties: false
+      required: [requirementId, requirementTitle, requirementState, requirementVersion, traceState, artifacts]
+      properties:
+        requirementId:
+          $ref: '#/components/schemas/RequirementId'
+        requirementTitle:
+          $ref: '#/components/schemas/RequirementTitle'
+        requirementState:
+          $ref: '#/components/schemas/RequirementState'
+        requirementVersion:
+          type: integer
+          exclusiveMinimum: 0
+        traceState:
+          $ref: '#/components/schemas/TraceState'
+        artifacts:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/RtmArtifactLink'
+    RtmPage:
+      type: object
+      additionalProperties: false
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/RtmRow'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'

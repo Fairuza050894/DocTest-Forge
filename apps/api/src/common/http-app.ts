@@ -11,6 +11,7 @@ import { HealthController } from '../health/health.controller.js';
 import { ProjectsController } from '../projects/projects.controller.js';
 import { SourceController } from '../sources/source.controller.js';
 import { RequirementsController } from '../requirements/requirements.controller.js';
+import { DesignTraceabilityController } from '../design-traceability/design-traceability.controller.js';
 import {
   ApiError,
   IdempotencyConflictError,
@@ -36,6 +37,7 @@ export interface ApiServerOptions {
   projectsController: ProjectsController;
   sourceController?: SourceController;
   requirementsController?: RequirementsController;
+  designTraceabilityController?: DesignTraceabilityController;
   auditController?: AuditController;
   healthController?: HealthController;
   idempotency?: IdempotencyStore;
@@ -195,6 +197,43 @@ export function createApiServer(options: ApiServerOptions): Server {
         );
       }
       if (input.method === 'GET') return options.sourceController.list(projectId, input.query, context);
+    }
+    const projectDesignArtifactsMatch = /^\/api\/v1\/projects\/([^/]+)\/design-artifacts$/.exec(input.pathname);
+    if (projectDesignArtifactsMatch && options.designTraceabilityController && (input.method === 'POST' || input.method === 'GET')) {
+      const context = await options.authController.authenticate(request);
+      const projectId = decodeURIComponent(projectDesignArtifactsMatch[1]!);
+      if (input.method === 'POST') {
+        options.authController.assertCsrf(request, context);
+        return options.designTraceabilityController.create(projectId, input.body, input.idempotencyKey, context);
+      }
+      return options.designTraceabilityController.list(projectId, input.query, context);
+    }
+    const artifactRequirementMatch = /^\/api\/v1\/design-artifacts\/([^/]+)\/requirements\/([^/]+)$/.exec(input.pathname);
+    if (artifactRequirementMatch && options.designTraceabilityController && (input.method === 'PUT' || input.method === 'DELETE')) {
+      const context = await options.authController.authenticate(request);
+      options.authController.assertCsrf(request, context);
+      const artifactId = decodeURIComponent(artifactRequirementMatch[1]!);
+      const requirementId = decodeURIComponent(artifactRequirementMatch[2]!);
+      if (input.method === 'PUT') {
+        return options.designTraceabilityController.linkRequirement(artifactId, requirementId, input.body, context);
+      }
+      return options.designTraceabilityController.unlinkRequirement(artifactId, requirementId, input.query, context);
+    }
+    const artifactMatch = /^\/api\/v1\/design-artifacts\/([^/]+)$/.exec(input.pathname);
+    if (artifactMatch && options.designTraceabilityController && (input.method === 'GET' || input.method === 'PATCH')) {
+      const context = await options.authController.authenticate(request);
+      const artifactId = decodeURIComponent(artifactMatch[1]!);
+      if (input.method === 'PATCH') {
+        options.authController.assertCsrf(request, context);
+        return options.designTraceabilityController.update(artifactId, input.body, context);
+      }
+      return options.designTraceabilityController.get(artifactId, context);
+    }
+    const projectRtmMatch = /^\/api\/v1\/projects\/([^/]+)\/rtm$/.exec(input.pathname);
+    if (projectRtmMatch && options.designTraceabilityController && input.method === 'GET') {
+      const context = await options.authController.authenticate(request);
+      const projectId = decodeURIComponent(projectRtmMatch[1]!);
+      return options.designTraceabilityController.rtm(projectId, input.query, context);
     }
     const sourceEvidenceMatch = /^\/api\/v1\/sources\/([^/]+)\/(chunks|verify)$/.exec(input.pathname);
     if (sourceEvidenceMatch && options.sourceController && input.method === 'GET') {

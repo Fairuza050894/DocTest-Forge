@@ -34,6 +34,7 @@ const READ_ONLY: PermissionName[] = [
   'source:read',
   'job:read',
   'requirement:read',
+  'design:read',
 ];
 
 /** Explicit fixed role/permission matrix — must not drift from the seeded roles. */
@@ -58,6 +59,8 @@ const EXPECTED_MATRIX: Record<AuthorizationRole, PermissionName[]> = {
     'job:read',
     'requirement:read',
     'requirement:write',
+    'design:read',
+    'design:write',
   ],
   'Project Owner': [
     'tenant:read',
@@ -76,12 +79,14 @@ const EXPECTED_MATRIX: Record<AuthorizationRole, PermissionName[]> = {
     'job:read',
     'requirement:read',
     'requirement:write',
+    'design:read',
+    'design:write',
   ],
-  'Business Analyst': [...READ_ONLY, 'requirement:write'],
-  'Product Manager': [...READ_ONLY, 'requirement:write'],
-  'Solution Architect': READ_ONLY,
+  'Business Analyst': [...READ_ONLY, 'requirement:write', 'design:write'],
+  'Product Manager': [...READ_ONLY, 'requirement:write', 'design:write'],
+  'Solution Architect': [...READ_ONLY, 'design:write'],
   Developer: READ_ONLY,
-  'QA Engineer': READ_ONLY,
+  'QA Engineer': [...READ_ONLY, 'design:write'],
   'UAT Approver': READ_ONLY,
   Auditor: [...READ_ONLY, 'audit:read', 'audit:verify'],
   Viewer: READ_ONLY,
@@ -108,9 +113,9 @@ const workspaceScope: ResourceScope = { tenantId, workspaceId };
 const projectScope: ResourceScope = { tenantId, workspaceId, projectId };
 
 describe('fixed system role permission matrix', () => {
-  it('publishes exactly the ten fixed roles and nineteen permissions', () => {
+  it('publishes exactly the ten fixed roles and twenty-one permissions', () => {
     expect(AUTHORIZATION_ROLES).toEqual(Object.keys(EXPECTED_MATRIX));
-    expect(AUTHORIZATION_PERMISSIONS).toHaveLength(19);
+    expect(AUTHORIZATION_PERMISSIONS).toHaveLength(21);
     expect(sorted(AUTHORIZATION_PERMISSIONS)).toEqual(sorted(EXPECTED_MATRIX['Platform Admin']));
   });
 
@@ -179,10 +184,10 @@ describe('scope containment and fail-closed evaluation', () => {
     expect(authorize(projectOwner, 'project:create', workspaceScope).allowed).toBe(false);
   });
 
-  it('checks both requirement permissions for every role against foreign and sibling scopes', () => {
+  it('checks requirement and design permissions for every role against foreign and sibling scopes', () => {
     for (const role of AUTHORIZATION_ROLES) {
       const scopedActor = actor(role, 'project');
-      for (const permission of ['requirement:read', 'requirement:write'] as const) {
+      for (const permission of ['requirement:read', 'requirement:write', 'design:read', 'design:write'] as const) {
         expect(
           authorize(scopedActor, permission, { tenantId: otherTenantId, workspaceId, projectId }),
         ).toMatchObject({ allowed: false, reason: 'TENANT_MISMATCH' });

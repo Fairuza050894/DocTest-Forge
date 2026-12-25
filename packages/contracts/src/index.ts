@@ -6,4 +6,5 @@ export * from './projects.js';
 export * from './audit.js';
 export * from './intake.js';
 export * from './requirements.js';
+export * from './traceability.js';
 export * from './health.js';

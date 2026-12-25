@@ -15,8 +15,10 @@ import { ProjectsController } from './projects/projects.controller.js';
 import { SourceController } from './sources/source.controller.js';
 import { SourceService } from '../../../packages/intake-evidence/src/source-service.js';
 import { createEvidenceReader } from '@doctest-forge/intake-evidence';
-import { RequirementService, createRequirementRepositories } from '@doctest-forge/requirements-docs';
+import { RequirementService, createRequirementRepositories, createRequirementTraceReader } from '@doctest-forge/requirements-docs';
+import { TraceService, createTraceRepositories } from '@doctest-forge/design-traceability';
 import { RequirementsController } from './requirements/requirements.controller.js';
+import { DesignTraceabilityController } from './design-traceability/design-traceability.controller.js';
 import { InMemoryArtifactStorage } from '@doctest-forge/platform';
 import { createApiServer } from './common/http-app.js';
 
@@ -43,6 +45,12 @@ export function startApiServer(): ReturnType<typeof createApiServer> {
     evidenceReader: createEvidenceReader(),
     audit,
   });
+  const traceService = new TraceService({
+    projects,
+    repositories: createTraceRepositories,
+    requirementReader: createRequirementTraceReader(),
+    audit,
+  });
   return createApiServer({
     authController: new AuthController({
       sessionService: sessions,
@@ -50,6 +58,7 @@ export function startApiServer(): ReturnType<typeof createApiServer> {
     }),
     projectsController: new ProjectsController({ projectService: projects }),
     requirementsController: new RequirementsController({ requirementService }),
+    designTraceabilityController: new DesignTraceabilityController({ traceService }),
     sourceController: new SourceController({
       sourceService: new SourceService({
         projects,

@@ -19,3 +19,10 @@ export type {
   RequirementRepositories,
   RequirementRepository,
 } from './requirement-repositories.js';
+export { createRequirementTraceReader } from './requirement-trace-reader.js';
+export type {
+  ListPageQuery,
+  RequirementTraceReader,
+  RequirementTraceScope,
+  TraceableRequirement,
+} from './requirement-trace-reader.js';

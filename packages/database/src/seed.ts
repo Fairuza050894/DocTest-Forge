@@ -33,13 +33,15 @@ export const SYSTEM_PERMISSIONS = [
   'job:read',
   'requirement:read',
   'requirement:write',
+  'design:read',
+  'design:write',
 ] as const;
 
 export type SystemRole = (typeof SYSTEM_ROLES)[number];
 export type SystemPermission = (typeof SYSTEM_PERMISSIONS)[number];
 
 const ALL = [...SYSTEM_PERMISSIONS];
-const READ_ONLY = ['tenant:read', 'workspace:read', 'project:read', 'source:read', 'job:read', 'requirement:read'] as const;
+const READ_ONLY = ['tenant:read', 'workspace:read', 'project:read', 'source:read', 'job:read', 'requirement:read', 'design:read'] as const;
 
 /** Fixed Phase 0 role-to-permission grants. */
 export const ROLE_PERMISSIONS: Record<SystemRole, readonly SystemPermission[]> = {
@@ -61,12 +63,14 @@ export const ROLE_PERMISSIONS: Record<SystemRole, readonly SystemPermission[]> =
     'job:read',
     'requirement:read',
     'requirement:write',
+    'design:read',
+    'design:write',
   ],
-  'Business Analyst': [...READ_ONLY, 'requirement:write'],
-  'Product Manager': [...READ_ONLY, 'requirement:write'],
-  'Solution Architect': READ_ONLY,
+  'Business Analyst': [...READ_ONLY, 'requirement:write', 'design:write'],
+  'Product Manager': [...READ_ONLY, 'requirement:write', 'design:write'],
+  'Solution Architect': [...READ_ONLY, 'design:write'],
   Developer: READ_ONLY,
-  'QA Engineer': READ_ONLY,
+  'QA Engineer': [...READ_ONLY, 'design:write'],
   'UAT Approver': READ_ONLY,
   Auditor: [...READ_ONLY, 'audit:read', 'audit:verify'],
   Viewer: READ_ONLY,
