@@ -1,11 +1,35 @@
 # DocTest Forge
 
-Multi-tenant enterprise foundation for documentation-to-test automation.
-Phase 0 proves login, workspace/project RBAC, tamper-evident audit logging,
-validated API contracts, deployment skeletons, and a green quality gate.
+Multi-tenant enterprise platform for traceable documentation-to-test automation.
+Includes tenant/workspace/project RBAC (**12 fixed roles, 29 permissions**, adding
+**Principal Documentation** and **Red Team Penetration Testing**), source intake
+and SHA-256 provenance verification, requirements authoring with evidence
+citations, 7-kind design and test traceability with live RTM staleness
+detection, auto-compiled bilingual documentation dossiers with manifest drift
+detection, offensive Red Team security probe campaigns and finding triage,
+an interactive live test orchestration cockpit with ISO 25010 quality gates,
+segregated UAT release sign-offs, tamper-evident SHA-256 audit hash chains,
+OpenAPI 3.1 contracts, and a bilingual (English / Bahasa Indonesia) boardroom
+web console with an in-platform 7-chapter manual.
 
-Current status: **Phase 0 foundation implemented** on branch
-`2026-12-20-phase-0-foundation`.
+## Live Local Console
+
+After provisioning PostgreSQL 17 and bundling:
+
+```sh
+pnpm build && pnpm bundle
+ADMIN_DATABASE_URL=postgresql://127.0.0.1:5432/postgres node scripts/bootstrap-live.mjs
+# Terminal 1 — API (port 3100)
+NODE_ENV=development ENABLE_DEMO_MODE=true PORT=3100 DATABASE_URL=postgresql://doctest_forge_app@127.0.0.1:5432/doctest_forge ALLOWED_ORIGINS=http://localhost:3001,http://127.0.0.1:3001 node dist/bundles/api.mjs
+# Terminal 2 — Enterprise Web UI & BFF (port 3001)
+PORT=3001 API_BASE_URL=http://127.0.0.1:3100 node dist/bundles/web.mjs
+```
+
+Open `http://localhost:3001` to explore the 3 seeded enterprise tenants, switch
+across all **12 role personas**, inspect the **11 → 1 tool consolidation**
+benchmark (`87.3%` illustrative modeled average effort reduction across all
+roles), walk through the **QRIS Cross-Border Instant Settlement v2.4** A–I case
+study, and read the built-in bilingual platform manual.
 
 ## Requirements
 
@@ -61,6 +85,7 @@ See `infra/compose/README.md`.
 - [Threat model](docs/architecture/threat-model.md)
 - [Data classification and retention](docs/architecture/data-classification-retention.md)
 - [Phase 0 runbook](docs/operations/phase-0-runbook.md)
+- [Enterprise platform manual (EN / ID)](docs/operations/enterprise-platform-manual.md)
 - [ADRs](docs/adr/)
 
 ## Security posture

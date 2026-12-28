@@ -18,6 +18,7 @@ tags:
   - name: projects
   - name: audit
   - name: traceability
+  - name: orchestration
 paths:
   /api/v1/health:
     get:
@@ -1144,6 +1145,526 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/workspaces:
+    get:
+      operationId: listWorkspaces
+      tags: [projects]
+      summary: List workspaces visible to the authenticated actor
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+      responses:
+        '200':
+          description: A paginated list of visible workspaces.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspacePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /api/v1/projects/{projectId}/governance-summary:
+    get:
+      operationId: getProjectGovernanceSummary
+      tags: [orchestration]
+      summary: Read derived project governance and readiness summary
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+      responses:
+        '200':
+          description: Derived counts across intake, requirements, design artifacts, RTM, latest test run, and latest UAT decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectGovernanceSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/projects/{projectId}/test-runs:
+    get:
+      operationId: listTestRuns
+      tags: [orchestration]
+      summary: List orchestrated test runs for a project
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+      responses:
+        '200':
+          description: Paginated test runs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestRunPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: executeTestRun
+      tags: [orchestration]
+      summary: Execute a deterministic quality-gate test run
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExecuteTestRunInput'
+      responses:
+        '201':
+          description: Recorded test run and quality gate manifest.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestRun'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/projects/{projectId}/uat-signoffs:
+    get:
+      operationId: listUatSignoffs
+      tags: [orchestration]
+      summary: List UAT release sign-off decisions for a project
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+      responses:
+        '200':
+          description: Paginated UAT sign-offs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UatSignoffPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: recordUatSignoff
+      tags: [orchestration]
+      summary: Record a UAT release sign-off bound to a test run digest
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordUatSignoffInput'
+      responses:
+        '201':
+          description: Recorded UAT sign-off decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UatSignoff'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/projects/{projectId}/documentation-publications:
+    get:
+      operationId: listDocPublications
+      tags: [orchestration]
+      summary: List compiled Principal Documentation publications for a project
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+      responses:
+        '200':
+          description: Paginated documentation publications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocPublicationPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: compileDocPublication
+      tags: [orchestration]
+      summary: Compile a traceable bilingual documentation dossier from live project state
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompileDocPublicationInput'
+      responses:
+        '201':
+          description: Compiled documentation publication with manifest SHA-256.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocPublication'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/documentation-publications/{publicationId}:
+    patch:
+      operationId: updateDocPublicationStatus
+      tags: [orchestration]
+      summary: Transition documentation publication lifecycle status
+      parameters:
+        - name: publicationId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/DocPublicationId'
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDocPublicationInput'
+      responses:
+        '200':
+          description: Updated documentation publication.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocPublication'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/projects/{projectId}/security-assessments:
+    get:
+      operationId: listSecurityAssessments
+      tags: [orchestration]
+      summary: List Red Team penetration testing assessments for a project
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+      responses:
+        '200':
+          description: Paginated security assessments.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityAssessmentPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: executeSecurityAssessment
+      tags: [orchestration]
+      summary: Execute a Red Team control probe assessment campaign
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExecuteSecurityAssessmentInput'
+      responses:
+        '201':
+          description: Recorded security assessment with probe results and evidence digest.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityAssessment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/projects/{projectId}/security-findings:
+    get:
+      operationId: listSecurityFindings
+      tags: [orchestration]
+      summary: List Red Team penetration testing findings for a project
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+      responses:
+        '200':
+          description: Paginated security findings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityFindingPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: createSecurityFinding
+      tags: [orchestration]
+      summary: Record a Red Team penetration testing finding
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSecurityFindingInput'
+      responses:
+        '201':
+          description: Recorded security finding.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityFinding'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/security-findings/{findingId}:
+    patch:
+      operationId: updateSecurityFinding
+      tags: [orchestration]
+      summary: Update status or remediation plan for a Red Team finding
+      parameters:
+        - name: findingId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SecurityFindingId'
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSecurityFindingInput'
+      responses:
+        '200':
+          description: Updated security finding.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityFinding'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   responses:
     BadRequest:
@@ -2217,5 +2738,678 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RtmRow'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+    TestRunId:
+      type: string
+      format: uuid
+      pattern: '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$'
+    UatSignoffId:
+      type: string
+      format: uuid
+      pattern: '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$'
+    TestEnvironment:
+      type: string
+      enum: [sandbox, staging, pre_prod_apac]
+    TestRunStatus:
+      type: string
+      enum: [passed, failed, blocked]
+    QualityGateVerdict:
+      type: string
+      enum: [pass, attention, blocked]
+    TestCaseOutcome:
+      type: string
+      enum: [passed, warning, blocked]
+    TestCaseExecutionResult:
+      type: object
+      additionalProperties: false
+      required: [artifactId, title, artifactVersion, linkedRequirementCount, staleLinkCount, outcome, durationMs]
+      properties:
+        artifactId:
+          $ref: '#/components/schemas/DesignArtifactId'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        artifactVersion:
+          type: integer
+          minimum: 1
+        linkedRequirementCount:
+          type: integer
+          minimum: 0
+        staleLinkCount:
+          type: integer
+          minimum: 0
+        outcome:
+          $ref: '#/components/schemas/TestCaseOutcome'
+        durationMs:
+          type: integer
+          minimum: 0
+    QualityGateSummary:
+      type: object
+      additionalProperties: false
+      required: [verdict, evidenceCoveragePct, rtmCoveragePct, staleTraceCount, caseResults]
+      properties:
+        verdict:
+          $ref: '#/components/schemas/QualityGateVerdict'
+        evidenceCoveragePct:
+          type: integer
+          minimum: 0
+          maximum: 100
+        rtmCoveragePct:
+          type: integer
+          minimum: 0
+          maximum: 100
+        staleTraceCount:
+          type: integer
+          minimum: 0
+        caseResults:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/TestCaseExecutionResult'
+    ExecuteTestRunInput:
+      type: object
+      additionalProperties: false
+      required: [suiteName, environment]
+      properties:
+        suiteName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        environment:
+          $ref: '#/components/schemas/TestEnvironment'
+    TestRun:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, projectId, suiteName, environment, status, totalCases, passedCases, failedCases, blockedCases, evidenceDigest, gateSummary, executedBy, executedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/TestRunId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        suiteName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        environment:
+          $ref: '#/components/schemas/TestEnvironment'
+        status:
+          $ref: '#/components/schemas/TestRunStatus'
+        totalCases:
+          type: integer
+          minimum: 0
+        passedCases:
+          type: integer
+          minimum: 0
+        failedCases:
+          type: integer
+          minimum: 0
+        blockedCases:
+          type: integer
+          minimum: 0
+        evidenceDigest:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        gateSummary:
+          $ref: '#/components/schemas/QualityGateSummary'
+        executedBy:
+          $ref: '#/components/schemas/UserId'
+        executedAt:
+          $ref: '#/components/schemas/DateTime'
+    TestRunPage:
+      type: object
+      additionalProperties: false
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/TestRun'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+    UatDecision:
+      type: string
+      enum: [approved, changes_requested, rejected]
+    RecordUatSignoffInput:
+      type: object
+      additionalProperties: false
+      required: [testRunId, releaseTag, decision, notes]
+      properties:
+        testRunId:
+          $ref: '#/components/schemas/TestRunId'
+        releaseTag:
+          type: string
+          minLength: 1
+          maxLength: 80
+        decision:
+          $ref: '#/components/schemas/UatDecision'
+        notes:
+          type: string
+          minLength: 1
+          maxLength: 4000
+    UatSignoff:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, projectId, testRunId, releaseTag, decision, notes, evidenceSnapshotDigest, decidedBy, decidedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/UatSignoffId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        testRunId:
+          $ref: '#/components/schemas/TestRunId'
+        releaseTag:
+          type: string
+          minLength: 1
+          maxLength: 80
+        decision:
+          $ref: '#/components/schemas/UatDecision'
+        notes:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        evidenceSnapshotDigest:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        decidedBy:
+          $ref: '#/components/schemas/UserId'
+        decidedAt:
+          $ref: '#/components/schemas/DateTime'
+    UatSignoffPage:
+      type: object
+      additionalProperties: false
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/UatSignoff'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+    WorkspaceSummary:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, slug, name]
+      properties:
+        id:
+          $ref: '#/components/schemas/WorkspaceId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 63
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+    WorkspacePage:
+      type: object
+      additionalProperties: false
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkspaceSummary'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+    ProjectGovernanceSummary:
+      type: object
+      additionalProperties: false
+      required: [tenantId, projectId, sourcesTotal, sourcesReady, sourcesLegalHold, chunksTotal, requirements, designArtifacts, rtm, documentation, security, latestTestRun, latestUatSignoff]
+      properties:
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        sourcesTotal:
+          type: integer
+          minimum: 0
+        sourcesReady:
+          type: integer
+          minimum: 0
+        sourcesLegalHold:
+          type: integer
+          minimum: 0
+        chunksTotal:
+          type: integer
+          minimum: 0
+        requirements:
+          type: object
+          additionalProperties: false
+          required: [total, byState, byEvidenceState]
+          properties:
+            total:
+              type: integer
+              minimum: 0
+            byState:
+              type: object
+              additionalProperties: false
+              required: [draft, active, archived]
+              properties:
+                draft:
+                  type: integer
+                  minimum: 0
+                active:
+                  type: integer
+                  minimum: 0
+                archived:
+                  type: integer
+                  minimum: 0
+            byEvidenceState:
+              type: object
+              additionalProperties: false
+              required: [linked, unlinked, unavailable]
+              properties:
+                linked:
+                  type: integer
+                  minimum: 0
+                unlinked:
+                  type: integer
+                  minimum: 0
+                unavailable:
+                  type: integer
+                  minimum: 0
+        designArtifacts:
+          type: object
+          additionalProperties: false
+          required: [total, byKind]
+          properties:
+            total:
+              type: integer
+              minimum: 0
+            byKind:
+              type: object
+              additionalProperties: false
+              required: [architecture, flow, erd_ddl, api_draft, test_strategy, test_scenario, test_case]
+              properties:
+                architecture:
+                  type: integer
+                  minimum: 0
+                flow:
+                  type: integer
+                  minimum: 0
+                erd_ddl:
+                  type: integer
+                  minimum: 0
+                api_draft:
+                  type: integer
+                  minimum: 0
+                test_strategy:
+                  type: integer
+                  minimum: 0
+                test_scenario:
+                  type: integer
+                  minimum: 0
+                test_case:
+                  type: integer
+                  minimum: 0
+        rtm:
+          type: object
+          additionalProperties: false
+          required: [total, traced, stale, untraced]
+          properties:
+            total:
+              type: integer
+              minimum: 0
+            traced:
+              type: integer
+              minimum: 0
+            stale:
+              type: integer
+              minimum: 0
+            untraced:
+              type: integer
+              minimum: 0
+        latestTestRun:
+          anyOf:
+            - $ref: '#/components/schemas/TestRun'
+            - type: 'null'
+        latestUatSignoff:
+          anyOf:
+            - $ref: '#/components/schemas/UatSignoff'
+            - type: 'null'
+        documentation:
+          type: object
+          additionalProperties: false
+          required: [total, published, inSync]
+          properties:
+            total:
+              type: integer
+              minimum: 0
+            published:
+              type: integer
+              minimum: 0
+            inSync:
+              type: integer
+              minimum: 0
+        security:
+          type: object
+          additionalProperties: false
+          required: [assessmentsTotal, openCriticalHigh, openTotal, verifiedClosed, posture]
+          properties:
+            assessmentsTotal:
+              type: integer
+              minimum: 0
+            openCriticalHigh:
+              type: integer
+              minimum: 0
+            openTotal:
+              type: integer
+              minimum: 0
+            verifiedClosed:
+              type: integer
+              minimum: 0
+            posture:
+              $ref: '#/components/schemas/SecurityPosture'
+    DocPublicationId:
+      type: string
+      format: uuid
+      pattern: '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$'
+    DocPublicationType:
+      type: string
+      enum: [srs_dossier, api_arch_handbook, operations_runbook, release_manual]
+    DocPublicationStatus:
+      type: string
+      enum: [draft, published, superseded]
+    DocPublicationLanguage:
+      type: string
+      enum: [en, id, bilingual]
+    CompileDocPublicationInput:
+      type: object
+      additionalProperties: false
+      required: [docType, title, language]
+      properties:
+        docType:
+          $ref: '#/components/schemas/DocPublicationType'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        language:
+          $ref: '#/components/schemas/DocPublicationLanguage'
+        executivePreface:
+          type: string
+          maxLength: 2000
+    UpdateDocPublicationInput:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/DocPublicationStatus'
+    DocPublication:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, projectId, docType, title, version, status, language, compiledMarkdown, sourceManifestSha256, citationCount, inSync, publishedBy, publishedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/DocPublicationId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        docType:
+          $ref: '#/components/schemas/DocPublicationType'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        version:
+          type: integer
+          minimum: 1
+        status:
+          $ref: '#/components/schemas/DocPublicationStatus'
+        language:
+          $ref: '#/components/schemas/DocPublicationLanguage'
+        compiledMarkdown:
+          type: string
+          minLength: 1
+          maxLength: 100000
+        sourceManifestSha256:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        citationCount:
+          type: integer
+          minimum: 0
+        inSync:
+          type: boolean
+        publishedBy:
+          $ref: '#/components/schemas/UserId'
+        publishedAt:
+          $ref: '#/components/schemas/DateTime'
+    DocPublicationPage:
+      type: object
+      additionalProperties: false
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocPublication'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+    SecurityAssessmentId:
+      type: string
+      format: uuid
+      pattern: '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$'
+    SecurityFindingId:
+      type: string
+      format: uuid
+      pattern: '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$'
+    SecurityProfile:
+      type: string
+      enum: [owasp_asvs_l2, multi_tenant_rls_isolation, api_auth_csrf_idempotency, mas_trm_ojk_financial]
+    SecurityPosture:
+      type: string
+      enum: [hardened, remediation_required, critical_exposure]
+    SecurityProbeOutcome:
+      type: string
+      enum: [blocked_attack, attention, exposed]
+    SecurityProbeResult:
+      type: object
+      additionalProperties: false
+      required: [controlId, controlName, owaspRef, outcome, detail]
+      properties:
+        controlId:
+          type: string
+          minLength: 1
+          maxLength: 60
+        controlName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        owaspRef:
+          type: string
+          minLength: 1
+          maxLength: 80
+        outcome:
+          $ref: '#/components/schemas/SecurityProbeOutcome'
+        detail:
+          type: string
+          minLength: 1
+          maxLength: 400
+    ExecuteSecurityAssessmentInput:
+      type: object
+      additionalProperties: false
+      required: [campaignName, profile, targetScope]
+      properties:
+        campaignName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        profile:
+          $ref: '#/components/schemas/SecurityProfile'
+        targetScope:
+          type: string
+          minLength: 1
+          maxLength: 200
+    SecurityAssessment:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, projectId, campaignName, profile, targetScope, vectorsExecuted, vectorsBlocked, openFindingsCount, posture, probeResults, evidenceDigest, assessedBy, assessedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/SecurityAssessmentId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        campaignName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        profile:
+          $ref: '#/components/schemas/SecurityProfile'
+        targetScope:
+          type: string
+          minLength: 1
+          maxLength: 200
+        vectorsExecuted:
+          type: integer
+          minimum: 0
+        vectorsBlocked:
+          type: integer
+          minimum: 0
+        openFindingsCount:
+          type: integer
+          minimum: 0
+        posture:
+          $ref: '#/components/schemas/SecurityPosture'
+        probeResults:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SecurityProbeResult'
+        evidenceDigest:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        assessedBy:
+          $ref: '#/components/schemas/UserId'
+        assessedAt:
+          $ref: '#/components/schemas/DateTime'
+    SecurityAssessmentPage:
+      type: object
+      additionalProperties: false
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SecurityAssessment'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+    SecuritySeverity:
+      type: string
+      enum: [critical, high, medium, low, informational]
+    SecurityFindingStatus:
+      type: string
+      enum: [open, remediated_pending_retest, verified_closed, accepted_risk]
+    CreateSecurityFindingInput:
+      type: object
+      additionalProperties: false
+      required: [title, severity, owaspCategory, cweId, attackVector, remediationPlan]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        severity:
+          $ref: '#/components/schemas/SecuritySeverity'
+        owaspCategory:
+          type: string
+          minLength: 1
+          maxLength: 120
+        cweId:
+          type: string
+          minLength: 1
+          maxLength: 40
+        attackVector:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        remediationPlan:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        linkedRequirementId:
+          $ref: '#/components/schemas/RequirementId'
+    UpdateSecurityFindingInput:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/SecurityFindingStatus'
+        remediationPlan:
+          type: string
+          minLength: 1
+          maxLength: 2000
+    SecurityFinding:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, projectId, code, title, severity, owaspCategory, cweId, status, attackVector, remediationPlan, linkedRequirementId, reportedBy, updatedBy, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/SecurityFindingId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        code:
+          type: string
+          minLength: 1
+          maxLength: 40
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        severity:
+          $ref: '#/components/schemas/SecuritySeverity'
+        owaspCategory:
+          type: string
+          minLength: 1
+          maxLength: 120
+        cweId:
+          type: string
+          minLength: 1
+          maxLength: 40
+        status:
+          $ref: '#/components/schemas/SecurityFindingStatus'
+        attackVector:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        remediationPlan:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        linkedRequirementId:
+          anyOf:
+            - $ref: '#/components/schemas/RequirementId'
+            - type: 'null'
+        reportedBy:
+          $ref: '#/components/schemas/UserId'
+        updatedBy:
+          $ref: '#/components/schemas/UserId'
+        createdAt:
+          $ref: '#/components/schemas/DateTime'
+        updatedAt:
+          $ref: '#/components/schemas/DateTime'
+    SecurityFindingPage:
+      type: object
+      additionalProperties: false
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SecurityFinding'
         pagination:
           $ref: '#/components/schemas/PaginationMeta'

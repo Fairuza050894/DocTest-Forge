@@ -9,6 +9,8 @@ export const SYSTEM_ROLES = [
   'Developer',
   'QA Engineer',
   'UAT Approver',
+  'Principal Documentation',
+  'Red Team Penetration Testing',
   'Auditor',
   'Viewer',
 ] as const;
@@ -35,13 +37,21 @@ export const SYSTEM_PERMISSIONS = [
   'requirement:write',
   'design:read',
   'design:write',
+  'execution:read',
+  'execution:run',
+  'uat:read',
+  'uat:approve',
+  'docs:read',
+  'docs:publish',
+  'security:read',
+  'security:assess',
 ] as const;
 
 export type SystemRole = (typeof SYSTEM_ROLES)[number];
 export type SystemPermission = (typeof SYSTEM_PERMISSIONS)[number];
 
 const ALL = [...SYSTEM_PERMISSIONS];
-const READ_ONLY = ['tenant:read', 'workspace:read', 'project:read', 'source:read', 'job:read', 'requirement:read', 'design:read'] as const;
+const READ_ONLY = ['tenant:read', 'workspace:read', 'project:read', 'source:read', 'job:read', 'requirement:read', 'design:read', 'execution:read', 'uat:read', 'docs:read', 'security:read'] as const;
 
 /** Fixed Phase 0 role-to-permission grants. */
 export const ROLE_PERMISSIONS: Record<SystemRole, readonly SystemPermission[]> = {
@@ -65,13 +75,23 @@ export const ROLE_PERMISSIONS: Record<SystemRole, readonly SystemPermission[]> =
     'requirement:write',
     'design:read',
     'design:write',
+    'execution:read',
+    'execution:run',
+    'uat:read',
+    'uat:approve',
+    'docs:read',
+    'docs:publish',
+    'security:read',
+    'security:assess',
   ],
   'Business Analyst': [...READ_ONLY, 'requirement:write', 'design:write'],
   'Product Manager': [...READ_ONLY, 'requirement:write', 'design:write'],
   'Solution Architect': [...READ_ONLY, 'design:write'],
   Developer: READ_ONLY,
-  'QA Engineer': [...READ_ONLY, 'design:write'],
-  'UAT Approver': READ_ONLY,
+  'QA Engineer': [...READ_ONLY, 'design:write', 'execution:run'],
+  'UAT Approver': [...READ_ONLY, 'uat:approve'],
+  'Principal Documentation': [...READ_ONLY, 'docs:publish'],
+  'Red Team Penetration Testing': [...READ_ONLY, 'security:assess'],
   Auditor: [...READ_ONLY, 'audit:read', 'audit:verify'],
   Viewer: READ_ONLY,
 };

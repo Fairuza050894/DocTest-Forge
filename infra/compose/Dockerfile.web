@@ -11,8 +11,11 @@ COPY packages/audit/package.json packages/audit/package.json
 COPY packages/config/package.json packages/config/package.json
 COPY packages/contracts/package.json packages/contracts/package.json
 COPY packages/database/package.json packages/database/package.json
+COPY packages/design-traceability/package.json packages/design-traceability/package.json
 COPY packages/identity-access/package.json packages/identity-access/package.json
+COPY packages/intake-evidence/package.json packages/intake-evidence/package.json
 COPY packages/platform/package.json packages/platform/package.json
+COPY packages/requirements-docs/package.json packages/requirements-docs/package.json
 COPY packages/tenant-project/package.json packages/tenant-project/package.json
 RUN pnpm install --frozen-lockfile --ignore-scripts
 

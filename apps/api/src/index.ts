@@ -1,28 +1,47 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { Pool } from 'pg';
 import {
   configureDatabase,
   createScopedRepositories,
+  hydrateDemoArtifactStorage,
   withTenantTransaction,
 } from '@doctest-forge/database';
 import { createClaimMapper, createSessionService } from '@doctest-forge/identity-access';
 import { MembershipDirectory, ProjectService } from '@doctest-forge/tenant-project';
 import { AuditService } from '@doctest-forge/audit';
-import { IdempotencyStore } from '@doctest-forge/platform';
+import { IdempotencyStore, InMemoryArtifactStorage } from '@doctest-forge/platform';
+import {
+  SourceDeletionService,
+  SourceService,
+  createEvidenceReader,
+} from '@doctest-forge/intake-evidence';
+import {
+  RequirementService,
+  createRequirementRepositories,
+  createRequirementTraceReader,
+} from '@doctest-forge/requirements-docs';
+import { TraceService, createTraceRepositories } from '@doctest-forge/design-traceability';
 import { AuthController } from './auth/auth.controller.js';
+import { DemoAuthController } from './auth/demo-auth.controller.js';
 import { AuditController } from './audit/audit.controller.js';
 import { HealthController } from './health/health.controller.js';
 import { ProjectsController } from './projects/projects.controller.js';
 import { SourceController } from './sources/source.controller.js';
-import { SourceService } from '../../../packages/intake-evidence/src/source-service.js';
-import { createEvidenceReader } from '@doctest-forge/intake-evidence';
-import { RequirementService, createRequirementRepositories, createRequirementTraceReader } from '@doctest-forge/requirements-docs';
-import { TraceService, createTraceRepositories } from '@doctest-forge/design-traceability';
+import { createIngestionDispatcher } from './sources/ingestion-dispatcher.js';
 import { RequirementsController } from './requirements/requirements.controller.js';
 import { DesignTraceabilityController } from './design-traceability/design-traceability.controller.js';
-import { InMemoryArtifactStorage } from '@doctest-forge/platform';
+import { OrchestrationService } from './orchestration/orchestration.service.js';
+import { OrchestrationController } from './orchestration/orchestration.controller.js';
 import { createApiServer } from './common/http-app.js';
 
-export { AuthController, AuditController, ProjectsController, createApiServer };
+export {
+  AuthController,
+  AuditController,
+  DemoAuthController,
+  OrchestrationController,
+  ProjectsController,
+  createApiServer,
+};
 export { createServer } from 'node:http';
 
 /**
@@ -35,10 +54,24 @@ export function startApiServer(): ReturnType<typeof createApiServer> {
   if (!databaseUrl) throw new Error('DATABASE_URL is required');
   const pool = new Pool({ connectionString: databaseUrl });
   configureDatabase(pool);
+  const csrfSecret = randomBytes(32);
+  const csrfTokenFactory = (sessionId: string): string =>
+    createHmac('sha256', csrfSecret).update(sessionId).digest('base64url');
+
   const sessions = createSessionService({ claimMapper: createClaimMapper(), pool });
   const memberships = new MembershipDirectory();
   const audit = new AuditService({ runInTenant: withTenantTransaction });
   const projects = new ProjectService({ memberships, audit, requestId: 'api' });
+  const storage = new InMemoryArtifactStorage({ maxBytes: 25 * 1024 * 1024 });
+  const dispatcher = createIngestionDispatcher({ storage, audit });
+  const demoEnabled =
+    process.env.ENABLE_DEMO_MODE === 'true' || process.env.NODE_ENV === 'development';
+  if (demoEnabled) {
+    void hydrateDemoArtifactStorage(storage).catch(() => {
+      console.error(JSON.stringify({ event: 'demo_storage_hydration_failed' }));
+    });
+  }
+
   const requirementService = new RequirementService({
     projects,
     repositories: createRequirementRepositories,
@@ -51,22 +84,47 @@ export function startApiServer(): ReturnType<typeof createApiServer> {
     requirementReader: createRequirementTraceReader(),
     audit,
   });
+  const orchestrationService = new OrchestrationService({
+    projects,
+    memberships,
+    audit,
+  });
+  const allowedOrigins = process.env.ALLOWED_ORIGINS
+    ? process.env.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
+    : process.env.NODE_ENV === 'production'
+      ? []
+      : ['http://localhost:3001', 'http://127.0.0.1:3001'];
+
   return createApiServer({
     authController: new AuthController({
       sessionService: sessions,
       cookieName: '__Host-doctest_session',
+      csrfTokenFactory,
+    }),
+    demoAuthController: new DemoAuthController({
+      enabled: demoEnabled,
+      sessionService: sessions,
+      csrfTokenFactory,
     }),
     projectsController: new ProjectsController({ projectService: projects }),
     requirementsController: new RequirementsController({ requirementService }),
     designTraceabilityController: new DesignTraceabilityController({ traceService }),
+    orchestrationController: new OrchestrationController({ orchestrationService }),
     sourceController: new SourceController({
       sourceService: new SourceService({
         projects,
-        storage: new InMemoryArtifactStorage({ maxBytes: 25 * 1024 * 1024 }),
+        storage,
         audit,
         requestId: 'api',
       }),
+      deletionService: new SourceDeletionService({
+        storage,
+        audit,
+        requestId: 'api',
+      }),
+      projects,
     }),
+    onSourceUploaded: (info) => dispatcher.schedule(info),
     auditController: new AuditController({
       memberships,
       repositories: (context) =>
@@ -77,7 +135,7 @@ export function startApiServer(): ReturnType<typeof createApiServer> {
     }),
     healthController: new HealthController({ database: pool }),
     idempotency: new IdempotencyStore(),
-    allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').filter(Boolean),
+    allowedOrigins,
   });
 }
 

@@ -6,12 +6,14 @@ import {
   type ServerResponse,
 } from 'node:http';
 import { AuthController } from '../auth/auth.controller.js';
+import { DemoAuthController } from '../auth/demo-auth.controller.js';
 import { AuditController } from '../audit/audit.controller.js';
 import { HealthController } from '../health/health.controller.js';
 import { ProjectsController } from '../projects/projects.controller.js';
 import { SourceController } from '../sources/source.controller.js';
 import { RequirementsController } from '../requirements/requirements.controller.js';
 import { DesignTraceabilityController } from '../design-traceability/design-traceability.controller.js';
+import { OrchestrationController } from '../orchestration/orchestration.controller.js';
 import {
   ApiError,
   IdempotencyConflictError,
@@ -34,12 +36,21 @@ export interface RateLimitHook {
 
 export interface ApiServerOptions {
   authController: AuthController;
+  demoAuthController?: DemoAuthController;
   projectsController: ProjectsController;
   sourceController?: SourceController;
   requirementsController?: RequirementsController;
   designTraceabilityController?: DesignTraceabilityController;
+  orchestrationController?: OrchestrationController;
   auditController?: AuditController;
   healthController?: HealthController;
+  onSourceUploaded?: (info: {
+    jobId: string;
+    tenantId: string;
+    projectId: string;
+    sourceVersionId: string;
+    actorId: string;
+  }) => void;
   idempotency?: IdempotencyStore;
   allowedOrigins: readonly string[];
   rateLimit?: RateLimitHook;
@@ -185,18 +196,178 @@ export function createApiServer(options: ApiServerOptions): Server {
     if (input.pathname === '/api/v1/auth/logout' && input.method === 'POST') {
       return options.authController.logout(request);
     }
+    if (input.pathname === '/api/v1/auth/demo-personas' && input.method === 'GET') {
+      if (!options.demoAuthController) {
+        return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route not found' } } };
+      }
+      return options.demoAuthController.listPersonas();
+    }
+    if (input.pathname === '/api/v1/auth/demo-session' && input.method === 'POST') {
+      if (!options.demoAuthController) {
+        return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route not found' } } };
+      }
+      return options.demoAuthController.createSession(input.body);
+    }
     const projectSourcesMatch = /^\/api\/v1\/projects\/([^/]+)\/sources$/.exec(input.pathname);
     if (projectSourcesMatch && options.sourceController) {
       const context = await options.authController.authenticate(request);
       const projectId = decodeURIComponent(projectSourcesMatch[1]!);
       if (input.method === 'POST') {
         options.authController.assertCsrf(request, context);
-        return runIdempotent(
+        const result = await runIdempotent(
           { ...input, idempotencyKey: input.idempotencyKey ? scopeIdempotencyKey(`${context.session.tenantId}:${context.session.userId}`, input.idempotencyKey) : undefined },
           () => options.sourceController!.upload(projectId, input.body, context),
         );
+        if (result.status === 201 && !result.headers?.['idempotent-replayed'] && options.onSourceUploaded) {
+          const uploaded = result.body as { jobId?: unknown; tenantId?: unknown; projectId?: unknown; sourceVersionId?: unknown } | undefined;
+          if (
+            typeof uploaded?.jobId === 'string' &&
+            typeof uploaded?.tenantId === 'string' &&
+            typeof uploaded?.projectId === 'string' &&
+            typeof uploaded?.sourceVersionId === 'string'
+          ) {
+            options.onSourceUploaded({
+              jobId: uploaded.jobId,
+              tenantId: uploaded.tenantId,
+              projectId: uploaded.projectId,
+              sourceVersionId: uploaded.sourceVersionId,
+              actorId: context.session.userId,
+            });
+          }
+        }
+        return result;
       }
       if (input.method === 'GET') return options.sourceController.list(projectId, input.query, context);
+    }
+    const jobMatch = /^\/api\/v1\/ingestion-jobs\/([^/]+)$/.exec(input.pathname);
+    if (jobMatch && options.sourceController && input.method === 'GET') {
+      const context = await options.authController.authenticate(request);
+      const jobId = decodeURIComponent(jobMatch[1]!);
+      return options.sourceController.getJob(jobId, context);
+    }
+    if (input.pathname === '/api/v1/workspaces' && input.method === 'GET' && options.orchestrationController) {
+      const context = await options.authController.authenticate(request);
+      return options.orchestrationController.listWorkspaces(input.query, context);
+    }
+    const governanceSummaryMatch = /^\/api\/v1\/projects\/([^/]+)\/governance-summary$/.exec(input.pathname);
+    if (governanceSummaryMatch && options.orchestrationController && input.method === 'GET') {
+      const context = await options.authController.authenticate(request);
+      const projectId = decodeURIComponent(governanceSummaryMatch[1]!);
+      return options.orchestrationController.getGovernanceSummary(projectId, context);
+    }
+    const projectTestRunsMatch = /^\/api\/v1\/projects\/([^/]+)\/test-runs$/.exec(input.pathname);
+    if (projectTestRunsMatch && options.orchestrationController) {
+      const context = await options.authController.authenticate(request);
+      const projectId = decodeURIComponent(projectTestRunsMatch[1]!);
+      if (input.method === 'POST') {
+        options.authController.assertCsrf(request, context);
+        return runIdempotent(
+          {
+            ...input,
+            idempotencyKey: input.idempotencyKey
+              ? scopeIdempotencyKey(`${context.session.tenantId}:${context.session.userId}`, input.idempotencyKey)
+              : undefined,
+          },
+          () => options.orchestrationController!.executeTestRun(projectId, input.body, context),
+        );
+      }
+      if (input.method === 'GET') {
+        return options.orchestrationController.listTestRuns(projectId, input.query, context);
+      }
+    }
+    const projectUatSignoffsMatch = /^\/api\/v1\/projects\/([^/]+)\/uat-signoffs$/.exec(input.pathname);
+    if (projectUatSignoffsMatch && options.orchestrationController) {
+      const context = await options.authController.authenticate(request);
+      const projectId = decodeURIComponent(projectUatSignoffsMatch[1]!);
+      if (input.method === 'POST') {
+        options.authController.assertCsrf(request, context);
+        return runIdempotent(
+          {
+            ...input,
+            idempotencyKey: input.idempotencyKey
+              ? scopeIdempotencyKey(`${context.session.tenantId}:${context.session.userId}`, input.idempotencyKey)
+              : undefined,
+          },
+          () => options.orchestrationController!.recordUatSignoff(projectId, input.body, context),
+        );
+      }
+      if (input.method === 'GET') {
+        return options.orchestrationController.listUatSignoffs(projectId, input.query, context);
+      }
+    }
+    const projectDocPublicationsMatch = /^\/api\/v1\/projects\/([^/]+)\/documentation-publications$/.exec(input.pathname);
+    if (projectDocPublicationsMatch && options.orchestrationController) {
+      const context = await options.authController.authenticate(request);
+      const projectId = decodeURIComponent(projectDocPublicationsMatch[1]!);
+      if (input.method === 'POST') {
+        options.authController.assertCsrf(request, context);
+        return runIdempotent(
+          {
+            ...input,
+            idempotencyKey: input.idempotencyKey
+              ? scopeIdempotencyKey(`${context.session.tenantId}:${context.session.userId}`, input.idempotencyKey)
+              : undefined,
+          },
+          () => options.orchestrationController!.compileDocPublication(projectId, input.body, context),
+        );
+      }
+      if (input.method === 'GET') {
+        return options.orchestrationController.listDocPublications(projectId, input.query, context);
+      }
+    }
+    const docPublicationMatch = /^\/api\/v1\/documentation-publications\/([^/]+)$/.exec(input.pathname);
+    if (docPublicationMatch && options.orchestrationController && input.method === 'PATCH') {
+      const context = await options.authController.authenticate(request);
+      options.authController.assertCsrf(request, context);
+      const publicationId = decodeURIComponent(docPublicationMatch[1]!);
+      return options.orchestrationController.updateDocPublication(publicationId, input.body, context);
+    }
+    const projectSecurityAssessmentsMatch = /^\/api\/v1\/projects\/([^/]+)\/security-assessments$/.exec(input.pathname);
+    if (projectSecurityAssessmentsMatch && options.orchestrationController) {
+      const context = await options.authController.authenticate(request);
+      const projectId = decodeURIComponent(projectSecurityAssessmentsMatch[1]!);
+      if (input.method === 'POST') {
+        options.authController.assertCsrf(request, context);
+        return runIdempotent(
+          {
+            ...input,
+            idempotencyKey: input.idempotencyKey
+              ? scopeIdempotencyKey(`${context.session.tenantId}:${context.session.userId}`, input.idempotencyKey)
+              : undefined,
+          },
+          () => options.orchestrationController!.executeSecurityAssessment(projectId, input.body, context),
+        );
+      }
+      if (input.method === 'GET') {
+        return options.orchestrationController.listSecurityAssessments(projectId, input.query, context);
+      }
+    }
+    const projectSecurityFindingsMatch = /^\/api\/v1\/projects\/([^/]+)\/security-findings$/.exec(input.pathname);
+    if (projectSecurityFindingsMatch && options.orchestrationController) {
+      const context = await options.authController.authenticate(request);
+      const projectId = decodeURIComponent(projectSecurityFindingsMatch[1]!);
+      if (input.method === 'POST') {
+        options.authController.assertCsrf(request, context);
+        return runIdempotent(
+          {
+            ...input,
+            idempotencyKey: input.idempotencyKey
+              ? scopeIdempotencyKey(`${context.session.tenantId}:${context.session.userId}`, input.idempotencyKey)
+              : undefined,
+          },
+          () => options.orchestrationController!.createSecurityFinding(projectId, input.body, context),
+        );
+      }
+      if (input.method === 'GET') {
+        return options.orchestrationController.listSecurityFindings(projectId, input.query, context);
+      }
+    }
+    const securityFindingMatch = /^\/api\/v1\/security-findings\/([^/]+)$/.exec(input.pathname);
+    if (securityFindingMatch && options.orchestrationController && input.method === 'PATCH') {
+      const context = await options.authController.authenticate(request);
+      options.authController.assertCsrf(request, context);
+      const findingId = decodeURIComponent(securityFindingMatch[1]!);
+      return options.orchestrationController.updateSecurityFinding(findingId, input.body, context);
     }
     const projectDesignArtifactsMatch = /^\/api\/v1\/projects\/([^/]+)\/design-artifacts$/.exec(input.pathname);
     if (projectDesignArtifactsMatch && options.designTraceabilityController && (input.method === 'POST' || input.method === 'GET')) {
@@ -277,6 +448,10 @@ export function createApiServer(options: ApiServerOptions): Server {
       const context = await options.authController.authenticate(request);
       const sourceId = decodeURIComponent(sourceMatch[1]!);
       if (input.method === 'GET') return options.sourceController.get(sourceId, context);
+      if (input.method === 'DELETE') {
+        options.authController.assertCsrf(request, context);
+        return options.sourceController.delete(sourceId, context);
+      }
     }
 
     if (input.pathname === '/api/v1/projects' && input.method === 'POST') {

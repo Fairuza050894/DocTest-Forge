@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SignJWT, exportJWK, generateKeyPair, type JWK, type GenerateKeyPairResult } from 'jose';
+import { SignJWT, exportJWK, generateKeyPair, type JWK, type GenerateKeyPairResult } from '../../packages/identity-access/src/jose-testing.js';
 import {
   TenantIdSchema,
   UserIdSchema,

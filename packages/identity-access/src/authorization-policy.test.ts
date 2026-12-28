@@ -35,6 +35,10 @@ const READ_ONLY: PermissionName[] = [
   'job:read',
   'requirement:read',
   'design:read',
+  'execution:read',
+  'uat:read',
+  'docs:read',
+  'security:read',
 ];
 
 /** Explicit fixed role/permission matrix — must not drift from the seeded roles. */
@@ -61,6 +65,14 @@ const EXPECTED_MATRIX: Record<AuthorizationRole, PermissionName[]> = {
     'requirement:write',
     'design:read',
     'design:write',
+    'execution:read',
+    'execution:run',
+    'uat:read',
+    'uat:approve',
+    'docs:read',
+    'docs:publish',
+    'security:read',
+    'security:assess',
   ],
   'Project Owner': [
     'tenant:read',
@@ -81,13 +93,23 @@ const EXPECTED_MATRIX: Record<AuthorizationRole, PermissionName[]> = {
     'requirement:write',
     'design:read',
     'design:write',
+    'execution:read',
+    'execution:run',
+    'uat:read',
+    'uat:approve',
+    'docs:read',
+    'docs:publish',
+    'security:read',
+    'security:assess',
   ],
   'Business Analyst': [...READ_ONLY, 'requirement:write', 'design:write'],
   'Product Manager': [...READ_ONLY, 'requirement:write', 'design:write'],
   'Solution Architect': [...READ_ONLY, 'design:write'],
   Developer: READ_ONLY,
-  'QA Engineer': [...READ_ONLY, 'design:write'],
-  'UAT Approver': READ_ONLY,
+  'QA Engineer': [...READ_ONLY, 'design:write', 'execution:run'],
+  'UAT Approver': [...READ_ONLY, 'uat:approve'],
+  'Principal Documentation': [...READ_ONLY, 'docs:publish'],
+  'Red Team Penetration Testing': [...READ_ONLY, 'security:assess'],
   Auditor: [...READ_ONLY, 'audit:read', 'audit:verify'],
   Viewer: READ_ONLY,
 };
@@ -113,9 +135,9 @@ const workspaceScope: ResourceScope = { tenantId, workspaceId };
 const projectScope: ResourceScope = { tenantId, workspaceId, projectId };
 
 describe('fixed system role permission matrix', () => {
-  it('publishes exactly the ten fixed roles and twenty-one permissions', () => {
+  it('publishes exactly the twelve fixed roles and twenty-nine permissions', () => {
     expect(AUTHORIZATION_ROLES).toEqual(Object.keys(EXPECTED_MATRIX));
-    expect(AUTHORIZATION_PERMISSIONS).toHaveLength(21);
+    expect(AUTHORIZATION_PERMISSIONS).toHaveLength(29);
     expect(sorted(AUTHORIZATION_PERMISSIONS)).toEqual(sorted(EXPECTED_MATRIX['Platform Admin']));
   });
 

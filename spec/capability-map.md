@@ -13,6 +13,8 @@ DocTest Forge is a multi-tenant enterprise web platform that turns authorized bu
 | `design-traceability` | Architecture, flows, ERD/DDL, API drafts, test strategy, scenarios, cases, RTM | `requirements-docs` |
 | `test-orchestration` | Scripts, suites, pipeline runs, stages, isolated execution, result/evidence capture, gates | `design-traceability` |
 | `uat-release-manual` | UAT sessions/reports, release notes, manuals, screenshots, stale-manual detection | `test-orchestration` |
+| `principal-documentation` | Bilingual dossiers (`srs_dossier`, `api_arch_handbook`, `operations_runbook`, `release_manual`), manifest SHA-256 drift detection (`inSync`), publication lifecycle | `requirements-docs`, `design-traceability`, `test-orchestration` |
+| `red-team-security` | Offensive assessment profiles, live control probes, OWASP/CWE findings (`RT-###`), remediation & retest closure lifecycle, security posture | `identity-access`, `design-traceability` |
 | `brownfield-discovery` | Authorized web, mobile, repository, and read-only database discovery | `tenant-project`, `intake-evidence` |
 | `accuracy-governance` | Confidence, sampling, accuracy audits, golden datasets, quality gates, known gaps | `requirements-docs`, `test-orchestration` |
 | `platform-operations` | Audit chain, manifests, integrations, notifications, observability, retention/export/delete | All modules through explicit contracts |
@@ -25,7 +27,7 @@ Dependencies point toward foundational modules. Modules must not import implemen
 
 `identity-access` → `tenant-project` → `intake-evidence` → `requirements-docs` → `design-traceability` → `test-orchestration` → `uat-release-manual`.
 
-`brownfield-discovery` and `accuracy-governance` join after the foundational contracts exist. `platform-operations` is established incrementally as a cross-cutting boundary, starting with audit integrity in Phase 0.
+`brownfield-discovery`, `accuracy-governance`, `principal-documentation`, and `red-team-security` join after the foundational contracts exist. `platform-operations` is established incrementally as a cross-cutting boundary, starting with audit integrity in Phase 0.
 
 ## V1 boundary
 

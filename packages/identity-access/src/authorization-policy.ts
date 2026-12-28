@@ -24,6 +24,8 @@ export const AUTHORIZATION_ROLES = [
   'Developer',
   'QA Engineer',
   'UAT Approver',
+  'Principal Documentation',
+  'Red Team Penetration Testing',
   'Auditor',
   'Viewer',
 ] as const;
@@ -52,6 +54,14 @@ export const AUTHORIZATION_PERMISSIONS = [
   'requirement:write',
   'design:read',
   'design:write',
+  'execution:read',
+  'execution:run',
+  'uat:read',
+  'uat:approve',
+  'docs:read',
+  'docs:publish',
+  'security:read',
+  'security:assess',
 ] as const satisfies readonly PermissionName[];
 export type AuthorizationPermission = (typeof AUTHORIZATION_PERMISSIONS)[number];
 
@@ -63,6 +73,10 @@ const READ_ONLY = [
   'job:read',
   'requirement:read',
   'design:read',
+  'execution:read',
+  'uat:read',
+  'docs:read',
+  'security:read',
 ] as const;
 
 /**
@@ -93,13 +107,23 @@ export const ROLE_PERMISSION_MATRIX: Record<
     'requirement:write',
     'design:read',
     'design:write',
+    'execution:read',
+    'execution:run',
+    'uat:read',
+    'uat:approve',
+    'docs:read',
+    'docs:publish',
+    'security:read',
+    'security:assess',
   ],
   'Business Analyst': [...READ_ONLY, 'requirement:write', 'design:write'],
   'Product Manager': [...READ_ONLY, 'requirement:write', 'design:write'],
   'Solution Architect': [...READ_ONLY, 'design:write'],
   Developer: READ_ONLY,
-  'QA Engineer': [...READ_ONLY, 'design:write'],
-  'UAT Approver': READ_ONLY,
+  'QA Engineer': [...READ_ONLY, 'design:write', 'execution:run'],
+  'UAT Approver': [...READ_ONLY, 'uat:approve'],
+  'Principal Documentation': [...READ_ONLY, 'docs:publish'],
+  'Red Team Penetration Testing': [...READ_ONLY, 'security:assess'],
   Auditor: [...READ_ONLY, 'audit:read', 'audit:verify'],
   Viewer: READ_ONLY,
 };

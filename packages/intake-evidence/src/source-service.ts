@@ -13,7 +13,7 @@ import {
   type Project,
   type ProjectId,
 } from '@doctest-forge/contracts';
-import type { AuditService } from '../../audit/src/audit-service.js';
+import type { AuditService } from '@doctest-forge/audit';
 import { withTenantTransaction } from '@doctest-forge/database';
 import type { ArtifactStorage } from '@doctest-forge/platform';
 import { createDefaultParserRegistry } from './parsers/registry.js';
