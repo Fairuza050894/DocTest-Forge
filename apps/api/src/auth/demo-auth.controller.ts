@@ -8,6 +8,7 @@ import {
 import {
   DEMO_TENANT_IDS,
   DEMO_TENANT_METADATA,
+  getDatabasePool,
   withTenantTransaction,
 } from '@doctest-forge/database';
 import {
@@ -113,6 +114,14 @@ interface UserMembershipRow {
   workspace_id: string | null;
 }
 
+interface TenantRegistryRow {
+  id: string;
+  slug: string;
+  name: string;
+  region: string;
+  industry: string;
+}
+
 export class DemoAuthController {
   constructor(private readonly options: DemoAuthControllerOptions) {}
 
@@ -122,10 +131,43 @@ export class DemoAuthController {
     }
   }
 
+  private async loadRegistryRows(): Promise<TenantRegistryRow[]> {
+    try {
+      const res = await getDatabasePool().query<TenantRegistryRow>(
+        `select id, slug, name, region, industry
+           from tenant_registry
+          order by created_at asc, id asc`,
+      );
+      return res.rows;
+    } catch {
+      return [];
+    }
+  }
+
+  private async isAllowedTenantId(tenantId: string): Promise<boolean> {
+    if (isDemoTenantId(tenantId)) return true;
+    try {
+      const res = await getDatabasePool().query(
+        `select 1 from tenant_registry where id = $1`,
+        [tenantId],
+      );
+      return (res.rowCount ?? 0) > 0;
+    } catch {
+      return false;
+    }
+  }
+
   async listPersonas(): Promise<ResponseLike> {
     this.assertEnabled();
+    const registryRows = await this.loadRegistryRows();
+    const registryMap = new Map(registryRows.map((row) => [row.id, row]));
+    const tenantIds: string[] = [...DEMO_TENANT_IDS];
+    for (const row of registryRows) {
+      if (!tenantIds.includes(row.id)) tenantIds.push(row.id);
+    }
+
     const tenants = [];
-    for (const tenantId of DEMO_TENANT_IDS) {
+    for (const tenantId of tenantIds) {
       const tenant = await withTenantTransaction(tenantId, async (client) => {
         const tenantRow = (
           await client.query<TenantRow>(`select id, slug, name from tenants where id = $1`, [tenantId])
@@ -179,14 +221,21 @@ export class DemoAuthController {
             };
           });
 
-        const meta = DEMO_TENANT_METADATA[tenantId];
+        const seededMeta = isDemoTenantId(tenantId) ? DEMO_TENANT_METADATA[tenantId] : undefined;
+        const regMeta = registryMap.get(tenantId);
+        const region = seededMeta?.region ?? regMeta?.region ?? 'APAC';
+        const industry = seededMeta?.industry ?? regMeta?.industry ?? 'Enterprise';
+        const badge =
+          seededMeta?.badge ??
+          `${industry.split(/\s+/)[0]?.toUpperCase() || 'ENTERPRISE'} / ${region.toUpperCase()}`;
+
         return {
           id: tenantRow.id,
           slug: tenantRow.slug,
           name: tenantRow.name,
-          region: meta.region,
-          industry: meta.industry,
-          badge: meta.badge,
+          region,
+          industry,
+          badge,
           workspaces: workspaces.map((w) => ({ id: w.id, slug: w.slug, name: w.name })),
           projects: projects.map((p) => ({
             id: p.id,
@@ -214,7 +263,7 @@ export class DemoAuthController {
     const parsed = DemoSessionInputSchema.safeParse(body);
     if (!parsed.success) throw ApiError.validation(parsed.error);
     const { tenantId, userId } = parsed.data;
-    if (!isDemoTenantId(tenantId)) throw new NotFoundError('Demo tenant not found');
+    if (!(await this.isAllowedTenantId(tenantId))) throw new NotFoundError('Demo tenant not found');
 
     const user = await withTenantTransaction(tenantId, async (client) => {
       const { rows } = await client.query<UserMembershipRow>(

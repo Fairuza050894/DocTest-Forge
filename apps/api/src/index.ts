@@ -32,12 +32,16 @@ import { RequirementsController } from './requirements/requirements.controller.j
 import { DesignTraceabilityController } from './design-traceability/design-traceability.controller.js';
 import { OrchestrationService } from './orchestration/orchestration.service.js';
 import { OrchestrationController } from './orchestration/orchestration.controller.js';
+import { EnterpriseV2Service } from './enterprise-v2/enterprise-v2.service.js';
+import { EnterpriseV2Controller } from './enterprise-v2/enterprise-v2.controller.js';
 import { createApiServer } from './common/http-app.js';
 
 export {
   AuthController,
   AuditController,
   DemoAuthController,
+  EnterpriseV2Controller,
+  EnterpriseV2Service,
   OrchestrationController,
   ProjectsController,
   createApiServer,
@@ -89,6 +93,11 @@ export function startApiServer(): ReturnType<typeof createApiServer> {
     memberships,
     audit,
   });
+  const enterpriseV2Service = new EnterpriseV2Service({
+    projects,
+    audit,
+    provisionEnabled: demoEnabled,
+  });
   const allowedOrigins = process.env.ALLOWED_ORIGINS
     ? process.env.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
     : process.env.NODE_ENV === 'production'
@@ -110,6 +119,7 @@ export function startApiServer(): ReturnType<typeof createApiServer> {
     requirementsController: new RequirementsController({ requirementService }),
     designTraceabilityController: new DesignTraceabilityController({ traceService }),
     orchestrationController: new OrchestrationController({ orchestrationService }),
+    enterpriseV2Controller: new EnterpriseV2Controller({ enterpriseV2Service }),
     sourceController: new SourceController({
       sourceService: new SourceService({
         projects,

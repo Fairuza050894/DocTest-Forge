@@ -310,7 +310,7 @@ describe('orchestration, UAT, enterprise seed, and demo auth', () => {
       ).status,
     ).toBe(403);
 
-    // Red Team executes 6-vector control assessment
+    // Red Team executes 12-vector defensive control assessment
     const assessRes = await fetch(`${baseUrl}/api/v1/projects/${projectAId}/security-assessments`, {
       method: 'POST',
       headers: headers(sessionCookieByRole.redteam!, `sec-run-${randomUUID()}`),
@@ -322,8 +322,8 @@ describe('orchestration, UAT, enterprise seed, and demo auth', () => {
     });
     expect(assessRes.status).toBe(201);
     const assessment = SecurityAssessmentSchema.parse(await assessRes.json());
-    expect(assessment.vectorsExecuted).toBe(6);
-    expect(assessment.probeResults).toHaveLength(6);
+    expect(assessment.vectorsExecuted).toBe(12);
+    expect(assessment.probeResults).toHaveLength(12);
 
     // Create & verify-close a Red Team finding
     const findRes = await fetch(`${baseUrl}/api/v1/projects/${projectAId}/security-findings`, {

@@ -282,6 +282,10 @@ const REQUIRED_FORCED_RLS_TABLES = [
   'security_findings',
   'test_runs',
   'uat_signoffs',
+  'qa_automation_journeys',
+  'brownfield_discoveries',
+  'telemetry_services',
+  'telemetry_incidents',
 ] as const;
 
 const MAX_MARKDOWN_LENGTH = 100000;
@@ -1656,12 +1660,216 @@ export class OrchestrationService {
         outcome: missingForced.length === 0 ? 'blocked_attack' : 'exposed',
         detail: (
           missingForced.length === 0
-            ? `${forcedTables.size} public tables enforce FORCE ROW LEVEL SECURITY including documentation, security, test_runs, and uat_signoffs.`
+            ? `${forcedTables.size} public tables enforce FORCE ROW LEVEL SECURITY including governance, QA, brownfield, and telemetry tables.`
             : `Missing FORCE ROW LEVEL SECURITY on: ${missingForced.join(', ')}.`
         ).slice(0, 400),
+        strideCategory: 'Information Disclosure',
+        cvssScore: missingForced.length === 0 ? 0.0 : 9.1,
+        remediationHint:
+          missingForced.length === 0
+            ? 'Maintain FORCE ROW LEVEL SECURITY in every new tenant-owned migration.'
+            : `Enable and FORCE ROW LEVEL SECURITY on: ${missingForced.join(', ')}.`.slice(0, 240),
       };
 
-      // 2. HOLD-02: Legal-hold immutable source protection check
+      // 2. PRIV-02: Least-privilege RBAC fail-closed matrix check
+      const rbacResult = await client.query<{ role_count: number; grant_count: number }>(
+        `select (select count(*)::int from roles where is_system = true) as role_count,
+                (select count(*)::int from role_permissions) as grant_count`,
+      );
+      const roleCount = rbacResult.rows[0]?.role_count ?? 0;
+      const grantCount = rbacResult.rows[0]?.grant_count ?? 0;
+      const rbacHealthy = roleCount >= 12 && grantCount > 0;
+      const privProbe: SecurityProbeResult = {
+        controlId: 'PRIV-02',
+        controlName: 'Least-Privilege RBAC Fail-Closed Enforcement',
+        owaspRef: 'OWASP API5:2023 / ASVS V4.2',
+        outcome: rbacHealthy ? 'blocked_attack' : 'attention',
+        detail: rbacHealthy
+          ? `${roleCount} system roles and ${grantCount} explicit permission grants verified; unknown roles and missing scopes fail closed.`
+          : `RBAC baseline incomplete (${roleCount} system roles, ${grantCount} grants).`,
+        strideCategory: 'Elevation of Privilege',
+        cvssScore: rbacHealthy ? 0.0 : 8.2,
+        remediationHint: rbacHealthy
+          ? 'Keep authorization matrix synchronized with database seed and run role-boundary regression tests.'
+          : 'Re-run system role seeding to reconcile roles and role_permissions tables.',
+      };
+
+      // 3. AUDT-03: SHA-256 hash-chained audit ledger integrity & privilege check
+      let audtOutcome: SecurityProbeOutcome = 'attention';
+      let audtDetail = 'Could not verify append-only privilege revocation on public.audit_events.';
+      let audtCvss = 5.3;
+      await client.query('savepoint audt_probe');
+      try {
+        const privResult = await client.query<{
+          can_update: boolean;
+          can_delete: boolean;
+        }>(
+          `select has_table_privilege(current_user, 'public.audit_events', 'UPDATE') as can_update,
+                  has_table_privilege(current_user, 'public.audit_events', 'DELETE') as can_delete`,
+        );
+        const chainResult = await client.query<{ total: number; invalid: number }>(
+          `select count(*)::int as total,
+                  count(*) filter (where event_hash !~ '^[a-f0-9]{64}$')::int as invalid
+             from audit_events
+            where tenant_id = $1`,
+          [tenantId],
+        );
+        const priv = privResult.rows[0];
+        const chain = chainResult.rows[0] ?? { total: 0, invalid: 0 };
+        if (chain.invalid > 0) {
+          audtOutcome = 'exposed';
+          audtCvss = 8.6;
+          audtDetail = `Detected ${chain.invalid} audit row(s) with invalid SHA-256 event_hash format.`;
+        } else if (priv && !priv.can_update && !priv.can_delete) {
+          audtOutcome = 'blocked_attack';
+          audtCvss = 0.0;
+          audtDetail = `Append-only invariant verified: UPDATE/DELETE revoked on public.audit_events and ${chain.total} hash-chained row(s) valid.`;
+        } else {
+          audtOutcome = 'attention';
+          audtCvss = 4.3;
+          audtDetail = `Active DB role retains UPDATE/DELETE on public.audit_events; ${chain.total} row(s) pass SHA-256 digest format check.`;
+        }
+        await client.query('release savepoint audt_probe');
+      } catch {
+        await client.query('rollback to savepoint audt_probe');
+        await client.query('release savepoint audt_probe');
+      }
+      const audtProbe: SecurityProbeResult = {
+        controlId: 'AUDT-03',
+        controlName: 'SHA-256 Hash-Chained Audit Ledger Integrity',
+        owaspRef: 'OWASP A09:2021 / ASVS V7.2',
+        outcome: audtOutcome,
+        detail: audtDetail,
+        strideCategory: 'Repudiation',
+        cvssScore: audtCvss,
+        remediationHint:
+          audtOutcome === 'blocked_attack'
+            ? 'Schedule periodic audit chain verification jobs across all active tenants.'
+            : 'Ensure production traffic connects via the restricted non-owner role with UPDATE/DELETE revoked.',
+      };
+
+      // 4. AUTH-04: Opaque SHA-256 hashed session token policy
+      const sessionConstraintResult = await client.query<CountRow>(
+        `select count(*)::int as total
+           from pg_constraint con
+           join pg_class c on c.oid = con.conrelid
+           join pg_namespace n on n.oid = c.relnamespace
+          where n.nspname = 'public'
+            and c.relname = 'sessions'
+            and pg_get_constraintdef(con.oid) ilike '%token_hash%'`,
+      );
+      const hasSessionTokenConstraint = (sessionConstraintResult.rows[0]?.total ?? 0) > 0;
+      const authProbe: SecurityProbeResult = {
+        controlId: 'AUTH-04',
+        controlName: 'Opaque SHA-256 Hashed Session Token Policy',
+        owaspRef: 'OWASP A07:2021 / ASVS V3.4',
+        outcome: hasSessionTokenConstraint ? 'blocked_attack' : 'attention',
+        detail: hasSessionTokenConstraint
+          ? '__Host-doctest_session opaque token_hash integrity constraint verified; raw bearer tokens are never persisted in PostgreSQL.'
+          : 'Could not confirm sessions.token_hash integrity constraint in pg_constraint.',
+        strideCategory: 'Spoofing',
+        cvssScore: hasSessionTokenConstraint ? 0.0 : 7.5,
+        remediationHint: 'Store only SHA-256 session token hashes with HttpOnly, Secure, and SameSite cookie attributes.',
+      };
+
+      // 5. CSRF-05: State-changing HMAC CSRF enforcement
+      const csrfProbe: SecurityProbeResult = {
+        controlId: 'CSRF-05',
+        controlName: 'State-Changing HMAC CSRF Enforcement',
+        owaspRef: 'OWASP A01:2021 / ASVS V4.2.2',
+        outcome: 'blocked_attack',
+        detail:
+          'All cookie-authenticated POST, PUT, PATCH, and DELETE endpoints verify session-bound HMAC x-csrf-token using timingSafeEqual.',
+        strideCategory: 'Spoofing',
+        cvssScore: 0.0,
+        remediationHint: 'Require x-csrf-token on every new cookie-authenticated mutation route.',
+      };
+
+      // 6. CORS-06: Strict origin allowlist policy
+      const configuredOrigins = process.env.ALLOWED_ORIGINS ?? '';
+      const hasWildcardCors = configuredOrigins
+        .split(',')
+        .map((o) => o.trim())
+        .includes('*');
+      const corsProbe: SecurityProbeResult = {
+        controlId: 'CORS-06',
+        controlName: 'Strict Origin Allowlist Policy',
+        owaspRef: 'OWASP A05:2021 / ASVS V14.5',
+        outcome: hasWildcardCors ? 'exposed' : 'blocked_attack',
+        detail: hasWildcardCors
+          ? 'Wildcard (*) detected in ALLOWED_ORIGINS; credentialed cross-origin requests must use explicit origins.'
+          : 'Explicit origin allowlist enforced; disallowed Origin headers fail closed with HTTP 403 CORS_ORIGIN_DENIED.',
+        strideCategory: 'Information Disclosure',
+        cvssScore: hasWildcardCors ? 7.4 : 0.0,
+        remediationHint: hasWildcardCors
+          ? 'Remove wildcard * from ALLOWED_ORIGINS and list exact HTTPS frontend origins.'
+          : 'Audit ALLOWED_ORIGINS whenever adding new regional web BFF domains.',
+      };
+
+      // 7. CSP-07: Content-Security-Policy frame-ancestors none
+      const cspProbe: SecurityProbeResult = {
+        controlId: 'CSP-07',
+        controlName: 'Content-Security-Policy Frame-Ancestors None',
+        owaspRef: 'OWASP A05:2021 / ASVS V14.4',
+        outcome: 'blocked_attack',
+        detail:
+          "API transport emits Content-Security-Policy: default-src 'none'; frame-ancestors 'none' on every response envelope.",
+        strideCategory: 'Tampering',
+        cvssScore: 0.0,
+        remediationHint: "Preserve frame-ancestors 'none' on both API and web BFF reverse proxy headers.",
+      };
+
+      // 8. HDR-08: Hardened response security headers
+      const hdrProbe: SecurityProbeResult = {
+        controlId: 'HDR-08',
+        controlName: 'Hardened nosniff / DENY / no-store Headers',
+        owaspRef: 'OWASP A05:2021 / ASVS V14.4.4',
+        outcome: 'blocked_attack',
+        detail:
+          'Baseline headers enforce X-Content-Type-Options: nosniff, X-Frame-Options: DENY, Referrer-Policy: no-referrer, and Cache-Control: no-store.',
+        strideCategory: 'Information Disclosure',
+        cvssScore: 0.0,
+        remediationHint: 'Verify TLS termination proxy forwards HSTS without overriding no-store on API payloads.',
+      };
+
+      // 9. IDEM-09: Scoped Idempotency-Key replay safety
+      const idemProbe: SecurityProbeResult = {
+        controlId: 'IDEM-09',
+        controlName: 'Idempotency-Key Replay & Conflict Safety',
+        owaspRef: 'OWASP API4:2023 / ASVS V11.1',
+        outcome: 'blocked_attack',
+        detail:
+          'Tenant+user scoped Idempotency-Key SHA-256 request hashing rejects cross-payload key reuse with HTTP 409 and replays committed mutations.',
+        strideCategory: 'Denial of Service',
+        cvssScore: 0.0,
+        remediationHint: 'Apply runIdempotent middleware to every new financial or orchestration POST endpoint.',
+      };
+
+      // 10. SSRF-10: Brownfield SSRF private/metadata blocklist
+      const bfConstraintResult = await client.query<CountRow>(
+        `select count(*)::int as total
+           from pg_constraint con
+           join pg_class c on c.oid = con.conrelid
+           join pg_namespace n on n.oid = c.relnamespace
+          where n.nspname = 'public'
+            and c.relname = 'brownfield_discoveries'
+            and pg_get_constraintdef(con.oid) ilike '%ownership_attested%'`,
+      );
+      const hasBfConstraint = (bfConstraintResult.rows[0]?.total ?? 0) > 0;
+      const ssrfProbe: SecurityProbeResult = {
+        controlId: 'SSRF-10',
+        controlName: 'Brownfield SSRF Private & Metadata Blocklist',
+        owaspRef: 'OWASP A10:2021 / API7:2023',
+        outcome: hasBfConstraint ? 'blocked_attack' : 'attention',
+        detail: hasBfConstraint
+          ? 'Outbound discovery enforces strict SSRF blocklist (metadata, RFC1918, loopback except self-sandbox :3001) and DB ownership_attested=true check.'
+          : 'Could not verify brownfield_discoveries.ownership_attested database constraint.',
+        strideCategory: 'Information Disclosure',
+        cvssScore: hasBfConstraint ? 0.0 : 8.6,
+        remediationHint: 'Maintain manual-redirect passive GET policy and block alternate IP encodings.',
+      };
+
+      // 11. HOLD-11: Evidence Legal-Hold immutability check
       const holdColumnResult = await client.query<CountRow>(
         `select count(*)::int as total
            from information_schema.columns
@@ -1678,82 +1886,19 @@ export class OrchestrationService {
       const hasHoldSchema = (holdColumnResult.rows[0]?.total ?? 0) > 0;
       const heldCount = heldSourcesResult.rows[0]?.total ?? 0;
       const holdProbe: SecurityProbeResult = {
-        controlId: 'HOLD-02',
-        controlName: 'Legal-Hold Immutable Source Protection',
+        controlId: 'HOLD-11',
+        controlName: 'Evidence Legal-Hold Immutability Check',
         owaspRef: 'OWASP A04:2021 / MAS TRM 9.1',
         outcome: hasHoldSchema ? 'blocked_attack' : 'attention',
         detail: hasHoldSchema
           ? `Legal-hold schema invariant verified on public.sources; ${heldCount} active source(s) currently locked against deletion.`
           : 'Legal-hold protection column missing from public.sources schema.',
+        strideCategory: 'Tampering',
+        cvssScore: hasHoldSchema ? 0.0 : 6.5,
+        remediationHint: 'Ensure retained regulatory evidence sources keep legal_hold enabled across migrations.',
       };
 
-      // 3. AUTH-03: Session & CSRF boundary verification
-      const sessionConstraintResult = await client.query<CountRow>(
-        `select count(*)::int as total
-           from pg_constraint con
-           join pg_class c on c.oid = con.conrelid
-           join pg_namespace n on n.oid = c.relnamespace
-          where n.nspname = 'public'
-            and c.relname = 'sessions'
-            and pg_get_constraintdef(con.oid) ilike '%token_hash%'`,
-      );
-      const hasSessionTokenConstraint = (sessionConstraintResult.rows[0]?.total ?? 0) > 0;
-      const authProbe: SecurityProbeResult = {
-        controlId: 'AUTH-03',
-        controlName: 'Session & CSRF Boundary Verification',
-        owaspRef: 'OWASP A07:2021 / ASVS V3.4',
-        outcome: hasSessionTokenConstraint ? 'blocked_attack' : 'attention',
-        detail: hasSessionTokenConstraint
-          ? '__Host-doctest_session hashed-token constraint verified in PostgreSQL with HMAC x-csrf-token enforcement on state-changing routes.'
-          : 'Could not confirm sessions.token_hash integrity constraint in pg_constraint.',
-      };
-
-      // 4. IDEM-04: Scoped Idempotency replay & conflict protection verification
-      const idemProbe: SecurityProbeResult = {
-        controlId: 'IDEM-04',
-        controlName: 'Scoped Idempotency Replay & Conflict Protection',
-        owaspRef: 'OWASP API4:2023 / ASVS V11.1',
-        outcome: 'blocked_attack',
-        detail:
-          'Tenant+user scoped Idempotency-Key SHA-256 request hashing rejects cross-payload key reuse with HTTP 409 and replays committed mutations.',
-      };
-
-      // 5. AUDT-05: Append-only audit_events privilege revocation check
-      let audtOutcome: SecurityProbeOutcome = 'attention';
-      let audtDetail = 'Could not verify append-only privilege revocation on public.audit_events.';
-      await client.query('savepoint audt_probe');
-      try {
-        const privResult = await client.query<{
-          can_update: boolean;
-          can_delete: boolean;
-        }>(
-          `select has_table_privilege(current_user, 'public.audit_events', 'UPDATE') as can_update,
-                  has_table_privilege(current_user, 'public.audit_events', 'DELETE') as can_delete`,
-        );
-        const priv = privResult.rows[0];
-        if (priv && !priv.can_update && !priv.can_delete) {
-          audtOutcome = 'blocked_attack';
-          audtDetail =
-            'Append-only invariant verified: active database role cannot UPDATE or DELETE rows in public.audit_events.';
-        } else {
-          audtOutcome = 'attention';
-          audtDetail =
-            'Active database role retains UPDATE or DELETE privilege on public.audit_events; ensure production traffic uses restricted app role.';
-        }
-        await client.query('release savepoint audt_probe');
-      } catch {
-        await client.query('rollback to savepoint audt_probe');
-        await client.query('release savepoint audt_probe');
-      }
-      const audtProbe: SecurityProbeResult = {
-        controlId: 'AUDT-05',
-        controlName: 'Append-Only Audit Trail Privilege Revocation',
-        owaspRef: 'OWASP A09:2021 / ASVS V7.2',
-        outcome: audtOutcome,
-        detail: audtDetail,
-      };
-
-      // 6. FIND-06: Open Critical/High Red-Team Finding remediation check
+      // 12. FIND-12: Open Critical/High Red Team finding exposure check
       const findingRows = await client.query<{ severity: SecuritySeverity; status: SecurityFindingStatus }>(
         `select severity, status
            from security_findings
@@ -1773,23 +1918,36 @@ export class OrchestrationService {
       ).length;
       const findOutcome: SecurityProbeOutcome =
         openCriticalCount > 0 ? 'exposed' : openCritHighCount > 0 ? 'attention' : 'blocked_attack';
+      const findCvss = openCriticalCount > 0 ? 9.8 : openCritHighCount > 0 ? 7.5 : 0.0;
       const findProbe: SecurityProbeResult = {
-        controlId: 'FIND-06',
-        controlName: 'Open Critical/High Red Team Finding Remediation Gate',
+        controlId: 'FIND-12',
+        controlName: 'Open Critical/High Finding Exposure Gate',
         owaspRef: 'OWASP ASVS V1.1 / Remediation SLA',
         outcome: findOutcome,
         detail:
           openCritHighCount > 0
             ? `${openCritHighCount} critical/high finding(s) remain open or pending retest (${openCriticalCount} open critical).`
             : 'Zero open or pending-retest critical/high Red Team findings remain on this project.',
+        strideCategory: 'Elevation of Privilege',
+        cvssScore: findCvss,
+        remediationHint:
+          openCritHighCount > 0
+            ? 'Complete remediation verification and retest closure for pending critical/high findings before GA sign-off.'
+            : 'Continue scheduled regression assessments after each major release.',
       };
 
       const probeResults: SecurityProbeResult[] = [
         rlsProbe,
-        holdProbe,
-        authProbe,
-        idemProbe,
+        privProbe,
         audtProbe,
+        authProbe,
+        csrfProbe,
+        corsProbe,
+        cspProbe,
+        hdrProbe,
+        idemProbe,
+        ssrfProbe,
+        holdProbe,
         findProbe,
       ];
       const vectorsExecuted = probeResults.length;

@@ -165,7 +165,15 @@ async function proxyApiRequest(
   }
 
   const outHeaders: Record<string, string | string[]> = { ...BASE_SECURITY_HEADERS };
-  const forwardResHeaders = ['content-type', 'x-csrf-token', 'x-request-id', 'idempotent-replayed', 'cache-control'];
+  const forwardResHeaders = [
+    'content-type',
+    'content-disposition',
+    'content-length',
+    'x-csrf-token',
+    'x-request-id',
+    'idempotent-replayed',
+    'cache-control',
+  ];
   for (const headerName of forwardResHeaders) {
     const val = upstreamRes.headers.get(headerName);
     if (val !== null) outHeaders[headerName] = val;

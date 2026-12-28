@@ -1665,6 +1665,387 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/tenants:
+    post:
+      operationId: provisionTenant
+      tags: [enterprise-v2]
+      summary: Provision a new isolated enterprise tenant with default workspace, project, 12 role personas, and APM baseline
+      parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTenantInput'
+      responses:
+        '201':
+          description: Newly provisioned isolated tenant metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProvisionedTenant'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/projects/{projectId}/qa-journeys:
+    get:
+      operationId: listQaJourneys
+      tags: [enterprise-v2]
+      summary: List QA human-behavior automation journeys for a project
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+      responses:
+        '200':
+          description: Paginated QA automation journeys.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QaJourneyPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: createQaJourney
+      tags: [enterprise-v2]
+      summary: Execute a simulated human-behavior QA journey with self-healing semantic selectors and Playwright export
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateQaJourneyInput'
+      responses:
+        '201':
+          description: Executed QA journey with visual timeline and Playwright spec.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QaJourney'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/projects/{projectId}/brownfield-discoveries:
+    get:
+      operationId: listBrownfieldDiscoveries
+      tags: [enterprise-v2]
+      summary: List authorized brownfield URL discovery blueprints for a project
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+      responses:
+        '200':
+          description: Paginated brownfield discovery results.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrownfieldDiscoveryPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: createBrownfieldDiscovery
+      tags: [enterprise-v2]
+      summary: Analyze an authorized internal or vendor URL with strict ownership attestation and SSRF protection
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBrownfieldDiscoveryInput'
+      responses:
+        '201':
+          description: Completed brownfield blueprint discovery.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrownfieldDiscovery'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/brownfield-discoveries/{discoveryId}/promote:
+    post:
+      operationId: promoteBrownfieldDiscovery
+      tags: [enterprise-v2]
+      summary: Promote inferred brownfield requirements and architecture blueprint into active project records
+      parameters:
+        - name: discoveryId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/BrownfieldDiscoveryId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromoteBrownfieldInput'
+      responses:
+        '200':
+          description: Promotion outcome summary.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoteBrownfieldResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/projects/{projectId}/monitoring:
+    get:
+      operationId: getProjectMonitoring
+      tags: [enterprise-v2]
+      summary: Retrieve Datadog-style post-deploy golden signals, service matrix, and traced incidents
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+      responses:
+        '200':
+          description: Project APM monitoring overview.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectMonitoringOverview'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/projects/{projectId}/monitoring/incidents:
+    post:
+      operationId: createTelemetryIncident
+      tags: [enterprise-v2]
+      summary: Record or simulate a post-deploy monitoring incident linked to a service and requirement
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTelemetryIncidentInput'
+      responses:
+        '201':
+          description: Recorded monitoring incident.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelemetryIncident'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/monitoring/incidents/{incidentId}:
+    patch:
+      operationId: updateTelemetryIncident
+      tags: [enterprise-v2]
+      summary: Transition monitoring incident status (open, mitigating, resolved) and recalculate service health
+      parameters:
+        - name: incidentId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TelemetryIncidentId'
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTelemetryIncidentInput'
+      responses:
+        '200':
+          description: Updated monitoring incident.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelemetryIncident'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/documentation-publications/{publicationId}/pdf:
+    get:
+      operationId: downloadDocumentationPublicationPdf
+      tags: [enterprise-v2]
+      summary: Download a Principal Documentation publication as a native PDF 1.4 boardroom dossier
+      parameters:
+        - name: publicationId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/DocPublicationId'
+      responses:
+        '200':
+          description: Native PDF 1.4 document binary.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/projects/{projectId}/executive-report.pdf:
+    get:
+      operationId: downloadExecutiveReportPdf
+      tags: [enterprise-v2]
+      summary: Export the complete executive governance, security, QA, and APM boardroom report as a native PDF 1.4 document
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProjectId'
+      responses:
+        '200':
+          description: Native PDF 1.4 executive governance report binary.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   responses:
     BadRequest:
@@ -3235,6 +3616,18 @@ components:
           type: string
           minLength: 1
           maxLength: 400
+        strideCategory:
+          type: string
+          minLength: 1
+          maxLength: 60
+        cvssScore:
+          type: number
+          minimum: 0
+          maximum: 10
+        remediationHint:
+          type: string
+          minLength: 1
+          maxLength: 240
     ExecuteSecurityAssessmentInput:
       type: object
       additionalProperties: false
@@ -3413,3 +3806,711 @@ components:
             $ref: '#/components/schemas/SecurityFinding'
         pagination:
           $ref: '#/components/schemas/PaginationMeta'
+    QaJourneyId:
+      type: string
+      format: uuid
+      pattern: '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$'
+    BrownfieldDiscoveryId:
+      type: string
+      format: uuid
+      pattern: '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$'
+    TelemetryServiceId:
+      type: string
+      format: uuid
+      pattern: '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$'
+    TelemetryIncidentId:
+      type: string
+      format: uuid
+      pattern: '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$'
+    CreateTenantInput:
+      type: object
+      additionalProperties: false
+      required: [name, slug, region, industry, initialWorkspaceName, initialProjectName]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        slug:
+          type: string
+          pattern: '^[a-z0-9](?:[a-z0-9-]{1,62})$'
+        region:
+          type: string
+          minLength: 2
+          maxLength: 60
+        industry:
+          type: string
+          minLength: 2
+          maxLength: 80
+        initialWorkspaceName:
+          type: string
+          minLength: 2
+          maxLength: 120
+        initialProjectName:
+          type: string
+          minLength: 2
+          maxLength: 120
+    ProvisionedTenant:
+      type: object
+      additionalProperties: false
+      required: [tenantId, slug, name, region, industry, workspaceId, projectId, adminEmail, personasProvisioned, createdAt]
+      properties:
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 63
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        region:
+          type: string
+          minLength: 1
+          maxLength: 60
+        industry:
+          type: string
+          minLength: 1
+          maxLength: 80
+        workspaceId:
+          $ref: '#/components/schemas/WorkspaceId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        adminEmail:
+          type: string
+          minLength: 3
+          maxLength: 200
+        personasProvisioned:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/DateTime'
+    QaNetworkProfile:
+      type: string
+      enum: [fiber_apac, corp_vpn, mobile_4g_id]
+    QaJourneyStatus:
+      type: string
+      enum: [passed, healed_passed, failed]
+    QaStepStatus:
+      type: string
+      enum: [passed, healed, failed]
+    QaStepActionType:
+      type: string
+      enum: [navigate, hover, click, type_human, wait_dwell, assert_visual]
+    QaPersonaProfile:
+      type: object
+      additionalProperties: false
+      required: [humanLabel, typingWpm, dwellMsMin, dwellMsMax, viewport, locale, mouseJitter, networkProfile]
+      properties:
+        humanLabel:
+          type: string
+          minLength: 1
+          maxLength: 100
+        typingWpm:
+          type: integer
+          minimum: 20
+          maximum: 120
+        dwellMsMin:
+          type: integer
+          minimum: 100
+          maximum: 5000
+        dwellMsMax:
+          type: integer
+          minimum: 100
+          maximum: 8000
+        viewport:
+          type: string
+          minLength: 5
+          maxLength: 30
+        locale:
+          type: string
+          enum: [en-SG, id-ID, en-US]
+        mouseJitter:
+          type: string
+          enum: [natural, focused, cautious]
+        networkProfile:
+          $ref: '#/components/schemas/QaNetworkProfile'
+    QaVisualStep:
+      type: object
+      additionalProperties: false
+      required: [index, actionType, targetLabel, semanticSelector, healedFromSelector, confidencePct, humanWaitMs, durationMs, status, assertionText, viewportNote]
+      properties:
+        index:
+          type: integer
+          minimum: 1
+          maximum: 50
+        actionType:
+          $ref: '#/components/schemas/QaStepActionType'
+        targetLabel:
+          type: string
+          minLength: 1
+          maxLength: 160
+        semanticSelector:
+          type: string
+          minLength: 1
+          maxLength: 240
+        healedFromSelector:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 240
+            - type: 'null'
+        confidencePct:
+          type: number
+          minimum: 0
+          maximum: 100
+        humanWaitMs:
+          type: integer
+          minimum: 0
+        durationMs:
+          type: integer
+          minimum: 0
+        status:
+          $ref: '#/components/schemas/QaStepStatus'
+        assertionText:
+          type: string
+          minLength: 1
+          maxLength: 280
+        viewportNote:
+          type: string
+          minLength: 1
+          maxLength: 240
+    CreateQaJourneyInput:
+      type: object
+      additionalProperties: false
+      required: [title, targetUrl, intentPrompt, personaProfile]
+      properties:
+        title:
+          type: string
+          minLength: 2
+          maxLength: 200
+        targetUrl:
+          type: string
+          minLength: 4
+          maxLength: 500
+        intentPrompt:
+          type: string
+          minLength: 10
+          maxLength: 2000
+        personaProfile:
+          $ref: '#/components/schemas/QaPersonaProfile'
+        linkedRequirementId:
+          $ref: '#/components/schemas/RequirementId'
+    QaJourney:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, projectId, title, targetUrl, intentPrompt, personaProfile, status, selfHealedCount, confidencePct, durationMs, steps, playwrightSpec, linkedRequirementId, evidenceDigest, executedBy, executedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/QaJourneyId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        targetUrl:
+          type: string
+          minLength: 1
+          maxLength: 500
+        intentPrompt:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        personaProfile:
+          $ref: '#/components/schemas/QaPersonaProfile'
+        status:
+          $ref: '#/components/schemas/QaJourneyStatus'
+        selfHealedCount:
+          type: integer
+          minimum: 0
+        confidencePct:
+          type: number
+          minimum: 0
+          maximum: 100
+        durationMs:
+          type: integer
+          minimum: 0
+        steps:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/QaVisualStep'
+        playwrightSpec:
+          type: string
+          minLength: 1
+          maxLength: 40000
+        linkedRequirementId:
+          anyOf:
+            - $ref: '#/components/schemas/RequirementId'
+            - type: 'null'
+        evidenceDigest:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        executedBy:
+          $ref: '#/components/schemas/UserId'
+        executedAt:
+          $ref: '#/components/schemas/DateTime'
+    QaJourneyPage:
+      type: object
+      additionalProperties: false
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/QaJourney'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+    BrownfieldAuthMode:
+      type: string
+      enum: [authorized_internal_division, vendor_written_consent, self_sandbox_probe]
+    BrownfieldInspectionMode:
+      type: string
+      enum: [live_safe_get_sandbox, blueprint_deconstruction]
+    BrownfieldStatus:
+      type: string
+      enum: [completed, promoted]
+    BrownfieldHeaderStatus:
+      type: string
+      enum: [present, missing, advisory]
+    BrownfieldRouteItem:
+      type: object
+      additionalProperties: false
+      required: [path, method, purpose, authRequired, dataSensitivity]
+      properties:
+        path:
+          type: string
+          minLength: 1
+          maxLength: 200
+        method:
+          type: string
+          minLength: 3
+          maxLength: 10
+        purpose:
+          type: string
+          minLength: 1
+          maxLength: 260
+        authRequired:
+          type: boolean
+        dataSensitivity:
+          type: string
+          enum: [public, internal, regulated]
+    BrownfieldInferredReq:
+      type: object
+      additionalProperties: false
+      required: [code, title, statement, category]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 40
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        statement:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        category:
+          type: string
+          enum: [functional, security, resilience, audit]
+    BrownfieldHeaderCheck:
+      type: object
+      additionalProperties: false
+      required: [header, status, observedValue, recommendation]
+      properties:
+        header:
+          type: string
+          minLength: 1
+          maxLength: 80
+        status:
+          $ref: '#/components/schemas/BrownfieldHeaderStatus'
+        observedValue:
+          type: string
+          minLength: 1
+          maxLength: 200
+        recommendation:
+          type: string
+          minLength: 1
+          maxLength: 260
+    BrownfieldQaScenario:
+      type: object
+      additionalProperties: false
+      required: [title, persona, intent]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        persona:
+          type: string
+          minLength: 1
+          maxLength: 100
+        intent:
+          type: string
+          minLength: 1
+          maxLength: 400
+    CreateBrownfieldDiscoveryInput:
+      type: object
+      additionalProperties: false
+      required: [targetUrl, targetLabel, authMode, ownershipAttested, attestationNote]
+      properties:
+        targetUrl:
+          type: string
+          minLength: 7
+          maxLength: 500
+        targetLabel:
+          type: string
+          minLength: 2
+          maxLength: 200
+        authMode:
+          $ref: '#/components/schemas/BrownfieldAuthMode'
+        ownershipAttested:
+          type: boolean
+        attestationNote:
+          type: string
+          minLength: 5
+          maxLength: 500
+        observedSnippet:
+          type: string
+          maxLength: 12000
+    PromoteBrownfieldInput:
+      type: object
+      additionalProperties: false
+      required: [createArchitectureArtifact]
+      properties:
+        createArchitectureArtifact:
+          type: boolean
+        requirementLimit:
+          type: integer
+          minimum: 1
+          maximum: 10
+    PromoteBrownfieldResult:
+      type: object
+      additionalProperties: false
+      required: [discoveryId, requirementsCreated, artifactCreated, status]
+      properties:
+        discoveryId:
+          $ref: '#/components/schemas/BrownfieldDiscoveryId'
+        requirementsCreated:
+          type: integer
+          minimum: 0
+        artifactCreated:
+          type: boolean
+        status:
+          $ref: '#/components/schemas/BrownfieldStatus'
+    BrownfieldDiscovery:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, projectId, targetUrl, targetLabel, authMode, ownershipAttested, attestationNote, inspectionMode, status, securityScore, routes, inferredRequirements, architectureBlueprint, headerChecks, qaScenarios, evidenceDigest, promotedCount, discoveredBy, discoveredAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/BrownfieldDiscoveryId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        targetUrl:
+          type: string
+          minLength: 1
+          maxLength: 500
+        targetLabel:
+          type: string
+          minLength: 1
+          maxLength: 200
+        authMode:
+          $ref: '#/components/schemas/BrownfieldAuthMode'
+        ownershipAttested:
+          type: boolean
+        attestationNote:
+          type: string
+          minLength: 1
+          maxLength: 500
+        inspectionMode:
+          $ref: '#/components/schemas/BrownfieldInspectionMode'
+        status:
+          $ref: '#/components/schemas/BrownfieldStatus'
+        securityScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+        routes:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/BrownfieldRouteItem'
+        inferredRequirements:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/BrownfieldInferredReq'
+        architectureBlueprint:
+          type: string
+          minLength: 1
+          maxLength: 40000
+        headerChecks:
+          type: array
+          maxItems: 30
+          items:
+            $ref: '#/components/schemas/BrownfieldHeaderCheck'
+        qaScenarios:
+          type: array
+          maxItems: 30
+          items:
+            $ref: '#/components/schemas/BrownfieldQaScenario'
+        evidenceDigest:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        promotedCount:
+          type: integer
+          minimum: 0
+        discoveredBy:
+          $ref: '#/components/schemas/UserId'
+        discoveredAt:
+          $ref: '#/components/schemas/DateTime'
+    BrownfieldDiscoveryPage:
+      type: object
+      additionalProperties: false
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BrownfieldDiscovery'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+    TelemetryTier:
+      type: string
+      enum: [edge, core_api, ledger, async_worker]
+    TelemetryHealthStatus:
+      type: string
+      enum: [healthy, degraded, critical]
+    TelemetrySeriesPoint:
+      type: object
+      additionalProperties: false
+      required: [label, rps, errorPct, p50Ms, p95Ms, p99Ms]
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 24
+        rps:
+          type: integer
+          minimum: 0
+        errorPct:
+          type: number
+          minimum: 0
+          maximum: 100
+        p50Ms:
+          type: integer
+          minimum: 0
+        p95Ms:
+          type: integer
+          minimum: 0
+        p99Ms:
+          type: integer
+          minimum: 0
+    TelemetryService:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, projectId, serviceKey, serviceName, region, tier, healthStatus, availabilityPct, errorRatePct, p50Ms, p95Ms, p99Ms, rps, saturationPct, series, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/TelemetryServiceId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        serviceKey:
+          type: string
+          minLength: 1
+          maxLength: 64
+        serviceName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        region:
+          type: string
+          minLength: 1
+          maxLength: 60
+        tier:
+          $ref: '#/components/schemas/TelemetryTier'
+        healthStatus:
+          $ref: '#/components/schemas/TelemetryHealthStatus'
+        availabilityPct:
+          type: number
+          minimum: 0
+          maximum: 100
+        errorRatePct:
+          type: number
+          minimum: 0
+          maximum: 100
+        p50Ms:
+          type: integer
+          minimum: 0
+        p95Ms:
+          type: integer
+          minimum: 0
+        p99Ms:
+          type: integer
+          minimum: 0
+        rps:
+          type: integer
+          minimum: 0
+        saturationPct:
+          type: integer
+          minimum: 0
+          maximum: 100
+        series:
+          type: array
+          maxItems: 48
+          items:
+            $ref: '#/components/schemas/TelemetrySeriesPoint'
+        updatedAt:
+          $ref: '#/components/schemas/DateTime'
+    TelemetryIncidentSeverity:
+      type: string
+      enum: [sev1, sev2, sev3]
+    TelemetryIncidentStatus:
+      type: string
+      enum: [open, mitigating, resolved]
+    TelemetryIncident:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, projectId, serviceId, serviceName, code, title, severity, status, errorSignature, traceId, rootCauseNote, linkedRequirementId, detectedAt, resolvedAt, updatedBy]
+      properties:
+        id:
+          $ref: '#/components/schemas/TelemetryIncidentId'
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        serviceId:
+          $ref: '#/components/schemas/TelemetryServiceId'
+        serviceName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        code:
+          type: string
+          minLength: 1
+          maxLength: 40
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        severity:
+          $ref: '#/components/schemas/TelemetryIncidentSeverity'
+        status:
+          $ref: '#/components/schemas/TelemetryIncidentStatus'
+        errorSignature:
+          type: string
+          minLength: 1
+          maxLength: 300
+        traceId:
+          type: string
+          minLength: 1
+          maxLength: 80
+        rootCauseNote:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        linkedRequirementId:
+          anyOf:
+            - $ref: '#/components/schemas/RequirementId'
+            - type: 'null'
+        detectedAt:
+          $ref: '#/components/schemas/DateTime'
+        resolvedAt:
+          anyOf:
+            - $ref: '#/components/schemas/DateTime'
+            - type: 'null'
+        updatedBy:
+          $ref: '#/components/schemas/UserId'
+    CreateTelemetryIncidentInput:
+      type: object
+      additionalProperties: false
+      required: [serviceId, title, severity, errorSignature, rootCauseNote]
+      properties:
+        serviceId:
+          $ref: '#/components/schemas/TelemetryServiceId'
+        title:
+          type: string
+          minLength: 2
+          maxLength: 200
+        severity:
+          $ref: '#/components/schemas/TelemetryIncidentSeverity'
+        errorSignature:
+          type: string
+          minLength: 2
+          maxLength: 300
+        rootCauseNote:
+          type: string
+          minLength: 2
+          maxLength: 2000
+        linkedRequirementId:
+          $ref: '#/components/schemas/RequirementId'
+    UpdateTelemetryIncidentInput:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/TelemetryIncidentStatus'
+        rootCauseNote:
+          type: string
+          minLength: 2
+          maxLength: 2000
+    ProjectMonitoringOverview:
+      type: object
+      additionalProperties: false
+      required: [tenantId, projectId, overallStatus, totalRps, errorRatePct, avgAvailabilityPct, p95Ms, p99Ms, activeIncidentsCount, services, incidents, combinedSeries, generatedAt]
+      properties:
+        tenantId:
+          $ref: '#/components/schemas/TenantId'
+        projectId:
+          $ref: '#/components/schemas/ProjectId'
+        overallStatus:
+          $ref: '#/components/schemas/TelemetryHealthStatus'
+        totalRps:
+          type: integer
+          minimum: 0
+        errorRatePct:
+          type: number
+          minimum: 0
+          maximum: 100
+        avgAvailabilityPct:
+          type: number
+          minimum: 0
+          maximum: 100
+        p95Ms:
+          type: integer
+          minimum: 0
+        p99Ms:
+          type: integer
+          minimum: 0
+        activeIncidentsCount:
+          type: integer
+          minimum: 0
+        services:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/TelemetryService'
+        incidents:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/TelemetryIncident'
+        combinedSeries:
+          type: array
+          maxItems: 48
+          items:
+            $ref: '#/components/schemas/TelemetrySeriesPoint'
+        generatedAt:
+          $ref: '#/components/schemas/DateTime'

@@ -1,5 +1,7 @@
+import { renderDiagramsClientHelpersJs } from './diagrams-svg.js';
 import { I18N_DICTIONARY } from './i18n.js';
 import { ICON_PATHS } from './icons.js';
+import { renderViewsV2ClientJs } from './views-v2.js';
 
 const CANONICAL_PERMISSIONS = [
   'tenant:read',
@@ -302,11 +304,14 @@ const NAV_ITEMS = [
   { id: 'requirements', code: '02', icon: 'checkSquare', section: 'ws' },
   { id: 'design', code: '03', icon: 'layers', section: 'ws' },
   { id: 'rtm', code: '04', icon: 'gitMerge', section: 'ws' },
-  { id: 'docs', code: '05', icon: 'fileText', section: 'ws' },
-  { id: 'security', code: '06', icon: 'shieldAlert', section: 'ws' },
-  { id: 'execution', code: '07', icon: 'terminal', section: 'ws' },
-  { id: 'audit', code: '08', icon: 'shieldCheck', section: 'ws' },
-  { id: 'manual', code: '09', icon: 'bookOpen', section: 'ref' },
+  { id: 'qa', code: '05', icon: 'mousePointer', section: 'ws' },
+  { id: 'brownfield', code: '06', icon: 'radar', section: 'ws' },
+  { id: 'docs', code: '07', icon: 'fileText', section: 'ws' },
+  { id: 'security', code: '08', icon: 'shieldAlert', section: 'ws' },
+  { id: 'execution', code: '09', icon: 'terminal', section: 'ws' },
+  { id: 'monitoring', code: '10', icon: 'server', section: 'ws' },
+  { id: 'audit', code: '11', icon: 'shieldCheck', section: 'ws' },
+  { id: 'manual', code: '12', icon: 'bookOpen', section: 'ref' },
 ];
 
 const VALID_VIEWS = NAV_ITEMS.map(function (n) { return n.id; });
@@ -403,6 +408,27 @@ const ENUM_LABELS = {
     medium: 'Medium',
     low: 'Low',
     informational: 'Info',
+    healed: 'Healed',
+    healed_passed: 'Healed Passed',
+    healthy: 'Healthy',
+    degraded: 'Degraded',
+    mitigating: 'Mitigating',
+    resolved: 'Resolved',
+    completed: 'Completed',
+    promoted: 'Promoted',
+    present: 'Present',
+    missing: 'Missing',
+    advisory: 'Advisory',
+    functional: 'Functional',
+    resilience: 'Resilience',
+    regulated: 'Regulated',
+    internal: 'Internal',
+    public: 'Public',
+    live_safe_get_sandbox: 'Live Safe GET',
+    blueprint_deconstruction: 'Blueprint Inference',
+    self_sandbox_probe: 'Self-Sandbox',
+    authorized_internal_division: 'Internal Division',
+    vendor_written_consent: 'Vendor Consent',
   },
   id: {
     changes_requested: 'Perlu Revisi',
@@ -456,6 +482,27 @@ const ENUM_LABELS = {
     medium: 'Sedang',
     low: 'Rendah',
     informational: 'Info',
+    healed: 'Disembuhkan',
+    healed_passed: 'Lulus (Healed)',
+    healthy: 'Sehat',
+    degraded: 'Menurun',
+    mitigating: 'Mitigasi',
+    resolved: 'Selesai',
+    completed: 'Selesai',
+    promoted: 'Dipromosikan',
+    present: 'Ada',
+    missing: 'Hilang',
+    advisory: 'Saran',
+    functional: 'Fungsional',
+    resilience: 'Ketahanan',
+    regulated: 'Teregulasi',
+    internal: 'Internal',
+    public: 'Publik',
+    live_safe_get_sandbox: 'GET Aman Live',
+    blueprint_deconstruction: 'Inferensi Cetak Biru',
+    self_sandbox_probe: 'Self-Sandbox',
+    authorized_internal_division: 'Divisi Internal',
+    vendor_written_consent: 'Izin Vendor',
   },
 };
 
@@ -483,9 +530,48 @@ const state = {
   artifacts: [],
   designFilterKind: 'all',
   designFilterState: 'all',
+  designTab: 'c4',
+  designDdlSource: 'reference',
+  designSelectedDdlId: null,
   rtmRows: [],
   rtmFilter: 'all',
   rtmSearch: '',
+  qaJourneys: [],
+  qaApiError: null,
+  selectedQaJourneyId: null,
+  selectedQaStepIndex: 0,
+  qaRunning: false,
+  qaDraft: {
+    title: 'Verify QRIS Settlement Approval Flow',
+    targetUrl: 'http://127.0.0.1:3001/#overview',
+    intentPrompt: 'Navigate as an APAC banking officer, inspect live governance KPIs, open requirements drawer, verify SHA-256 citation pill, and assert clean visual state.',
+    profilePreset: 'apac_officer',
+    humanLabel: 'APAC Settlement Officer (Desktop)',
+    typingWpm: 68,
+    dwellMsMin: 450,
+    dwellMsMax: 1200,
+    viewport: '1440x900',
+    locale: 'en-SG',
+    mouseJitter: 'focused',
+    networkProfile: 'fiber_apac',
+    linkedRequirementId: '',
+  },
+  bfDiscoveries: [],
+  bfApiError: null,
+  selectedBfId: null,
+  bfTab: 'routes',
+  bfRunning: false,
+  bfPromoting: false,
+  bfDraft: {
+    targetUrl: 'http://127.0.0.1:3001',
+    targetLabel: 'DocTest Forge Self-Sandbox',
+    authMode: 'self_sandbox_probe',
+    ownershipAttested: false,
+    attestationNote: 'SELF-SANDBOX-LOCAL-2026',
+    observedSnippet: '',
+  },
+  monitoringOverview: null,
+  monitoringApiError: null,
   docPublications: [],
   docApiError: null,
   docDraftType: 'srs_dossier',
@@ -496,6 +582,8 @@ const state = {
   selectedAssessmentId: null,
   secFindings: [],
   secSeverityFilter: 'all',
+  secStrideFilter: 'all',
+  secSortBy: 'control',
   secApiError: null,
   secCampaignRunning: false,
   secProbeStep: -1,
@@ -876,14 +964,16 @@ function stateBadge(st) {
   if (
     s === 'ready' || s === 'active' || s === 'linked' || s === 'traced' ||
     s === 'current' || s === 'passed' || s === 'pass' || s === 'approved' ||
-    s === 'published' || s === 'hardened' || s === 'blocked_attack' || s === 'verified_closed'
+    s === 'published' || s === 'hardened' || s === 'blocked_attack' || s === 'verified_closed' ||
+    s === 'healthy' || s === 'resolved' || s === 'completed' || s === 'promoted'
   ) {
     return '<span class="badge badge-ok">' + esc(label) + '</span>';
   }
   if (
     s === 'stale' || s === 'processing' || s === 'attention' || s === 'warning' ||
     s === 'changes_requested' || s === 'unlinked' || s === 'remediation_required' ||
-    s === 'remediated_pending_retest' || s === 'medium' || s === 'high' || s === 'accepted_risk'
+    s === 'remediated_pending_retest' || s === 'medium' || s === 'high' || s === 'accepted_risk' ||
+    s === 'degraded' || s === 'mitigating'
   ) {
     return '<span class="badge badge-warn">' + esc(label) + '</span>';
   }
@@ -1090,6 +1180,9 @@ async function loadActiveViewData() {
     state.requirements = [];
     state.artifacts = [];
     state.rtmRows = [];
+    state.qaJourneys = [];
+    state.bfDiscoveries = [];
+    state.monitoringOverview = null;
     state.docPublications = [];
     state.secAssessments = [];
     state.secFindings = [];
@@ -1108,17 +1201,70 @@ async function loadActiveViewData() {
       await Promise.all([loadArtifacts(), loadRequirements()]);
     } else if (state.view === 'rtm') {
       await loadRtm();
+    } else if (state.view === 'qa') {
+      await Promise.all([loadQaJourneys(), loadRequirements()]);
+    } else if (state.view === 'brownfield') {
+      await loadBrownfieldDiscoveries();
     } else if (state.view === 'docs') {
       await loadDocs();
     } else if (state.view === 'security') {
       await Promise.all([loadSecurityAssessments(), loadSecurityFindings(), loadRequirements()]);
     } else if (state.view === 'execution') {
       await Promise.all([loadTestRuns(), loadUatSignoffs(), loadTestCaseArtifacts()]);
+    } else if (state.view === 'monitoring') {
+      await Promise.all([loadMonitoring(), loadRequirements()]);
     } else if (state.view === 'audit') {
       await loadAuditEvents(state.auditPage);
     }
   } catch (err) {
     handleApiError(err);
+  }
+}
+
+async function loadQaJourneys() {
+  if (!state.activeProjectId) return;
+  state.qaApiError = null;
+  try {
+    const res = await api('GET', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/qa-journeys?page=1&pageSize=50');
+    const items = Array.isArray(res && res.data) ? res.data : (Array.isArray(res) ? res : []);
+    state.qaJourneys = items;
+    if (!state.selectedQaJourneyId || !items.some(function (j) { return j.id === state.selectedQaJourneyId; })) {
+      const first = items[0] || null;
+      state.selectedQaJourneyId = first ? first.id : null;
+      const healedIdx = first && Array.isArray(first.steps) ? first.steps.findIndex(function (s) { return s.status === 'healed' || Boolean(s.healedFromSelector); }) : -1;
+      state.selectedQaStepIndex = healedIdx >= 0 ? healedIdx : 0;
+    }
+  } catch (err) {
+    state.qaJourneys = [];
+    state.qaApiError = err && err.message ? err.message : 'Unable to load QA journeys.';
+  }
+}
+
+async function loadBrownfieldDiscoveries() {
+  if (!state.activeProjectId) return;
+  state.bfApiError = null;
+  try {
+    const res = await api('GET', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/brownfield-discoveries?page=1&pageSize=50');
+    const items = Array.isArray(res && res.data) ? res.data : (Array.isArray(res) ? res : []);
+    state.bfDiscoveries = items;
+    if (!state.selectedBfId || !items.some(function (x) { return x.id === state.selectedBfId; })) {
+      state.selectedBfId = items[0] ? items[0].id : null;
+    }
+  } catch (err) {
+    state.bfDiscoveries = [];
+    state.bfApiError = err && err.message ? err.message : 'Unable to load brownfield discoveries.';
+  }
+}
+
+async function loadMonitoring() {
+  if (!state.activeProjectId) return;
+  state.monitoringApiError = null;
+  try {
+    const ov = await api('GET', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/monitoring');
+    state.monitoringOverview = ov && ov.services ? ov : null;
+  } catch (err) {
+    state.monitoringOverview = null;
+    state.monitoringApiError = err && err.message ? err.message : 'Unable to load monitoring telemetry.';
   }
 }
 
@@ -1369,10 +1515,11 @@ function renderTopbar() {
       '</div>' +
     '</div>' +
     '<div class="topbar-selectors">' +
-      '<label class="selector-group">' +
+      '<div class="selector-group">' +
         '<span class="selector-label">' + esc(t('tenantLabel')) + '</span>' +
         '<select id="tenant-select" class="selector-select" aria-label="Active tenant">' + (tenantOptions || '<option>—</option>') + '</select>' +
-      '</label>' +
+        '<button type="button" class="btn btn-icon" data-action="open-new-tenant" title="' + esc(t('newTenant')) + '" aria-label="' + esc(t('newTenant')) + '">' + icon('plus', 15) + '</button>' +
+      '</div>' +
       '<div class="selector-group">' +
         '<span class="selector-label">' + esc(t('projectLabel')) + '</span>' +
         '<select id="project-select" class="selector-select" aria-label="Active project">' + (projectOptions || '<option>—</option>') + '</select>' +
@@ -1448,13 +1595,17 @@ function renderSidebar() {
   const s = state.summary;
   const rtmStale = s && s.rtm ? s.rtm.stale : 0;
   const secCritHigh = s && s.security ? s.security.openCriticalHigh : 0;
+  const activeInc = state.monitoringOverview ? state.monitoringOverview.activeIncidentsCount : 0;
   const counts = {
     sources: s ? { text: String(s.sourcesTotal), cls: '' } : (state.sources.length ? { text: String(state.sources.length), cls: '' } : null),
     requirements: s && s.requirements ? { text: String(s.requirements.total), cls: '' } : null,
     design: s && s.designArtifacts ? { text: String(s.designArtifacts.total), cls: '' } : null,
     rtm: s && s.rtm ? { text: rtmStale > 0 ? rtmStale + '!' : String(s.rtm.total), cls: rtmStale > 0 ? ' warn' : '' } : null,
+    qa: state.qaJourneys.length > 0 ? { text: String(state.qaJourneys.length), cls: '' } : null,
+    brownfield: state.bfDiscoveries.length > 0 ? { text: String(state.bfDiscoveries.length), cls: '' } : null,
     docs: s && s.documentation ? { text: String(s.documentation.total), cls: '' } : null,
     security: s && s.security ? { text: secCritHigh > 0 ? secCritHigh + '!' : String(s.security.openTotal), cls: secCritHigh > 0 ? ' err' : '' } : null,
+    monitoring: activeInc > 0 ? { text: activeInc + '!', cls: ' warn' } : null,
   };
   const renderNavBtn = function (item) {
     const active = state.view === item.id;
@@ -1487,9 +1638,12 @@ function renderMainView() {
   if (state.view === 'requirements') return renderRequirements();
   if (state.view === 'design') return renderDesign();
   if (state.view === 'rtm') return renderRtm();
+  if (state.view === 'qa') return renderQaStudio();
+  if (state.view === 'brownfield') return renderBrownfield();
   if (state.view === 'docs') return renderDocs();
   if (state.view === 'security') return renderSecurity();
   if (state.view === 'execution') return renderExecution();
+  if (state.view === 'monitoring') return renderMonitoring();
   if (state.view === 'audit') return renderAudit();
   if (state.view === 'manual') return renderManual();
   return renderOverview();
@@ -1517,11 +1671,17 @@ function renderOverview() {
   const perms = activePerms();
   const s = state.summary;
 
+  const pdfUrl = state.activeProjectId
+    ? '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/executive-report.pdf'
+    : '#';
   const headerActions =
     '<div class="seg-toggle" role="tablist" aria-label="Overview view mode">' +
       '<button type="button" role="tab" aria-selected="' + (state.overviewTab === 'executive') + '" data-action="overview-tab" data-tab="executive" class="' + (state.overviewTab === 'executive' ? 'active' : '') + '">' + esc(t('overview.tabExecutive')) + '</button>' +
       '<button type="button" role="tab" aria-selected="' + (state.overviewTab === 'rbac') + '" data-action="overview-tab" data-tab="rbac" class="' + (state.overviewTab === 'rbac' ? 'active' : '') + '">' + esc(t('overview.tabRbac')) + '</button>' +
     '</div>' +
+    (state.activeProjectId
+      ? '<a class="btn btn-primary" href="' + esc(pdfUrl) + '" download>' + icon('filePdf', 14) + ' ' + esc(t('overview.exportPdfBtn')) + '</a>'
+      : '') +
     '<button type="button" class="btn" data-action="refresh-view">' + icon('refresh', 14) + ' ' + esc(t('common.refresh')) + '</button>';
 
   if (state.overviewTab === 'rbac') {
@@ -1658,7 +1818,7 @@ function renderOverview() {
       '</div>' +
       '<div class="panel-body">' +
         '<div class="kpi-grid-4">' +
-          '<div class="kpi-card kpi-compact kpi-ok"><div class="kpi-label">' + esc(t('overview.roiAvgSaving')) + '</div><div class="kpi-value kpi-ok-text">' + esc(avgSaving) + '%</div><div class="kpi-sub">Weighted 12-role benchmark</div></div>' +
+          '<div class="kpi-card kpi-compact kpi-ok"><div class="kpi-label">' + esc(t('overview.roiAvgSaving')) + '</div><div class="kpi-value kpi-ok-text">' + esc(avgSaving) + '%</div><div class="kpi-sub">Illustrative 12-role model</div></div>' +
           '<div class="kpi-card kpi-compact kpi-accent"><div class="kpi-label">' + esc(t('overview.roiTools')) + '</div><div class="kpi-value">11 → 1</div><div class="kpi-sub">Unified governance plane</div></div>' +
           '<div class="kpi-card kpi-compact kpi-ok"><div class="kpi-label">' + esc(t('overview.roiProvenance')) + '</div><div class="kpi-value">100%</div><div class="kpi-sub">SHA-256 content-addressed</div></div>' +
           '<div class="kpi-card kpi-compact kpi-accent"><div class="kpi-label">' + esc(t('overview.roiRoles')) + '</div><div class="kpi-value">12</div><div class="kpi-sub">29 granular RBAC permissions</div></div>' +
@@ -1845,9 +2005,76 @@ function renderRequirements() {
 
 function renderDesign() {
   const canWrite = can('design:write');
+  const dTab = state.designTab || 'library';
+  const execPdfUrl = state.activeProjectId
+    ? '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/executive-report.pdf'
+    : '';
   const actions =
+    (dTab !== 'library'
+      ? '<button type="button" class="btn" data-action="export-design-svg">' + icon('download', 14) + ' ' + esc(t('design.exportSvg')) + '</button>'
+      : '') +
+    (execPdfUrl
+      ? '<a class="btn" href="' + esc(execPdfUrl) + '" download>' + icon('filePdf', 14) + ' ' + esc(t('design.exportPdf')) + '</a>'
+      : '') +
     '<button type="button" class="btn" data-action="refresh-view">' + icon('refresh', 14) + ' ' + esc(t('common.refresh')) + '</button>' +
     '<button type="button" class="btn btn-primary" data-action="open-new-artifact"' + (canWrite ? '' : ' disabled title="' + esc(t('common.requiresRole') + ': design:write') + '"') + '>' + icon('plus', 14) + ' ' + esc(t('design.newBtn')) + '</button>';
+
+  const tabsBar =
+    '<div class="sub-tabs" role="tablist" aria-label="Architecture and diagram views">' +
+      [
+        { key: 'library', label: t('design.tabLibrary'), ic: 'layers' },
+        { key: 'c4', label: t('design.tabC4'), ic: 'server' },
+        { key: 'erd', label: t('design.tabErd'), ic: 'database' },
+        { key: 'sequence', label: t('design.tabSequence'), ic: 'lock' },
+      ].map(function (tb) {
+        return '<button type="button" role="tab" aria-selected="' + (dTab === tb.key) + '" class="sub-tab' + (dTab === tb.key ? ' active' : '') + '" data-action="design-tab" data-tab="' + tb.key + '">' + icon(tb.ic, 13) + ' ' + esc(tb.label) + '</button>';
+      }).join('') +
+    '</div>';
+
+  if (dTab === 'c4') {
+    return renderPageHeader('design', actions) +
+      '<div class="panel">' + tabsBar +
+        '<div class="diagram-toolbar"><span class="muted" style="font-size:12px;">Theme-aware C4 Context &amp; Container Diagram · Web BFF, API Gateway, Governance Engine, PDF Engine, APM Collector, PG 17 FORCE RLS</span><span class="badge badge-gold">Sovereign Boundary</span></div>' +
+        '<div id="design-diagram-box" class="diagram-canvas">' + C4_DIAGRAM_SVG + '</div>' +
+      '</div>';
+  }
+
+  if (dTab === 'sequence') {
+    return renderPageHeader('design', actions) +
+      '<div class="panel">' + tabsBar +
+        '<div class="diagram-toolbar"><span class="muted" style="font-size:12px;">Zero-Trust Sequence: Browser → Web BFF (cookie isolation) → API Gateway (CSRF/Idempotency) → PG 17 FORCE RLS → SHA-256 Ledger</span><span class="badge badge-ok">OWASP ASVS L2</span></div>' +
+        '<div id="design-diagram-box" class="diagram-canvas">' + ZERO_TRUST_SEQ_SVG + '</div>' +
+      '</div>';
+  }
+
+  if (dTab === 'erd') {
+    const ddlArts = (state.artifacts || []).filter(function (a) { return a.kind === 'erd_ddl'; });
+    const useLive = state.designDdlSource === 'live';
+    const pickedDdl = ddlArts.find(function (a) { return a.id === state.designSelectedDdlId; }) || ddlArts[0] || null;
+    const ddlText = pickedDdl && pickedDdl.body ? pickedDdl.body : SAMPLE_LIVE_DDL;
+    const ddlTitle = pickedDdl ? pickedDdl.title : 'Sample Settlement Holds DDL';
+    const ddlSelectHtml = useLive
+      ? '<select id="design-ddl-select" class="selector-select compact-select" aria-label="Select DDL artifact">' +
+          (ddlArts.length > 0
+            ? ddlArts.map(function (a) { return '<option value="' + esc(a.id) + '"' + (pickedDdl && a.id === pickedDdl.id ? ' selected' : '') + '>' + esc(a.title) + '</option>'; }).join('')
+            : '<option value="">Sample Settlement DDL</option>') +
+        '</select>'
+      : '';
+    return renderPageHeader('design', actions) +
+      '<div class="panel">' + tabsBar +
+        '<div class="diagram-toolbar">' +
+          '<div class="pill-group">' +
+            '<button type="button" class="pill' + (!useLive ? ' active' : '') + '" data-action="design-ddl-source" data-src="reference">PostgreSQL 17 Schema (15 Tables)</button>' +
+            '<button type="button" class="pill' + (useLive ? ' active' : '') + '" data-action="design-ddl-source" data-src="live">' + esc(t('design.liveDdlLabel')) + (ddlArts.length > 0 ? ' (' + ddlArts.length + ')' : '') + '</button>' +
+            ddlSelectHtml +
+          '</div>' +
+          '<span class="badge badge-gold">FORCE RLS</span>' +
+        '</div>' +
+        '<div id="design-diagram-box" class="diagram-canvas">' +
+          (useLive ? renderDynamicErdSvg(ddlText, ddlTitle) : PG_ERD_SVG) +
+        '</div>' +
+      '</div>';
+  }
 
   const kindPills =
     '<button type="button" class="pill' + (state.designFilterKind === 'all' ? ' active' : '') + '" data-action="design-kind" data-kind="all">' + esc(t('design.filterAll')) + '</button>' +
@@ -1885,7 +2112,7 @@ function renderDesign() {
       '</tr></thead><tbody>' + rows + '</tbody></table></div>';
 
   return renderPageHeader('design', actions) +
-    '<div class="panel"><div class="toolbar"><div class="pill-group">' + kindPills + '</div>' + stateSelect + '</div>' + body + '</div>';
+    '<div class="panel">' + tabsBar + '<div class="toolbar"><div class="pill-group">' + kindPills + '</div>' + stateSelect + '</div>' + body + '</div>';
 }
 
 /* ==================== 04 · RTM ==================== */
@@ -2065,7 +2292,8 @@ function renderDocs() {
       '<td><button type="button" class="hash-link" data-copy="' + esc(pub.sourceManifestSha256) + '" title="Copy full manifest SHA-256">' + esc(shortHash(pub.sourceManifestSha256, 10)) + '… ' + icon('copy', 11) + '</button></td>' +
       '<td><div class="cell-actions">' +
         '<button type="button" class="btn btn-sm btn-primary" data-action="open-doc-drawer" data-id="' + esc(pub.id) + '">' + icon('eye', 13) + ' ' + esc(t('docs.readBtn')) + '</button>' +
-        '<button type="button" class="btn btn-sm" data-action="download-doc-md" data-id="' + esc(pub.id) + '">' + icon('download', 13) + '</button>' +
+        '<a class="btn btn-sm" href="/api/v1/documentation-publications/' + encodeURIComponent(pub.id) + '/pdf" download title="' + esc(t('docs.downloadPdfBtn')) + '">' + icon('filePdf', 13) + ' .pdf</a>' +
+        '<button type="button" class="btn btn-sm" data-action="download-doc-md" data-id="' + esc(pub.id) + '" title="' + esc(t('docs.downloadBtn')) + '">' + icon('download', 13) + ' .md</button>' +
       '</div></td>' +
     '</tr>';
   }).join('');
@@ -2075,7 +2303,7 @@ function renderDocs() {
       '<div class="panel-header"><h2 class="panel-title">' + icon('bookOpen', 15) + ' Compiled Publications Registry</h2><span class="muted mono">' + totalCount + ' ' + esc(t('common.items')) + '</span></div>' +
       (pubs.length === 0
         ? '<div class="empty-state"><div class="empty-state-title">' + esc(t('docs.emptyTitle')) + '</div><div>' + esc(t('docs.emptyDesc')) + '</div></div>'
-        : '<div class="table-wrap"><table class="data-table"><thead><tr>' +
+        : '<div class="table-wrap"><table class="data-table docs-pub-table"><thead><tr>' +
             '<th>' + esc(t('docs.colTitle')) + '</th>' +
             '<th>' + esc(t('docs.colType')) + '</th>' +
             '<th>' + esc(t('docs.colVersion')) + '</th>' +
@@ -2112,7 +2340,13 @@ function renderSecurity() {
   const vectorsTotal = selectedAssessment ? selectedAssessment.vectorsExecuted : 0;
   const blockedPct = vectorsTotal > 0 ? Math.round((vectorsBlocked / vectorsTotal) * 100) : 0;
 
+  const secPdfUrl = state.activeProjectId
+    ? '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/executive-report.pdf'
+    : '';
   const actions =
+    (secPdfUrl
+      ? '<a class="btn" href="' + esc(secPdfUrl) + '" download>' + icon('filePdf', 14) + ' ' + esc(t('security.exportPdfBtn')) + '</a>'
+      : '') +
     '<button type="button" class="btn" data-action="refresh-view">' + icon('refresh', 14) + ' ' + esc(t('common.refresh')) + '</button>' +
     '<button type="button" class="btn btn-primary" data-action="open-new-finding"' + (canAssess ? '' : ' disabled title="' + esc(t('common.requiresRole') + ': security:assess') + '"') + '>' + icon('plus', 14) + ' ' + esc(t('security.reportFindingBtn')) + '</button>';
 
@@ -2201,30 +2435,68 @@ function renderSecurity() {
       }).join('') + '</div>'
     : (selectedAssessment ? '<span class="badge badge-slate">' + esc(secProfileLabel(selectedAssessment.profile)) + '</span>' : '');
 
+  const allProbes = selectedAssessment && Array.isArray(selectedAssessment.probeResults) ? selectedAssessment.probeResults : [];
+  const strideSet = [];
+  allProbes.forEach(function (p) {
+    const cat = p.strideCategory || '';
+    if (cat && strideSet.indexOf(cat) === -1) strideSet.push(cat);
+  });
+  const filteredProbes = allProbes
+    .filter(function (pr) {
+      return state.secStrideFilter === 'all' || (pr.strideCategory || '') === state.secStrideFilter;
+    })
+    .slice()
+    .sort(function (a, b) {
+      if (state.secSortBy === 'cvss') return Number(b.cvssScore || 0) - Number(a.cvssScore || 0);
+      return String(a.controlId || '').localeCompare(String(b.controlId || ''));
+    });
+
+  const probeFilterBar = allProbes.length > 0
+    ? '<div class="toolbar">' +
+        '<div class="pill-group">' +
+          '<button type="button" class="pill' + (state.secStrideFilter === 'all' ? ' active' : '') + '" data-action="sec-stride-filter" data-stride="all">All STRIDE (' + allProbes.length + ')</button>' +
+          strideSet.map(function (st) {
+            return '<button type="button" class="pill' + (state.secStrideFilter === st ? ' active' : '') + '" data-action="sec-stride-filter" data-stride="' + esc(st) + '">' + esc(st) + '</button>';
+          }).join('') +
+        '</div>' +
+        '<div class="pill-group">' +
+          '<button type="button" class="pill' + (state.secSortBy === 'control' ? ' active' : '') + '" data-action="sec-sort" data-sort="control">Sort: Control ID</button>' +
+          '<button type="button" class="pill' + (state.secSortBy === 'cvss' ? ' active' : '') + '" data-action="sec-sort" data-sort="cvss">Sort: CVSS ↓</button>' +
+        '</div>' +
+      '</div>'
+    : '';
+
   const probesPanel =
     '<div class="panel">' +
       '<div class="panel-header">' +
         '<h2 class="panel-title">' + icon('activity', 15) + ' ' + esc(t('security.probesTitle')) +
-          (selectedAssessment ? ' — ' + esc(selectedAssessment.campaignName) : '') +
+          (selectedAssessment ? ' — ' + esc(selectedAssessment.campaignName) + ' (' + allProbes.length + ' probes)' : '') +
         '</h2>' +
         assessmentPills +
       '</div>' +
       (!selectedAssessment
         ? '<div class="empty-state">' + esc(t('security.emptyAssessments')) + '</div>'
-        : '<div class="table-wrap"><table class="data-table"><thead><tr>' +
+        : probeFilterBar +
+          '<div class="table-wrap"><table class="data-table"><thead><tr>' +
             '<th>' + esc(t('security.colControlId')) + '</th>' +
             '<th>' + esc(t('security.colControlName')) + '</th>' +
+            '<th>' + esc(t('security.colStride')) + '</th>' +
             '<th>' + esc(t('security.colOwasp')) + '</th>' +
+            '<th>' + esc(t('security.colCvss')) + '</th>' +
             '<th>' + esc(t('security.colOutcome')) + '</th>' +
             '<th>' + esc(t('security.colDetail')) + '</th>' +
           '</tr></thead><tbody>' +
-          (selectedAssessment.probeResults || []).map(function (pr) {
+          filteredProbes.map(function (pr) {
+            const cvssVal = typeof pr.cvssScore === 'number' ? pr.cvssScore.toFixed(1) : '—';
+            const cvssCls = typeof pr.cvssScore !== 'number' ? '' : pr.cvssScore >= 7.0 ? 'cvss-high' : pr.cvssScore >= 4.0 ? 'cvss-med' : 'cvss-low';
             return '<tr>' +
               '<td class="mono" style="font-weight:600;white-space:nowrap;">' + esc(pr.controlId) + '</td>' +
               '<td class="cell-title">' + esc(pr.controlName) + '</td>' +
+              '<td>' + (pr.strideCategory ? '<span class="badge badge-accent">' + esc(pr.strideCategory) + '</span>' : '<span class="faint">—</span>') + '</td>' +
               '<td><span class="badge badge-slate mono">' + esc(pr.owaspRef) + '</span></td>' +
+              '<td>' + (cvssCls ? '<span class="cvss-pill ' + cvssCls + '">' + esc(cvssVal) + '</span>' : '<span class="faint">—</span>') + '</td>' +
               '<td>' + stateBadge(pr.outcome) + '</td>' +
-              '<td class="muted" style="font-size:12.25px;">' + esc(pr.detail) + '</td>' +
+              '<td style="font-size:12px;"><div>' + esc(pr.detail) + '</div>' + (pr.remediationHint ? '<div class="cell-sub" title="' + esc(pr.remediationHint) + '"><strong>' + esc(t('security.colHint')) + ':</strong> ' + esc(pr.remediationHint) + '</div>' : '') + '</td>' +
             '</tr>';
           }).join('') +
           '</tbody></table></div>' +
@@ -2831,6 +3103,7 @@ function renderDrawer() {
       '</div>' +
       '<div class="md-reader">' + renderMarkdownSafe(pub.compiledMarkdown) + '</div>';
     footer =
+      '<a class="btn btn-primary" href="/api/v1/documentation-publications/' + encodeURIComponent(pub.id) + '/pdf" download>' + icon('filePdf', 14) + ' ' + esc(t('docs.downloadPdfBtn')) + '</a>' +
       '<button type="button" class="btn" data-action="download-doc-md" data-id="' + esc(pub.id) + '">' + icon('download', 14) + ' ' + esc(t('docs.downloadBtn')) + '</button>' +
       (canPublish && pub.status !== 'published' ? '<button type="button" class="btn btn-ok" data-action="update-doc-status" data-id="' + esc(pub.id) + '" data-status="published">' + icon('verify', 14) + ' ' + esc(t('docs.publishBtn')) + '</button>' : '') +
       (canPublish && pub.status !== 'superseded' ? '<button type="button" class="btn" data-action="update-doc-status" data-id="' + esc(pub.id) + '" data-status="superseded">' + esc(t('docs.supersedeBtn')) + '</button>' : '') +
@@ -2892,7 +3165,43 @@ function renderModal() {
   let body = '';
   let formId = '';
 
-  if (m.type === 'new-project') {
+  if (m.type === 'new-tenant') {
+    title = t('newTenant');
+    formId = 'form-new-tenant';
+    body =
+      '<div class="callout callout-info" style="margin-bottom:12px;">' + icon('building', 15) + '<div class="callout-body">Provisions an isolated tenant with PostgreSQL 17 RLS, default workspace, initial project, and 12 segregated RBAC roles.</div></div>' +
+      '<div class="form-row">' +
+        '<div class="form-group"><label class="form-label" for="nt-name">Tenant Organization Name</label><input id="nt-name" class="form-input" placeholder="e.g. Nusantara Clearing Corp" required /></div>' +
+        '<div class="form-group"><label class="form-label" for="nt-slug">Tenant Slug (auto-derived)</label><input id="nt-slug" class="form-input mono" placeholder="nusantara-clearing" pattern="[a-z0-9][a-z0-9-]{1,62}" required /></div>' +
+      '</div>' +
+      '<div class="form-row">' +
+        '<div class="form-group"><label class="form-label" for="nt-region">Region</label><select id="nt-region" class="form-select"><option value="ap-southeast-1">ap-southeast-1 (Singapore)</option><option value="ap-southeast-3" selected>ap-southeast-3 (Jakarta)</option><option value="eu-central-1">eu-central-1 (Frankfurt)</option><option value="us-east-1">us-east-1 (Virginia)</option></select></div>' +
+        '<div class="form-group"><label class="form-label" for="nt-industry">Industry</label><input id="nt-industry" class="form-input" value="Financial Services" required /></div>' +
+      '</div>' +
+      '<div class="form-row">' +
+        '<div class="form-group"><label class="form-label" for="nt-ws">Initial Workspace</label><input id="nt-ws" class="form-input" value="Core Governance" required /></div>' +
+        '<div class="form-group"><label class="form-label" for="nt-project">Initial Project</label><input id="nt-project" class="form-input" value="Settlement Platform v1" required /></div>' +
+      '</div>';
+  } else if (m.type === 'new-incident') {
+    title = t('monitoring.simulateBtn');
+    formId = 'form-new-incident';
+    const svcs = (state.monitoringOverview && state.monitoringOverview.services) || [];
+    const svcOpts = svcs.map(function (s) {
+      return '<option value="' + esc(s.id) + '">' + esc(s.serviceName + ' (' + s.tier + ')') + '</option>';
+    }).join('');
+    const reqOpts = '<option value="">— None —</option>' + (state.requirements || []).map(function (r) {
+      return '<option value="' + esc(r.id) + '">' + esc(r.title + ' (v' + r.version + ')') + '</option>';
+    }).join('');
+    body =
+      '<div class="form-row">' +
+        '<div class="form-group"><label class="form-label" for="inc-svc">Target Service</label><select id="inc-svc" class="form-select" required>' + svcOpts + '</select></div>' +
+        '<div class="form-group"><label class="form-label" for="inc-sev">Severity</label><select id="inc-sev" class="form-select"><option value="sev1">SEV-1 Critical</option><option value="sev2" selected>SEV-2 High</option><option value="sev3">SEV-3 Advisory</option></select></div>' +
+      '</div>' +
+      '<div class="form-group"><label class="form-label" for="inc-title">Incident Title</label><input id="inc-title" class="form-input" value="QRIS callback latency spike exceeding SLO" required /></div>' +
+      '<div class="form-group"><label class="form-label" for="inc-sig">Error Signature</label><input id="inc-sig" class="form-input mono" value="ERR_UPSTREAM_TIMEOUT:settlement_gateway:p99>850ms" required /></div>' +
+      '<div class="form-group"><label class="form-label" for="inc-note">Root Cause Hypothesis</label><textarea id="inc-note" class="form-textarea" style="min-height:68px;" required>Connection pool exhaustion observed during peak batch window in ap-southeast-3.</textarea></div>' +
+      '<div class="form-group"><label class="form-label" for="inc-req">Linked Requirement (optional)</label><select id="inc-req" class="form-select">' + reqOpts + '</select></div>';
+  } else if (m.type === 'new-project') {
     title = t('newProject');
     formId = 'form-new-project';
     const wsOpts = state.workspaces.map(function (w) {
@@ -3031,6 +3340,75 @@ function bindDynamicControls() {
     };
   }
 
+  const designDdlSel = document.getElementById('design-ddl-select');
+  if (designDdlSel) {
+    designDdlSel.onchange = function () {
+      state.designSelectedDdlId = designDdlSel.value;
+      render();
+    };
+  }
+
+  const ntName = document.getElementById('nt-name');
+  const ntSlug = document.getElementById('nt-slug');
+  if (ntName && ntSlug) {
+    ntName.oninput = function () {
+      ntSlug.value = String(ntName.value || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 62);
+    };
+  }
+
+  const qaPresetSel = document.getElementById('qa-preset');
+  if (qaPresetSel) {
+    qaPresetSel.onchange = function () {
+      const pr = QA_PROFILE_PRESETS[qaPresetSel.value];
+      if (!pr) return;
+      state.qaDraft = Object.assign({}, state.qaDraft, {
+        profilePreset: pr.key,
+        humanLabel: pr.humanLabel,
+        typingWpm: pr.typingWpm,
+        dwellMsMin: pr.dwellMsMin,
+        dwellMsMax: pr.dwellMsMax,
+        viewport: pr.viewport,
+        locale: pr.locale,
+        mouseJitter: pr.mouseJitter,
+        networkProfile: pr.networkProfile,
+      });
+      render();
+    };
+  }
+  const syncQaDraft = function (id, key, isNum) {
+    const el = document.getElementById(id);
+    if (el) el.oninput = function () { state.qaDraft[key] = isNum ? Number(el.value || 0) : el.value; };
+  };
+  syncQaDraft('qa-title', 'title', false);
+  syncQaDraft('qa-target-url', 'targetUrl', false);
+  syncQaDraft('qa-intent', 'intentPrompt', false);
+  syncQaDraft('qa-req-id', 'linkedRequirementId', false);
+  syncQaDraft('qa-wpm', 'typingWpm', true);
+  syncQaDraft('qa-dwell-min', 'dwellMsMin', true);
+  syncQaDraft('qa-dwell-max', 'dwellMsMax', true);
+  syncQaDraft('qa-viewport', 'viewport', false);
+  syncQaDraft('qa-network', 'networkProfile', false);
+
+  const syncBfDraft = function (id, key, isCheck) {
+    const el = document.getElementById(id);
+    if (el) {
+      el.oninput = function () { state.bfDraft[key] = isCheck ? Boolean(el.checked) : el.value; };
+      if (isCheck || el.tagName === 'SELECT') {
+        el.onchange = function () { state.bfDraft[key] = isCheck ? Boolean(el.checked) : el.value; };
+      }
+    }
+  };
+  syncBfDraft('bf-url', 'targetUrl', false);
+  syncBfDraft('bf-label', 'targetLabel', false);
+  syncBfDraft('bf-auth-mode', 'authMode', false);
+  syncBfDraft('bf-note', 'attestationNote', false);
+  syncBfDraft('bf-attested', 'ownershipAttested', true);
+  syncBfDraft('bf-snippet', 'observedSnippet', false);
+
   const docTypeSel = document.getElementById('doc-type');
   if (docTypeSel) {
     docTypeSel.onchange = function () {
@@ -3149,6 +3527,10 @@ function bindDynamicControls() {
   if (logBody) logBody.scrollTop = logBody.scrollHeight;
 
   // Forms
+  bindForm('form-new-tenant', onCreateTenant);
+  bindForm('form-new-incident', onCreateIncident);
+  bindForm('form-run-qa', onRunQaJourney);
+  bindForm('form-run-brownfield', onRunBrownfield);
   bindForm('form-new-project', onCreateProject);
   bindForm('form-upload-source', onUploadSource);
   bindForm('form-new-req', onCreateRequirement);
@@ -3172,6 +3554,140 @@ function bindForm(id, handler) {
 }
 
 /* ==================== FORM HANDLERS ==================== */
+
+async function onCreateTenant() {
+  const name = document.getElementById('nt-name').value.trim();
+  const slug = document.getElementById('nt-slug').value.trim();
+  const region = document.getElementById('nt-region').value;
+  const industry = document.getElementById('nt-industry').value.trim();
+  const initialWorkspaceName = document.getElementById('nt-ws').value.trim();
+  const initialProjectName = document.getElementById('nt-project').value.trim();
+  try {
+    const provisioned = await api('POST', '/api/v1/tenants', {
+      idempotent: true,
+      body: { name: name, slug: slug, region: region, industry: industry, initialWorkspaceName: initialWorkspaceName, initialProjectName: initialProjectName },
+    });
+    state.modal = null;
+    const demo = await api('GET', '/api/v1/auth/demo-personas');
+    state.tenants = Array.isArray(demo && demo.tenants) ? demo.tenants : state.tenants;
+    const match = state.tenants.find(function (tItem) { return tItem.id === provisioned.tenantId || tItem.slug === provisioned.slug; });
+    if (match && Array.isArray(match.personas) && match.personas.length > 0) {
+      const adminPersona = match.personas.find(function (p) { return p.role === 'Platform Admin'; }) || match.personas[0];
+      state.activeProjectId = provisioned.projectId || null;
+      await startDemoSession(match.id, adminPersona.userId, false);
+    }
+    pushToast('ok', 'Tenant Provisioned', provisioned.name + ' · ' + provisioned.slug + ' (' + (provisioned.personasProvisioned || 12) + ' personas)');
+    render();
+  } catch (err) {
+    handleApiError(err, 'Tenant Provisioning Failed');
+  }
+}
+
+async function onRunQaJourney() {
+  if (!state.activeProjectId || state.qaRunning) return;
+  const d = state.qaDraft;
+  const title = document.getElementById('qa-title').value.trim();
+  const targetUrl = document.getElementById('qa-target-url').value.trim();
+  const intentPrompt = document.getElementById('qa-intent').value.trim();
+  const linkedRequirementId = document.getElementById('qa-req-id').value;
+  const typingWpm = Number(document.getElementById('qa-wpm').value || d.typingWpm);
+  const dwellMsMin = Number(document.getElementById('qa-dwell-min').value || d.dwellMsMin);
+  const dwellMsMax = Math.max(dwellMsMin, Number(document.getElementById('qa-dwell-max').value || d.dwellMsMax));
+  const viewport = document.getElementById('qa-viewport').value;
+  const networkProfile = document.getElementById('qa-network').value;
+  const payload = {
+    title: title,
+    targetUrl: targetUrl,
+    intentPrompt: intentPrompt,
+    personaProfile: {
+      humanLabel: d.humanLabel,
+      typingWpm: typingWpm,
+      dwellMsMin: dwellMsMin,
+      dwellMsMax: dwellMsMax,
+      viewport: viewport,
+      locale: d.locale,
+      mouseJitter: d.mouseJitter,
+      networkProfile: networkProfile,
+    },
+  };
+  if (linkedRequirementId) payload.linkedRequirementId = linkedRequirementId;
+  state.qaRunning = true;
+  render();
+  try {
+    const created = await api('POST', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/qa-journeys', {
+      idempotent: true,
+      body: payload,
+    });
+    state.qaRunning = false;
+    state.selectedQaJourneyId = created.id;
+    state.selectedQaStepIndex = 0;
+    pushToast('ok', 'QA Journey Complete', created.title + ' · ' + humanizeEnum(created.status) + ' (' + (created.selfHealedCount || 0) + ' healed)');
+    await loadQaJourneys();
+    render();
+  } catch (err) {
+    state.qaRunning = false;
+    handleApiError(err, 'QA Journey Failed');
+    render();
+  }
+}
+
+async function onRunBrownfield() {
+  if (!state.activeProjectId || state.bfRunning) return;
+  const targetUrl = document.getElementById('bf-url').value.trim();
+  const targetLabel = document.getElementById('bf-label').value.trim();
+  const authMode = document.getElementById('bf-auth-mode').value;
+  const ownershipAttested = Boolean(document.getElementById('bf-attested').checked);
+  const attestationNote = document.getElementById('bf-note').value.trim();
+  const observedSnippet = document.getElementById('bf-snippet').value.trim();
+  if (!ownershipAttested) {
+    pushToast('warn', 'Attestation Required', 'Confirm ownership or written authorization before passive discovery.');
+    return;
+  }
+  const payload = { targetUrl: targetUrl, targetLabel: targetLabel, authMode: authMode, ownershipAttested: ownershipAttested, attestationNote: attestationNote };
+  if (observedSnippet) payload.observedSnippet = observedSnippet;
+  state.bfRunning = true;
+  render();
+  try {
+    const created = await api('POST', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/brownfield-discoveries', {
+      idempotent: true,
+      body: payload,
+    });
+    state.bfRunning = false;
+    state.selectedBfId = created.id;
+    state.bfTab = 'routes';
+    pushToast('ok', 'Discovery Completed', created.targetLabel + ' · Score ' + created.securityScore + '/100');
+    await loadBrownfieldDiscoveries();
+    render();
+  } catch (err) {
+    state.bfRunning = false;
+    handleApiError(err, 'SSRF / Authorization Block');
+    render();
+  }
+}
+
+async function onCreateIncident() {
+  if (!state.activeProjectId) return;
+  const serviceId = document.getElementById('inc-svc').value;
+  const severity = document.getElementById('inc-sev').value;
+  const title = document.getElementById('inc-title').value.trim();
+  const errorSignature = document.getElementById('inc-sig').value.trim();
+  const rootCauseNote = document.getElementById('inc-note').value.trim();
+  const linkedRequirementId = document.getElementById('inc-req').value;
+  const payload = { serviceId: serviceId, severity: severity, title: title, errorSignature: errorSignature, rootCauseNote: rootCauseNote };
+  if (linkedRequirementId) payload.linkedRequirementId = linkedRequirementId;
+  try {
+    const created = await api('POST', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/monitoring/incidents', {
+      idempotent: true,
+      body: payload,
+    });
+    state.modal = null;
+    pushToast('warn', 'Incident Logged', (created.code || 'INC') + ' · ' + created.title);
+    await loadMonitoring();
+    render();
+  } catch (err) {
+    handleApiError(err, 'Incident Creation Failed');
+  }
+}
 
 async function onCreateProject() {
   const wsId = document.getElementById('prj-ws').value;
@@ -3572,6 +4088,112 @@ async function handleAction(action, btn) {
     state.modal = null;
     pendingBinaryUpload = null;
     render();
+  } else if (action === 'open-new-tenant') {
+    state.modal = { type: 'new-tenant' };
+    render();
+  } else if (action === 'design-tab') {
+    state.designTab = btn.getAttribute('data-tab') || 'library';
+    render();
+  } else if (action === 'design-ddl-source') {
+    state.designDdlSource = btn.getAttribute('data-src') === 'live' ? 'live' : 'reference';
+    render();
+  } else if (action === 'export-design-svg') {
+    exportSvgFromContainer('design-diagram-box', 'doctest-forge-' + (state.designTab || 'diagram') + '.svg');
+  } else if (action === 'select-qa-journey') {
+    state.selectedQaJourneyId = btn.getAttribute('data-id');
+    state.selectedQaStepIndex = 0;
+    render();
+  } else if (action === 'select-qa-step') {
+    state.selectedQaStepIndex = Number(btn.getAttribute('data-idx') || 0);
+    render();
+  } else if (action === 'download-qa-spec') {
+    const jId = btn.getAttribute('data-id');
+    const j = (state.qaJourneys || []).find(function (x) { return x.id === jId; });
+    if (j) {
+      downloadBlob(slugFileName(j.title, 'qa-journey') + '.spec.ts', j.playwrightSpec || '', 'text/plain;charset=utf-8');
+      pushToast('ok', 'Playwright Spec Exported', j.title);
+    }
+  } else if (action === 'bf-fill-sandbox') {
+    state.bfDraft = Object.assign({}, state.bfDraft, {
+      targetUrl: 'http://127.0.0.1:3001',
+      targetLabel: 'DocTest Forge Self-Sandbox',
+      authMode: 'self_sandbox_probe',
+      ownershipAttested: true,
+      attestationNote: 'SELF-SANDBOX-LOCAL-2026',
+    });
+    render();
+  } else if (action === 'select-bf-discovery') {
+    state.selectedBfId = btn.getAttribute('data-id');
+    render();
+  } else if (action === 'bf-tab') {
+    state.bfTab = btn.getAttribute('data-tab') || 'routes';
+    render();
+  } else if (action === 'bf-promote') {
+    const discId = btn.getAttribute('data-id');
+    state.bfPromoting = true;
+    render();
+    try {
+      const res = await api('POST', '/api/v1/brownfield-discoveries/' + encodeURIComponent(discId) + '/promote', {
+        idempotent: true,
+        body: { createArchitectureArtifact: true, requirementLimit: 5 },
+      });
+      state.bfPromoting = false;
+      pushToast('ok', 'Promoted to Project', res.requirementsCreated + ' requirement(s) created' + (res.artifactCreated ? ' + architecture blueprint artifact' : '') + '.');
+      await Promise.all([loadBrownfieldDiscoveries(), loadSummary()]);
+      render();
+    } catch (err) {
+      state.bfPromoting = false;
+      handleApiError(err, 'Promotion Failed');
+      render();
+    }
+  } else if (action === 'bf-send-to-qa') {
+    const sIdx = Number(btn.getAttribute('data-idx') || 0);
+    const active = (state.bfDiscoveries || []).find(function (x) { return x.id === state.selectedBfId; }) || state.bfDiscoveries[0];
+    const sc = active && active.qaScenarios ? active.qaScenarios[sIdx] : null;
+    if (sc) {
+      state.qaDraft = Object.assign({}, state.qaDraft, {
+        title: sc.title,
+        targetUrl: active.targetUrl,
+        intentPrompt: sc.intent,
+      });
+      await navigate('qa');
+    }
+  } else if (action === 'open-new-incident') {
+    state.modal = { type: 'new-incident' };
+    render();
+  } else if (action === 'incident-status') {
+    const incId = btn.getAttribute('data-id');
+    const nextStatus = btn.getAttribute('data-status');
+    try {
+      await api('PATCH', '/api/v1/monitoring/incidents/' + encodeURIComponent(incId), {
+        body: { status: nextStatus },
+      });
+      pushToast('ok', 'Incident Updated', 'Status → ' + humanizeEnum(nextStatus));
+      await loadMonitoring();
+      render();
+    } catch (err) {
+      handleApiError(err);
+    }
+  } else if (action === 'incident-to-qa') {
+    const incId = btn.getAttribute('data-id');
+    const ov = state.monitoringOverview;
+    const inc = ov && Array.isArray(ov.incidents) ? ov.incidents.find(function (x) { return x.id === incId; }) : null;
+    if (inc) {
+      state.qaDraft = Object.assign({}, state.qaDraft, {
+        title: 'Regression: ' + inc.code + ' — ' + inc.title,
+        targetUrl: 'http://127.0.0.1:3001/#monitoring',
+        intentPrompt: 'Reproduce and guard against incident ' + inc.code + ' (' + inc.errorSignature + ') on service ' + inc.serviceName + '. Verify error rate recovers below SLO and fallback banner renders cleanly.',
+        linkedRequirementId: inc.linkedRequirementId || '',
+      });
+      pushToast('info', 'Pre-filled QA Regression', inc.code + ' loaded into QA Behavior Studio.');
+      await navigate('qa');
+    }
+  } else if (action === 'sec-stride-filter') {
+    state.secStrideFilter = btn.getAttribute('data-stride') || 'all';
+    render();
+  } else if (action === 'sec-sort') {
+    state.secSortBy = btn.getAttribute('data-sort') === 'cvss' ? 'cvss' : 'control';
+    render();
   } else if (action === 'open-new-project') {
     state.modal = { type: 'new-project' };
     render();
@@ -3864,6 +4486,8 @@ async function linkArtifactReq(artId, reqId, ver) {
   }
 }
 
+${renderDiagramsClientHelpersJs()}
+${renderViewsV2ClientJs()}
 void bootstrap();
 `;
 }

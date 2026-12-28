@@ -70,6 +70,21 @@ beforeAll(async () => {
       },
     }),
     healthController: new HealthController(),
+    enterpriseV2Controller: {
+      canProvisionTenant: () => false,
+      downloadExecutiveReportPdf: async () => {
+        const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n', 'latin1');
+        return {
+          status: 200,
+          rawBody: pdf,
+          headers: {
+            'content-type': 'application/pdf',
+            'content-disposition': 'attachment; filename="executive-report.pdf"',
+            'content-length': String(pdf.length),
+          },
+        };
+      },
+    } as never,
     allowedOrigins: [],
   });
   apiServer.listen(0, '127.0.0.1');
@@ -125,8 +140,8 @@ describe('web console & BFF proxy', () => {
     sandbox.globalThis = sandbox;
     vm.runInNewContext(manualCode, sandbox);
     const manualObj = sandbox.__DOCTEST_MANUAL__ as { en: { chapters: unknown[] }; id: { chapters: unknown[] } };
-    expect(manualObj.en.chapters).toHaveLength(7);
-    expect(manualObj.id.chapters).toHaveLength(7);
+    expect(manualObj.en.chapters).toHaveLength(8);
+    expect(manualObj.id.chapters).toHaveLength(8);
 
     const js = await fetch(`${webUrl}/assets/app.js`);
     expect(js.status).toBe(200);
@@ -160,5 +175,16 @@ describe('web console & BFF proxy', () => {
     });
     expect(created.status).toBe(201);
     expect(await created.json()).toMatchObject({ name: 'BFF Project' });
+
+    const pdfRes = await fetch(`${webUrl}/api/v1/projects/${projectId}/executive-report.pdf`, {
+      headers: { cookie: `doctest_web_session=${sessionToken}` },
+    });
+    expect(pdfRes.status).toBe(200);
+    expect(pdfRes.headers.get('content-type')).toBe('application/pdf');
+    expect(pdfRes.headers.get('content-disposition')).toBe('attachment; filename="executive-report.pdf"');
+    const pdfBuf = Buffer.from(await pdfRes.arrayBuffer());
+    expect(pdfRes.headers.get('content-length')).toBe(String(pdfBuf.length));
+    expect(pdfBuf.subarray(0, 8).toString('latin1')).toBe('%PDF-1.4');
+    expect(pdfBuf.toString('latin1')).toContain('%%EOF');
   });
 });

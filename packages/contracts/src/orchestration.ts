@@ -192,6 +192,9 @@ export const SecurityProbeResultSchema = z.strictObject({
   owaspRef: z.string().min(1).max(80),
   outcome: SecurityProbeOutcomeSchema,
   detail: z.string().min(1).max(400),
+  strideCategory: z.string().min(1).max(60).optional(),
+  cvssScore: z.number().min(0).max(10).optional(),
+  remediationHint: z.string().min(1).max(240).optional(),
 });
 export type SecurityProbeResult = z.infer<typeof SecurityProbeResultSchema>;
 

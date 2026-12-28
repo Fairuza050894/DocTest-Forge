@@ -14,6 +14,7 @@ import { SourceController } from '../sources/source.controller.js';
 import { RequirementsController } from '../requirements/requirements.controller.js';
 import { DesignTraceabilityController } from '../design-traceability/design-traceability.controller.js';
 import { OrchestrationController } from '../orchestration/orchestration.controller.js';
+import { EnterpriseV2Controller } from '../enterprise-v2/enterprise-v2.controller.js';
 import {
   ApiError,
   IdempotencyConflictError,
@@ -42,6 +43,7 @@ export interface ApiServerOptions {
   requirementsController?: RequirementsController;
   designTraceabilityController?: DesignTraceabilityController;
   orchestrationController?: OrchestrationController;
+  enterpriseV2Controller?: EnterpriseV2Controller;
   auditController?: AuditController;
   healthController?: HealthController;
   onSourceUploaded?: (info: {
@@ -138,7 +140,7 @@ export function createApiServer(options: ApiServerOptions): Server {
         csrfToken,
         idempotencyKey: firstHeader(request.headers['idempotency-key']),
       });
-      writeJson(response, result.status, result.body, { ...headers, ...result.headers });
+      writeResponse(response, result.status, result.body, result.rawBody, { ...headers, ...result.headers });
     } catch (error) {
       const rendered = toErrorResponse(error);
       writeJson(response, rendered.status, rendered.body, headers);
@@ -169,6 +171,7 @@ export function createApiServer(options: ApiServerOptions): Server {
   }): Promise<{
     status: number;
     body?: unknown;
+    rawBody?: Buffer;
     headers?: Record<string, string>;
   }> {
     const request = {
@@ -207,6 +210,112 @@ export function createApiServer(options: ApiServerOptions): Server {
         return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route not found' } } };
       }
       return options.demoAuthController.createSession(input.body);
+    }
+    if (input.pathname === '/api/v1/tenants' && input.method === 'POST') {
+      if (!options.enterpriseV2Controller || !options.enterpriseV2Controller.canProvisionTenant()) {
+        return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Route not found' } } };
+      }
+      const cookieHeader = firstHeader(request.headers.cookie);
+      if (cookieHeader && cookieHeader.includes('__Host-doctest_session=')) {
+        const context = await options.authController.authenticate(request);
+        options.authController.assertCsrf(request, context);
+      }
+      return options.enterpriseV2Controller.provisionTenant(input.body);
+    }
+    const projectQaMatch = /^\/api\/v1\/projects\/([^/]+)\/qa-journeys$/.exec(input.pathname);
+    if (projectQaMatch && options.enterpriseV2Controller) {
+      const context = await options.authController.authenticate(request);
+      const projectId = decodeURIComponent(projectQaMatch[1]!);
+      if (input.method === 'POST') {
+        options.authController.assertCsrf(request, context);
+        return runIdempotent(
+          {
+            ...input,
+            idempotencyKey: input.idempotencyKey
+              ? scopeIdempotencyKey(`${context.session.tenantId}:${context.session.userId}`, input.idempotencyKey)
+              : undefined,
+          },
+          () => options.enterpriseV2Controller!.createQaJourney(projectId, input.body, context),
+        );
+      }
+      if (input.method === 'GET') {
+        return options.enterpriseV2Controller.listQaJourneys(projectId, input.query, context);
+      }
+    }
+    const projectBrownfieldMatch = /^\/api\/v1\/projects\/([^/]+)\/brownfield-discoveries$/.exec(input.pathname);
+    if (projectBrownfieldMatch && options.enterpriseV2Controller) {
+      const context = await options.authController.authenticate(request);
+      const projectId = decodeURIComponent(projectBrownfieldMatch[1]!);
+      if (input.method === 'POST') {
+        options.authController.assertCsrf(request, context);
+        return runIdempotent(
+          {
+            ...input,
+            idempotencyKey: input.idempotencyKey
+              ? scopeIdempotencyKey(`${context.session.tenantId}:${context.session.userId}`, input.idempotencyKey)
+              : undefined,
+          },
+          () => options.enterpriseV2Controller!.createBrownfieldDiscovery(projectId, input.body, context),
+        );
+      }
+      if (input.method === 'GET') {
+        return options.enterpriseV2Controller.listBrownfieldDiscoveries(projectId, input.query, context);
+      }
+    }
+    const brownfieldPromoteMatch = /^\/api\/v1\/brownfield-discoveries\/([^/]+)\/promote$/.exec(input.pathname);
+    if (brownfieldPromoteMatch && options.enterpriseV2Controller && input.method === 'POST') {
+      const context = await options.authController.authenticate(request);
+      options.authController.assertCsrf(request, context);
+      const discoveryId = decodeURIComponent(brownfieldPromoteMatch[1]!);
+      return runIdempotent(
+        {
+          ...input,
+          idempotencyKey: input.idempotencyKey
+            ? scopeIdempotencyKey(`${context.session.tenantId}:${context.session.userId}`, input.idempotencyKey)
+            : undefined,
+        },
+        () => options.enterpriseV2Controller!.promoteBrownfieldDiscovery(discoveryId, input.body, context),
+      );
+    }
+    const projectMonitoringMatch = /^\/api\/v1\/projects\/([^/]+)\/monitoring$/.exec(input.pathname);
+    if (projectMonitoringMatch && options.enterpriseV2Controller && input.method === 'GET') {
+      const context = await options.authController.authenticate(request);
+      const projectId = decodeURIComponent(projectMonitoringMatch[1]!);
+      return options.enterpriseV2Controller.getProjectMonitoring(projectId, context);
+    }
+    const projectMonitoringIncidentsMatch = /^\/api\/v1\/projects\/([^/]+)\/monitoring\/incidents$/.exec(input.pathname);
+    if (projectMonitoringIncidentsMatch && options.enterpriseV2Controller && input.method === 'POST') {
+      const context = await options.authController.authenticate(request);
+      options.authController.assertCsrf(request, context);
+      const projectId = decodeURIComponent(projectMonitoringIncidentsMatch[1]!);
+      return runIdempotent(
+        {
+          ...input,
+          idempotencyKey: input.idempotencyKey
+            ? scopeIdempotencyKey(`${context.session.tenantId}:${context.session.userId}`, input.idempotencyKey)
+            : undefined,
+        },
+        () => options.enterpriseV2Controller!.createTelemetryIncident(projectId, input.body, context),
+      );
+    }
+    const monitoringIncidentMatch = /^\/api\/v1\/monitoring\/incidents\/([^/]+)$/.exec(input.pathname);
+    if (monitoringIncidentMatch && options.enterpriseV2Controller && input.method === 'PATCH') {
+      const context = await options.authController.authenticate(request);
+      options.authController.assertCsrf(request, context);
+      const incidentId = decodeURIComponent(monitoringIncidentMatch[1]!);
+      return options.enterpriseV2Controller.updateTelemetryIncident(incidentId, input.body, context);
+    }
+    const docPublicationPdfMatch = /^\/api\/v1\/documentation-publications\/([^/]+)\/pdf$/.exec(input.pathname);
+    if (docPublicationPdfMatch && options.enterpriseV2Controller && input.method === 'GET') {
+      const context = await options.authController.authenticate(request);
+      const publicationId = decodeURIComponent(docPublicationPdfMatch[1]!);
+      return options.enterpriseV2Controller.downloadPublicationPdf(publicationId, context);
+    }
+    const execReportPdfMatch = /^\/api\/v1\/projects\/([^/]+)\/executive-report\.pdf$/.exec(input.pathname);
+    if (execReportPdfMatch && options.enterpriseV2Controller && input.method === 'GET') {
+      const context = await options.authController.authenticate(request);
+      const projectId = decodeURIComponent(execReportPdfMatch[1]!);
+      return options.enterpriseV2Controller.downloadExecutiveReportPdf(projectId, context);
     }
     const projectSourcesMatch = /^\/api\/v1\/projects\/([^/]+)\/sources$/.exec(input.pathname);
     if (projectSourcesMatch && options.sourceController) {
@@ -550,6 +659,24 @@ async function readJsonBody(request: IncomingMessage, limit: number): Promise<un
 
 function firstHeader(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
+}
+
+function writeResponse(
+  response: ServerResponse,
+  status: number,
+  body: unknown,
+  rawBody: Buffer | undefined,
+  headers: Record<string, string>,
+): void {
+  if (rawBody !== undefined) {
+    response.writeHead(status, {
+      ...headers,
+      'content-length': rawBody.length.toString(),
+    });
+    response.end(rawBody);
+    return;
+  }
+  writeJson(response, status, body, headers);
 }
 
 function writeJson(

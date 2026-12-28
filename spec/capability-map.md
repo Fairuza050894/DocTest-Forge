@@ -1,23 +1,25 @@
-# Capability Map: DocTest Forge V1
+# Capability Map: DocTest Forge V2
 
-Status: proposed for stakeholder review
+Status: active enterprise V2 baseline (aligned with engineering controls without claiming certification or legal compliance)
 
-DocTest Forge is a multi-tenant enterprise web platform that turns authorized business and system sources into traceable documentation, design artifacts, test assets, execution evidence, UAT/release outputs, and auditable user manuals. The product supports greenfield and authorized brownfield work. A claim without evidence is never presented as verified fact.
+DocTest Forge is a multi-tenant enterprise web platform that turns authorized business and system sources into traceable documentation, visual architecture diagrams, human-behavior QA journeys, attested brownfield blueprints, native PDF 1.4 reports, non-destructive security assessments, post-deploy APM telemetry, UAT/release outputs, and auditable user manuals. A claim without cryptographic evidence is never presented as verified fact.
 
 | Module ID | Responsibility | Depends on |
 |---|---|---|
-| `identity-access` | SSO, session, MFA delegation, roles, permissions, authorization policy | — |
-| `tenant-project` | Tenant, workspace, project, membership, quotas, lifecycle scope | `identity-access` |
-| `intake-evidence` | Source ingestion, parsing, chunks, provenance, evidence links, source hashes | `tenant-project` |
-| `requirements-docs` | Claims, BRD, PRD, SRS, requirement linting, review, approval, baselines | `intake-evidence` |
-| `design-traceability` | Architecture, flows, ERD/DDL, API drafts, test strategy, scenarios, cases, RTM | `requirements-docs` |
-| `test-orchestration` | Scripts, suites, pipeline runs, stages, isolated execution, result/evidence capture, gates | `design-traceability` |
-| `uat-release-manual` | UAT sessions/reports, release notes, manuals, screenshots, stale-manual detection | `test-orchestration` |
-| `principal-documentation` | Bilingual dossiers (`srs_dossier`, `api_arch_handbook`, `operations_runbook`, `release_manual`), manifest SHA-256 drift detection (`inSync`), publication lifecycle | `requirements-docs`, `design-traceability`, `test-orchestration` |
-| `red-team-security` | Offensive assessment profiles, live control probes, OWASP/CWE findings (`RT-###`), remediation & retest closure lifecycle, security posture | `identity-access`, `design-traceability` |
-| `brownfield-discovery` | Authorized web, mobile, repository, and read-only database discovery | `tenant-project`, `intake-evidence` |
-| `accuracy-governance` | Confidence, sampling, accuracy audits, golden datasets, quality gates, known gaps | `requirements-docs`, `test-orchestration` |
-| `platform-operations` | Audit chain, manifests, integrations, notifications, observability, retention/export/delete | All modules through explicit contracts |
+| `identity-access` | SSO (`jose` OIDC/SAML), `__Host-doctest_session` server sessions, HMAC CSRF, 12 fixed roles, 29 canonical permissions, authorization policy | — |
+| `tenant-project` | Tenant, workspace, project, membership, quotas, lifecycle scope, **dynamic Tenant Provisioning** (`POST /api/v1/tenants`, global `tenant_registry` lookup, 12 personas, genesis audit `#1`, baseline APM services) | `identity-access` |
+| `intake-evidence` | Source ingestion (25 MiB cap), byte-offset chunks, SHA-256 provenance, evidence links, Legal Hold (`409 LEGAL_HOLD_ACTIVE`) | `tenant-project` |
+| `requirements-docs` | Claims, ISO 29148 requirements, optimistic versioning (`expectedVersion`), lifecycle state machine, chunk citations | `intake-evidence` |
+| `design-traceability` | 7-kind engineering/QA studio, bidirectional RTM, stale detection, **C4/ERD Visual Architecture Diagrams** (C4 Context/Container SVG, PostgreSQL 17 Forced-RLS ERD SVG, live DDL→ERD parser, Zero-Trust Sequence SVG, `.svg` export) | `requirements-docs` |
+| `qa-human-behavior-studio` | **QA Human-Behavior Automation Studio** (`#qa`, natural-language intent, WPM/dwell/jitter/network personas, 6-step visual filmstrip, self-healing semantic selectors with confidence %, Playwright `.spec.ts` export) | `requirements-docs`, `design-traceability` |
+| `brownfield-discovery` | **Authorized Brownfield URL Discovery** (`#brownfield`, mandatory `ownershipAttested = true`, strict SSRF private/metadata IP blocklist, optional single safe passive `GET` strictly to self-sandbox `:3001`, 4-tab blueprint explorer, 1-click promote to requirements & architecture artifact) | `tenant-project`, `intake-evidence`, `requirements-docs`, `design-traceability` |
+| `principal-documentation` | Bilingual dossiers (`srs_dossier`, `api_arch_handbook`, `operations_runbook`, `release_manual`), manifest SHA-256 drift detection (`inSync`), publication lifecycle, **Native PDF 1.4 Export** (pure-TS zero-dependency `%PDF-1.4` engine for dossiers and executive boardroom reports) | `requirements-docs`, `design-traceability`, `test-orchestration` |
+| `red-team-security` | **12-Probe Defensive Security** (`#security`, strictly non-destructive probes `RLS-01`..`FIND-12` mapped to STRIDE, OWASP ASVS v4 L2 / API Top 10, CVSS v4.0 risk indicators, zero exploit payloads), `RT-###` finding triage & retest closure lifecycle | `identity-access`, `design-traceability`, `brownfield-discovery`, `principal-documentation` |
+| `test-orchestration` | Test scripts, suites, 5-point pre-flight, ISO 25010 quality gates, immutable `TestRun.evidenceDigest` manifests | `design-traceability`, `qa-human-behavior-studio` |
+| `uat-release-manual` | Segregated digest-bound UAT sign-offs, release notes, bilingual 8-chapter interactive manual (`#manual`, EN/ID), stale-manual detection | `test-orchestration`, `principal-documentation` |
+| `post-deploy-monitoring` | **Post-Deploy APM Monitoring** (`#monitoring`, Datadog-style Golden Signals, 24-interval throughput/error & p50/p95/p99 latency charts, service health matrix, traced incidents linked to `REQ-ID`, simulate/mitigate/resolve loop, 1-click QA regression journey) | `test-orchestration`, `qa-human-behavior-studio`, `requirements-docs` |
+| `accuracy-governance` | Confidence scores, evidence coverage metrics, stale-trace audits, modeled 11→1 ROI benchmarks, known gaps & honest limitations | `requirements-docs`, `test-orchestration`, `qa-human-behavior-studio` |
+| `platform-operations` | Append-only SHA-256 audit hash chain (`AuditVerifier`), manifests, integrations, observability, retention/export/delete boundaries | All modules through explicit contracts |
 
 ## Dependency direction
 
@@ -25,10 +27,10 @@ Dependencies point toward foundational modules. Modules must not import implemen
 
 ## Build order
 
-`identity-access` → `tenant-project` → `intake-evidence` → `requirements-docs` → `design-traceability` → `test-orchestration` → `uat-release-manual`.
+`identity-access` → `tenant-project` (incl. `POST /api/v1/tenants`) → `intake-evidence` → `requirements-docs` → `design-traceability` (incl. C4/ERD SVG + DDL→ERD parser) → `qa-human-behavior-studio` & `test-orchestration` → `uat-release-manual`.
 
-`brownfield-discovery`, `accuracy-governance`, `principal-documentation`, and `red-team-security` join after the foundational contracts exist. `platform-operations` is established incrementally as a cross-cutting boundary, starting with audit integrity in Phase 0.
+`brownfield-discovery`, `principal-documentation` (incl. pure-TS `%PDF-1.4` export), `red-team-security` (12 non-destructive defensive probes), `post-deploy-monitoring` (APM Golden Signals & incidents), and `accuracy-governance` build on those foundational contracts. `platform-operations` anchors cross-cutting audit integrity and operational boundaries.
 
-## V1 boundary
+## V1 → V2 boundary
 
-Phase 0 establishes identity, project scope, RBAC, audit integrity, API contracts, deployment skeleton, and CI. Later phases implement the product modules in the order above. Full mobile analysis, full test-engine integration, and production-grade disaster recovery are not Phase 0 deliverables.
+Phase 0 established identity, project scope, RBAC, audit integrity, API contracts, deployment skeleton, and CI. V1 delivered intake, ISO 29148 requirements, 7-kind design/RTM, Principal Documentation, 6-probe security, orchestration, and UAT. V2 expands across 13 sidebar modules (`00`–`12`) adding dynamic tenant provisioning, C4/ERD diagrams + live DDL→ERD parser, QA human-behavior automation studio, SSRF-governed brownfield discovery, pure-TS `%PDF-1.4` export, 12-probe defensive security (`RLS-01`..`FIND-12`), and Datadog-style post-deploy APM monitoring. QA filmstrips and APM telemetry run as deterministic built-in simulations rather than outbound Chromium clusters or external APM agents; external vendor domains are never actively probed.

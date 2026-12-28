@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { migrate } from './migrate.js';
 import { seedSystemRoles, type SystemRole } from './seed.js';
+import { seedEnterpriseDemoDataV2 } from './demo-seed-v2.js';
 
 export const DEMO_TENANT_IDS = [
   '10000000-0000-4000-8000-000000000001',
@@ -1394,6 +1395,8 @@ export async function seedEnterpriseDemoData(pool: Pool): Promise<void> {
       client.release();
     }
   }
+
+  await seedEnterpriseDemoDataV2(pool);
 }
 
 async function upsertTenantUsersAndMemberships(

@@ -2,15 +2,24 @@
 
 Multi-tenant enterprise platform for traceable documentation-to-test automation.
 Includes tenant/workspace/project RBAC (**12 fixed roles, 29 permissions**, adding
-**Principal Documentation** and **Red Team Penetration Testing**), source intake
-and SHA-256 provenance verification, requirements authoring with evidence
-citations, 7-kind design and test traceability with live RTM staleness
-detection, auto-compiled bilingual documentation dossiers with manifest drift
-detection, offensive Red Team security probe campaigns and finding triage,
-an interactive live test orchestration cockpit with ISO 25010 quality gates,
-segregated UAT release sign-offs, tamper-evident SHA-256 audit hash chains,
-OpenAPI 3.1 contracts, and a bilingual (English / Bahasa Indonesia) boardroom
-web console with an in-platform 7-chapter manual.
+**Principal Documentation** and **Red Team Penetration Testing**), dynamic
+tenant provisioning (`POST /api/v1/tenants`), source intake and SHA-256
+provenance verification, requirements authoring with evidence citations,
+7-kind design and test traceability with visual **C4 / PostgreSQL 17 ERD /
+Zero-Trust Sequence** SVG diagrams (+ live DDL-to-ERD parser) and live RTM
+staleness detection, **QA Human-Behavior Automation Studio** with 6-step visual
+filmstrip, self-healing semantic selectors and Playwright `.spec.ts` export,
+**Authorized Brownfield URL Discovery** with mandatory ownership attestation
+and strict SSRF private/metadata IP blocklist, auto-compiled bilingual
+documentation dossiers with native **zero-dependency `%PDF-1.4` export** and
+manifest drift detection, **12-probe defensive security assessment**
+(`RLS-01`..`FIND-12`) mapped to STRIDE / OWASP ASVS v4 L2 / API Top 10 /
+CVSS v4.0 risk indicators, an interactive live test orchestration cockpit with
+ISO 25010 quality gates, segregated UAT release sign-offs, **Datadog-style
+post-deploy APM monitoring** with incident triage and 1-click QA regression
+generation, tamper-evident SHA-256 audit hash chains, OpenAPI 3.1 contracts,
+and a bilingual (English / Bahasa Indonesia) boardroom web console with an
+in-platform **8-chapter manual** across **13 sidebar modules (`00`–`12`)**.
 
 ## Live Local Console
 
@@ -25,11 +34,12 @@ NODE_ENV=development ENABLE_DEMO_MODE=true PORT=3100 DATABASE_URL=postgresql://d
 PORT=3001 API_BASE_URL=http://127.0.0.1:3100 node dist/bundles/web.mjs
 ```
 
-Open `http://localhost:3001` to explore the 3 seeded enterprise tenants, switch
-across all **12 role personas**, inspect the **11 → 1 tool consolidation**
-benchmark (`87.3%` illustrative modeled average effort reduction across all
-roles), walk through the **QRIS Cross-Border Instant Settlement v2.4** A–I case
-study, and read the built-in bilingual platform manual.
+Open `http://localhost:3001` to explore the 3 seeded enterprise tenants (or
+provision a new isolated tenant via `+`), switch across all **12 role personas**,
+inspect the **11 → 1 tool consolidation** benchmark (`87.3%` illustrative modeled
+average effort reduction across all roles), walk through the **QRIS Cross-Border
+Instant Settlement v2.4** A–K case study, export native `.pdf` boardroom packs,
+and read the built-in 8-chapter bilingual platform manual.
 
 ## Requirements
 

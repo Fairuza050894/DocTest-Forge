@@ -8,4 +8,5 @@ export * from './intake.js';
 export * from './requirements.js';
 export * from './traceability.js';
 export * from './orchestration.js';
+export * from './enterprise-v2.js';
 export * from './health.js';
