@@ -939,7 +939,7 @@ const MANUAL_CONTENT: { en: ManualLocale; id: ManualLocale } = {
             heading: 'Forensic Artifact Kinds, Presets & Mandatory Attestation',
             body: 'DocTest Forge strictly prohibits unauthorized scanning or active probing of external vendor domains. Every discovery request (POST /api/v1/projects/{projectId}/brownfield-discoveries) requires ownershipAttested = true (enforced in Zod and PostgreSQL CHECK ownership_attested = true), a written attestationNote (5–500 chars), authMode, and optional artifactKind (url_only, html_dom, har_trace, openapi_spec, curl_script, or live_sandbox_crawl). Three built-in forensic case presets cover typical handover audits:',
             bullets: [
-              'Self-Sandbox (:3001) (live_sandbox_crawl): Single safe passive GET inspection strictly limited to http://127.0.0.1:3001 or http://localhost:3001.',
+              'Self-Sandbox (:3001) & Authorized Public HTTPS (live_sandbox_crawl): Runs 2-stage static SPA bundle deconstruction plus the 2-Tier Authenticated Multi-Route Explorer (Headless Chrome CDP with automatic pure-Node HTTP cookie-jar fallback). Supports ephemeral zero-persistence login (form_login, cookie_header, bearer_token) or credential-free public + protected auth-guard verification.',
               'Legacy HTML/JS (No Docs) (html_dom): Analyzes pasted PHP/jQuery markup containing localStorage JWT storage, inline onclick handlers (#btn_kirim_2), missing CSRF tokens, and unlabelled inputs.',
               'Sloppy Vendor HAR (har_trace): Audits captured HAR JSON surfacing slow unindexed endpoints (1,840 ms), wildcard CORS, missing Idempotency-Key headers, and HTTP 200 responses leaking SQLSTATE[23505] errors.',
             ],
@@ -952,9 +952,9 @@ const MANUAL_CONTENT: { en: ManualLocale; id: ManualLocale } = {
               rows: [
                 ['Cloud Metadata Endpoints', '169.254.169.254, metadata.google.internal', 'Blocked (SSRF deny list)'],
                 ['Private LAN / Carrier NAT', '10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10', 'Blocked (SSRF deny list)'],
-                ['Loopback / Arbitrary Ports', '127.0.0.1:<other>, ::1, file://, gopher://', 'Blocked except exact self-sandbox :3001'],
-                ['External Vendor Domains', 'https://vendor.example.com', 'Zero active probing; passive artifact X-Ray only'],
-                ['Self-Sandbox Allowlist', 'http://127.0.0.1:3001 · http://localhost:3001', 'Single safe passive GET allowed for header inspection'],
+                ['Loopback / Arbitrary Ports', '127.0.0.1:<other>, ::1, file://, gopher://', 'Blocked except explicit self-sandbox/allowlisted origins'],
+                ['External Authorized HTTPS', 'https://sandbox.company.co.id', 'DNS-verified public crawl + CDP Fetch.enable SSRF sub-request interception; single-attempt ephemeral auth only (never guesses credentials or bypasses CAPTCHA)'],
+                ['Self-Sandbox Allowlist', 'http://127.0.0.1:3001 · http://localhost:3001', 'Full Headless Chrome CDP + HTTP fallback exploration allowed'],
               ],
             },
           },
@@ -1372,7 +1372,7 @@ curl -sS -X POST "http://127.0.0.1:3100/api/v1/projects/<PROJECT_UUID>/brownfiel
             heading: 'Jenis Artefak Forensik, Preset & Atestasi Wajib',
             body: 'DocTest Forge melarang tegas pemindaian tanpa izin maupun probe aktif ke domain vendor eksternal. Setiap permintaan (POST /api/v1/projects/{projectId}/brownfield-discoveries) mewajibkan ownershipAttested = true (Zod + CHECK PostgreSQL ownership_attested = true), catatan attestationNote (5–500 karakter), authMode, serta artifactKind opsional (url_only, html_dom, har_trace, openapi_spec, curl_script, atau live_sandbox_crawl). Tiga preset forensik mencakup kasus audit umum:',
             bullets: [
-              'Self-Sandbox (:3001) (live_sandbox_crawl): Satu inspeksi GET pasif aman terbatas ketat pada http://127.0.0.1:3001 atau http://localhost:3001.',
+              'Self-Sandbox (:3001) & HTTPS Publik Terotorisasi (live_sandbox_crawl): Menjalankan dekonstruksi bundel SPA statis 2-tahap plus Mesin Eksplorasi Multi-Rute Terautentikasi 2-Tier (Headless Chrome CDP dengan fallback cookie-jar HTTP Node murni). Mendukung login ephemeral zero-persistence (form_login, cookie_header, bearer_token) atau verifikasi auth-guard publik tanpa kredensial.',
               'HTML/JS Warisan (Tanpa Dok) (html_dom): Menganalisis markup PHP/jQuery tempelan yang memuat localStorage JWT, onclick inline (#btn_kirim_2), tanpa token CSRF, dan input tanpa label.',
               'HAR Vendor Bermasalah (har_trace): Mengaudit rekaman HAR JSON yang mengungkap titik akhir lambat tanpa indeks (1.840 md), CORS wildcard, ketiadaan Idempotency-Key, dan HTTP 200 yang membocorkan SQLSTATE[23505].',
             ],
@@ -1385,9 +1385,9 @@ curl -sS -X POST "http://127.0.0.1:3100/api/v1/projects/<PROJECT_UUID>/brownfiel
               rows: [
                 ['Titik Akhir Metadata Awan', '169.254.169.254, metadata.google.internal', 'Diblokir (daftar tolak SSRF)'],
                 ['LAN Privat / Carrier NAT', '10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10', 'Diblokir (daftar tolak SSRF)'],
-                ['Loopback / Port Sembarang', '127.0.0.1:<lain>, ::1, file://, gopher://', 'Diblokir kecuali self-sandbox tepat :3001'],
-                ['Domain Vendor Eksternal', 'https://vendor.example.com', 'Nol probe aktif; hanya X-Ray artefak pasif'],
-                ['Daftar Izin Self-Sandbox', 'http://127.0.0.1:3001 · http://localhost:3001', 'Satu GET pasif aman diizinkan untuk inspeksi header'],
+                ['Loopback / Port Sembarang', '127.0.0.1:<lain>, ::1, file://, gopher://', 'Diblokir kecuali self-sandbox/allowlist eksplisit'],
+                ['HTTPS Eksternal Terotorisasi', 'https://sandbox.company.co.id', 'Crawl publik terverifikasi DNS + intersepsi sub-request SSRF Fetch.enable CDP; login ephemeral 1-percobaan saja (tanpa tebakan sandi atau bypass CAPTCHA)'],
+                ['Daftar Izin Self-Sandbox', 'http://127.0.0.1:3001 · http://localhost:3001', 'Eksplorasi penuh Headless Chrome CDP + fallback HTTP diizinkan'],
               ],
             },
           },

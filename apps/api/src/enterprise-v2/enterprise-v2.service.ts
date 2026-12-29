@@ -35,6 +35,7 @@ import {
   type BrownfieldDiscoveryPage,
   type BrownfieldDomElement,
   type BrownfieldForensics,
+  type AuthExplorationSummary,
   type BrownfieldHandoverScorecard,
   type BrownfieldHandoverVerdict,
   type BrownfieldHeaderCheck,
@@ -75,6 +76,7 @@ import { AUTHORIZATION_ROLES } from '@doctest-forge/identity-access';
 import type { ProjectService } from '@doctest-forge/tenant-project';
 import { ApiError, ConflictError } from '../common/error-filter.js';
 import { generateEnterprisePdf, markdownToPdfSections, type PdfSection } from '../common/pdf-generator.js';
+import { runAuthenticatedExploration, type AuthenticatedExplorationOutput } from './headless-browser-runner.js';
 
 export class EnterpriseV2NotFoundError extends Error {
   constructor(message = 'Resource not found') {
@@ -920,6 +922,86 @@ function buildLocatorMatrix(opts: {
       status: opts.cssBrittle ? 'brittle_broken' : 'fallback_ready',
     },
   ];
+}
+
+function buildSubRequestValidator(
+  targetUrlObj: URL,
+  allowedLoopbackOrigins?: readonly string[],
+): (urlStr: string) => Promise<boolean> {
+  const isTargetLoopback = isAllowedLoopbackTarget(targetUrlObj, allowedLoopbackOrigins);
+  const effectiveLoopback = isTargetLoopback
+    ? allowedLoopbackOrigins
+    : undefined;
+  const dnsCache = new Map<string, boolean>();
+  return async (urlStr: string): Promise<boolean> => {
+    try {
+      const { parsed } = validateBrownfieldUrl(urlStr, effectiveLoopback);
+      if (!isTargetLoopback && isAllowedLoopbackTarget(parsed, undefined)) {
+        return false;
+      }
+      const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+      const cached = dnsCache.get(host);
+      if (cached !== undefined) return cached;
+      if (isTargetLoopback && isAllowedLoopbackTarget(parsed, effectiveLoopback)) {
+        dnsCache.set(host, true);
+        return true;
+      }
+      const dnsCheck = await assertPublicDns(parsed, effectiveLoopback);
+      const ok = !dnsCheck.dnsUnresolved;
+      if (ok) dnsCache.set(host, true);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+}
+
+function buildLoginSpecPreamble(
+  strategy: string | undefined,
+  loginUrl: string,
+  authSummary?: AuthExplorationSummary,
+): string[] {
+  if (!strategy || strategy === 'none') return [];
+  const escapedLogin = loginUrl.replace(/'/g, "\\'");
+  if (strategy === 'form_login') {
+    return [
+      `  // Zero-persistence ephemeral login (supply credentials via env vars in CI)`,
+      `  const sandboxUser = process.env.SANDBOX_USER ?? '';`,
+      `  const sandboxPass = process.env.SANDBOX_PASSWORD ?? '';`,
+      `  await page.goto('${escapedLogin}', { waitUntil: 'domcontentloaded' });`,
+      `  if (sandboxUser && sandboxPass) {`,
+      `    await page.locator('#username, input[autocomplete="username"], input[name*="user" i], input[type="email"]').first().fill(sandboxUser);`,
+      `    await page.locator('#password, input[type="password"]').first().fill(sandboxPass);`,
+      `    await page.locator('button[type="submit"], input[type="submit"]').first().click();`,
+      `    await page.waitForTimeout(1500);`,
+      `  }`,
+    ];
+  }
+  if (strategy === 'bearer_token') {
+    return [
+      `  // Zero-persistence Bearer auth (origin-scoped via route interception)`,
+      `  const bearer = process.env.SANDBOX_BEARER_TOKEN ?? '';`,
+      `  if (bearer) {`,
+      `    await page.route(new URL('${escapedLogin}').origin + '/**', async (route) => {`,
+      `      const headers = { ...route.request().headers(), authorization: 'Bearer ' + bearer };`,
+      `      await route.continue({ headers });`,
+      `    });`,
+      `  }`,
+    ];
+  }
+  if (strategy === 'cookie_header') {
+    return [
+      `  // Zero-persistence session cookie injection (set SANDBOX_COOKIE_HEADER in CI)`,
+      `  const cookieRaw = process.env.SANDBOX_COOKIE_HEADER ?? '';`,
+      `  if (cookieRaw) {`,
+      `    const origin = new URL('${escapedLogin}').origin;`,
+      `    const cookies = cookieRaw.split(';').map((p) => { const i = p.indexOf('='); return i > 0 ? { name: p.slice(0, i).trim(), value: p.slice(i + 1).trim(), url: origin } : null; }).filter((x): x is { name: string; value: string; url: string } => Boolean(x));`,
+      `    if (cookies.length > 0) await page.context().addCookies(cookies);`,
+      `  }`,
+    ];
+  }
+  void authSummary;
+  return [];
 }
 
 function buildQaSimulation(input: CreateQaJourneyInput): {
@@ -4075,6 +4157,7 @@ function buildBlueprintDiscovery(
     frameworkFingerprint?: string[];
     positiveObservations?: string[];
     inspectionModeLabel?: string;
+    exploration?: AuthExplorationSummary;
   },
 ): {
   artifactKind: BrownfieldArtifactKind;
@@ -4417,6 +4500,7 @@ function buildBlueprintDiscovery(
       domInventory: redactedDom,
       synthesizedOpenApiYaml,
       synthesizedErdDdl,
+      ...(opts?.exploration ? { exploration: opts.exploration } : {}),
     },
   };
 }
@@ -4682,7 +4766,39 @@ export class EnterpriseV2Service {
       }
 
       let effectiveInput = parsed;
-      if (!parsed.observedDomSnippet?.trim()) {
+      let liveExploration: AuthenticatedExplorationOutput | null = null;
+      const requestedAuthStrategy = parsed.authConfig?.strategy ?? 'none';
+      const shouldRunLiveQaBrowser = Boolean(parsed.enableDeepBrowserCrawl || requestedAuthStrategy !== 'none');
+
+      if (shouldRunLiveQaBrowser) {
+        const { parsed: qaTargetObj } = validateBrownfieldUrl(
+          parsed.targetUrl,
+          this.options.allowedLoopbackOrigins,
+        );
+        const isLoopbackTarget = isAllowedLoopbackTarget(qaTargetObj, this.options.allowedLoopbackOrigins);
+        if (isLoopbackTarget || !isReservedTestDomain(qaTargetObj.hostname)) {
+          liveExploration = await runAuthenticatedExploration({
+            targetUrl: qaTargetObj,
+            authConfig: parsed.authConfig
+              ? {
+                  ...parsed.authConfig,
+                  maxPagesToExplore: Math.min(25, parsed.authConfig.maxPagesToExplore ?? 6),
+                }
+              : { strategy: 'none', maxPagesToExplore: 6 },
+            validateSubRequest: buildSubRequestValidator(qaTargetObj, this.options.allowedLoopbackOrigins),
+            redact: redactSecrets,
+            totalTimeoutMs: 34_000,
+          });
+          if (!parsed.observedDomSnippet?.trim() && liveExploration.renderedHtmlSample) {
+            effectiveInput = {
+              ...parsed,
+              observedDomSnippet: redactSecrets(liveExploration.renderedHtmlSample.slice(0, 11_000)),
+            };
+          }
+        }
+      }
+
+      if (!effectiveInput.observedDomSnippet?.trim()) {
         let targetOrigin: string | null = null;
         try {
           targetOrigin = new URL(parsed.targetUrl).origin;
@@ -4717,13 +4833,88 @@ export class EnterpriseV2Service {
               matchedRoutes,
             );
             if (groundedSnippet) {
-              effectiveInput = { ...parsed, observedDomSnippet: groundedSnippet };
+              effectiveInput = { ...effectiveInput, observedDomSnippet: groundedSnippet };
             }
           }
         }
       }
 
       const sim = buildQaSimulation(effectiveInput);
+      if (liveExploration) {
+        const exp = liveExploration.summary;
+        const netErrCount = liveExploration.observedApis.filter((a) => a.status >= 400).length;
+        const consoleErrTotal = liveExploration.consoleErrors.length;
+        const lcpMeasured = liveExploration.avgLoadMs > 0 ? liveExploration.avgLoadMs : sim.forensics.lcpMs;
+        sim.forensics = {
+          ...sim.forensics,
+          lcpMs: lcpMeasured,
+          consoleErrorsCount: Math.max(sim.forensics.consoleErrorsCount, consoleErrTotal),
+          networkFailuresCount: Math.max(sim.forensics.networkFailuresCount, netErrCount),
+          a11yViolationsCount: Math.max(sim.forensics.a11yViolationsCount, liveExploration.a11yGapsCount),
+          exploration: exp,
+        };
+        if (exp.pagesExploredCount > 0) {
+          const authStepNote =
+            exp.strategy !== 'none'
+              ? `Live ${exp.engine}: ${exp.authNote}`
+              : `Live ${exp.engine}: explored ${exp.pagesExploredCount} route(s), verified ${exp.protectedRoutesVerifiedCount} auth-guard(s)`;
+          if (sim.steps[0]) {
+            sim.steps[0] = {
+              ...sim.steps[0],
+              durationMs: Math.max(sim.steps[0].durationMs, lcpMeasured),
+              assertionText: trunc(redactSecrets(authStepNote), 275),
+              networkCall: `${exp.observedApiEndpointsCount} live XHR/Fetch API(s) observed`,
+              consoleSignal:
+                consoleErrTotal > 0
+                  ? trunc(redactSecrets(liveExploration.consoleErrors[0] ?? `${consoleErrTotal} console error(s)`), 235)
+                  : 'Zero runtime console errors observed',
+            };
+          }
+        }
+        const preamble = buildLoginSpecPreamble(
+          exp.strategy,
+          parsed.authConfig?.loginUrl ?? parsed.targetUrl,
+          exp,
+        );
+        const routeAssertions = exp.exploredPages.slice(0, 6).map((pg) => {
+          const safePath = pg.path.replace(/'/g, "\\'");
+          return `  // Verified (${pg.authGateResult}): ${safePath} -> ${pg.finalPath.replace(/'/g, "\\'")} (${pg.interactiveCount} controls, ${pg.loadMs}ms)`;
+        });
+        const insertIdx = sim.playwrightSpec.indexOf('  await page.goto(');
+        if (preamble.length > 0 && insertIdx > 0) {
+          sim.playwrightSpec =
+            sim.playwrightSpec.slice(0, insertIdx) +
+            preamble.join('\n') +
+            '\n' +
+            routeAssertions.join('\n') +
+            '\n' +
+            sim.playwrightSpec.slice(insertIdx);
+        } else if (routeAssertions.length > 0) {
+          sim.playwrightSpec = sim.playwrightSpec.replace(
+            '  expect(pageErrors,',
+            `${routeAssertions.join('\n')}\n  expect(pageErrors,`,
+          );
+        }
+        if (liveExploration.blockedSsrfRequests.length > 0) {
+          sim.forensics.anomalies = [
+            {
+              code: 'QA-SSRF-01',
+              severity: 'high' as const,
+              category: 'unhandled_exception' as const,
+              title: 'External page attempted private/internal sub-request (blocked by CDP SSRF Guard)',
+              detail: trunc(
+                redactSecrets(`Blocked ${liveExploration.blockedSsrfRequests.length} sub-request(s): ${liveExploration.blockedSsrfRequests.slice(0, 2).join(', ')}`),
+                580,
+              ),
+              remediation: 'Replace hardcoded RFC1918/internal API URLs in public client config with gateway-routed HTTPS origins.',
+            },
+            ...sim.forensics.anomalies,
+          ].slice(0, 20);
+        }
+        if (exp.strategy !== 'none' && exp.loginAttempted && !exp.authenticated) {
+          sim.status = 'failed';
+        }
+      }
       const evidenceDigest = sha256Hex(
         canonicalJson({
           tenantId,
@@ -5088,6 +5279,7 @@ export class EnterpriseV2Service {
     let frameworkFingerprint: string[] | undefined;
     let positiveObservations: string[] | undefined;
     let inspectionModeLabel: string | undefined;
+    let explorationSummary: AuthExplorationSummary | undefined;
 
     if (shouldLiveCrawl) {
       inspectionMode = 'live_safe_get_sandbox';
@@ -5095,13 +5287,105 @@ export class EnterpriseV2Service {
         allowedLoopbackOrigins: this.options.allowedLoopbackOrigins,
       });
       overrideHeaderChecks = crawl.headerChecks;
-      extraRoutes = crawl.routes;
-      extraSmells = crawl.smells;
-      extraDomInventory = crawl.domInventory;
+      extraRoutes = [...crawl.routes];
+      extraSmells = [...crawl.smells];
+      extraDomInventory = [...crawl.domInventory];
       extraTableFields = crawl.tableFields;
       frameworkFingerprint = crawl.frameworkFingerprint;
       positiveObservations = crawl.positiveObservations;
       inspectionModeLabel = crawl.inspectionModeLabel;
+
+      const requestedDeep =
+        Boolean(parsed.enableDeepBrowserCrawl) ||
+        Boolean(parsed.authConfig && parsed.authConfig.strategy !== 'none');
+      if (requestedDeep && (isAllowedLoopback || isPublicNonReserved)) {
+        const candidatePaths = crawl.routes
+          .filter((r) => r.method === 'GET' && !r.path.startsWith('/api/'))
+          .map((r) => r.path)
+          .slice(0, 30);
+        const liveExp = await runAuthenticatedExploration({
+          targetUrl: targetUrlObj,
+          authConfig: parsed.authConfig ?? { strategy: 'none', maxPagesToExplore: 10 },
+          candidateRoutes: candidatePaths,
+          validateSubRequest: buildSubRequestValidator(targetUrlObj, this.options.allowedLoopbackOrigins),
+          redact: redactSecrets,
+          totalTimeoutMs: 38_000,
+        });
+        explorationSummary = liveExp.summary;
+        const routeSeen = new Set(extraRoutes.map((r) => `${r.method.toUpperCase()} ${r.path}`));
+        for (const r of liveExp.discoveredRoutes) {
+          const key = `${r.method.toUpperCase()} ${r.path}`;
+          if (routeSeen.has(key)) {
+            const idx = extraRoutes.findIndex((er) => `${er.method.toUpperCase()} ${er.path}` === key);
+            if (idx >= 0 && extraRoutes[idx]) {
+              extraRoutes[idx] = { ...extraRoutes[idx]!, purpose: r.purpose, authRequired: r.authRequired };
+            }
+          } else if (extraRoutes.length < 45) {
+            routeSeen.add(key);
+            extraRoutes.push(r);
+          }
+        }
+        const domSeen = new Set(extraDomInventory.map((d) => d.rawSelector));
+        for (const d of liveExp.domElements) {
+          if (!domSeen.has(d.rawSelector) && extraDomInventory.length < 40) {
+            domSeen.add(d.rawSelector);
+            extraDomInventory.push(d);
+          }
+        }
+        for (const api of liveExp.observedApis) {
+          if (api.path.startsWith('/api/')) {
+            const segs = api.path.replace(/^\/api\/(?:v\d+\/)?/, '').split('/').filter((s) => s && !s.startsWith(':'));
+            const tbl = segs[0]?.replace(/[^a-z0-9_]/gi, '_').toLowerCase();
+            if (tbl && tbl.length >= 2) {
+              if (!extraTableFields.has(tbl)) extraTableFields.set(tbl, new Set(['id', 'tenant_id', 'status', 'created_at']));
+            }
+          }
+        }
+        if (liveExp.blockedSsrfRequests.length > 0 && extraSmells.length < 28) {
+          extraSmells.push({
+            code: `DEBT-${String(extraSmells.length + 1).padStart(2, '0')}`,
+            severity: 'high',
+            category: 'auth_hygiene',
+            title: 'Client runtime attempted internal/private sub-request (blocked by CDP SSRF Guard)',
+            evidence: trunc(redactSecrets(`Blocked ${liveExp.blockedSsrfRequests.slice(0, 3).join(', ')}`), 290),
+            takeoverAction: 'Remove RFC1918/internal origin references from client-side bundle and route through public HTTPS API gateway.',
+          });
+        }
+        if (liveExp.consoleErrors.length > 0 && extraSmells.length < 28) {
+          extraSmells.push({
+            code: `DEBT-${String(extraSmells.length + 1).padStart(2, '0')}`,
+            severity: 'medium',
+            category: 'silent_error_contract',
+            title: `Live browser captured ${liveExp.consoleErrors.length} runtime console/page error(s)`,
+            evidence: trunc(redactSecrets(liveExp.consoleErrors[0] ?? 'Uncaught browser error'), 290),
+            takeoverAction: 'Audit failing client calls and add typed error boundaries before production handover.',
+          });
+        }
+        if (liveExp.summary.protectedRoutesVerifiedCount > 0) {
+          positiveObservations.push(
+            `Auth-guard verified by live browser (${liveExp.summary.engine}): ${liveExp.summary.protectedRoutesVerifiedCount} protected route(s) redirected unauthenticated visitors to login.`,
+          );
+        }
+        if (liveExp.summary.authenticated && liveExp.summary.authenticatedRoutesUnlockedCount > 0) {
+          positiveObservations.push(
+            `Authenticated session unlocked ${liveExp.summary.authenticatedRoutesUnlockedCount} post-login route(s) with ${liveExp.summary.observedApiEndpointsCount} live XHR/Fetch API(s) observed.`,
+          );
+        }
+        inspectionModeLabel = `\`live_safe_get_sandbox\` + \`${liveExp.summary.engine}\` (${liveExp.summary.pagesExploredCount} page(s) explored, ${liveExp.summary.authenticated ? 'authenticated' : 'public+auth-guard'})`;
+      } else {
+        explorationSummary = {
+          engine: 'static_bundle',
+          strategy: 'none',
+          loginAttempted: false,
+          authenticated: false,
+          authNote: 'Static HTTP bundle discovery completed (deep browser exploration disabled).',
+          pagesExploredCount: 0,
+          protectedRoutesVerifiedCount: 0,
+          authenticatedRoutesUnlockedCount: 0,
+          observedApiEndpointsCount: crawl.routes.filter((r) => r.path.startsWith('/api/')).length,
+          exploredPages: [],
+        };
+      }
     }
 
     const sanitizedInput: CreateBrownfieldDiscoveryInput = {
@@ -5119,6 +5403,7 @@ export class EnterpriseV2Service {
       frameworkFingerprint,
       positiveObservations,
       inspectionModeLabel,
+      exploration: explorationSummary,
     });
 
     const discoveredAt = new Date().toISOString();
@@ -5644,6 +5929,29 @@ export class EnterpriseV2Service {
               ? ['No raw HTML/DOM elements supplied in this capture. Upload an HTML/JSX snippet to populate selector remediation advice.']
               : undefined,
         },
+        ...(forensics?.exploration && forensics.exploration.exploredPages.length > 0
+          ? [
+              {
+                heading: '4b. Live Browser Exploration & Authentication Gate Matrix',
+                body: [
+                  `Engine: ${forensics.exploration.engine} | Strategy: ${forensics.exploration.strategy} | Authenticated: ${forensics.exploration.authenticated ? 'YES' : 'NO'} | Note: ${forensics.exploration.authNote}`,
+                ],
+                table: {
+                  headers: ['Route', 'Final URL', 'HTTP', 'Gate Verdict', 'Controls', 'APIs', 'Errors', 'Load ms'],
+                  rows: forensics.exploration.exploredPages.map((pg) => [
+                    pg.path,
+                    pg.finalPath,
+                    String(pg.httpStatus),
+                    pg.authGateResult,
+                    String(pg.interactiveCount),
+                    String(pg.apiCallsObserved),
+                    String(pg.consoleErrors),
+                    String(pg.loadMs),
+                  ]),
+                },
+              },
+            ]
+          : []),
         {
           heading: '5. Edge Security Header Checks',
           table:

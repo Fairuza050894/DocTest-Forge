@@ -4024,6 +4024,133 @@ components:
           type: string
           minLength: 1
           maxLength: 400
+    SandboxAuthStrategy:
+      type: string
+      enum: [none, form_login, cookie_header, bearer_token]
+    SandboxAuthConfigInput:
+      type: object
+      additionalProperties: false
+      required: [strategy]
+      properties:
+        strategy:
+          $ref: '#/components/schemas/SandboxAuthStrategy'
+        loginUrl:
+          type: string
+          minLength: 1
+          maxLength: 500
+        username:
+          type: string
+          minLength: 1
+          maxLength: 200
+        password:
+          type: string
+          minLength: 1
+          maxLength: 500
+        usernameSelector:
+          type: string
+          minLength: 1
+          maxLength: 200
+        passwordSelector:
+          type: string
+          minLength: 1
+          maxLength: 200
+        submitSelector:
+          type: string
+          minLength: 1
+          maxLength: 200
+        preLoginClickSelector:
+          type: string
+          minLength: 1
+          maxLength: 200
+        cookieHeader:
+          type: string
+          minLength: 3
+          maxLength: 4000
+        bearerToken:
+          type: string
+          minLength: 3
+          maxLength: 4000
+        maxPagesToExplore:
+          type: integer
+          minimum: 1
+          maximum: 25
+    ExplorationEngineKind:
+      type: string
+      enum: [cdp_chromium, http_cookie_jar, static_bundle]
+    ExploredPageGateResult:
+      type: string
+      enum: [public_rendered, authenticated_rendered, redirected_to_login, forbidden_or_error, captcha_halted]
+    ExploredPageRecord:
+      type: object
+      additionalProperties: false
+      required: [path, finalPath, httpStatus, title, authGateResult, interactiveCount, formsCount, apiCallsObserved, consoleErrors, loadMs]
+      properties:
+        path:
+          type: string
+          minLength: 1
+          maxLength: 240
+        finalPath:
+          type: string
+          minLength: 1
+          maxLength: 240
+        httpStatus:
+          type: integer
+          minimum: 0
+          maximum: 599
+        title:
+          type: string
+          maxLength: 200
+        authGateResult:
+          $ref: '#/components/schemas/ExploredPageGateResult'
+        interactiveCount:
+          type: integer
+          minimum: 0
+        formsCount:
+          type: integer
+          minimum: 0
+        apiCallsObserved:
+          type: integer
+          minimum: 0
+        consoleErrors:
+          type: integer
+          minimum: 0
+        loadMs:
+          type: integer
+          minimum: 0
+    AuthExplorationSummary:
+      type: object
+      additionalProperties: false
+      required: [engine, strategy, loginAttempted, authenticated, authNote, pagesExploredCount, protectedRoutesVerifiedCount, authenticatedRoutesUnlockedCount, observedApiEndpointsCount, exploredPages]
+      properties:
+        engine:
+          $ref: '#/components/schemas/ExplorationEngineKind'
+        strategy:
+          $ref: '#/components/schemas/SandboxAuthStrategy'
+        loginAttempted:
+          type: boolean
+        authenticated:
+          type: boolean
+        authNote:
+          type: string
+          minLength: 1
+          maxLength: 300
+        pagesExploredCount:
+          type: integer
+          minimum: 0
+        protectedRoutesVerifiedCount:
+          type: integer
+          minimum: 0
+        authenticatedRoutesUnlockedCount:
+          type: integer
+          minimum: 0
+        observedApiEndpointsCount:
+          type: integer
+          minimum: 0
+        exploredPages:
+          type: array
+          maxItems: 30
+          items:
+            $ref: '#/components/schemas/ExploredPageRecord'
     QaForensicsSummary:
       type: object
       additionalProperties: false
@@ -4057,6 +4184,8 @@ components:
           maxItems: 20
           items:
             $ref: '#/components/schemas/QaAnomalyFinding'
+        exploration:
+          $ref: '#/components/schemas/AuthExplorationSummary'
     EscalateQaJourneyInput:
       type: object
       additionalProperties: false
@@ -4204,6 +4333,10 @@ components:
         observedDomSnippet:
           type: string
           maxLength: 12000
+        authConfig:
+          $ref: '#/components/schemas/SandboxAuthConfigInput'
+        enableDeepBrowserCrawl:
+          type: boolean
     QaJourney:
       type: object
       additionalProperties: false
@@ -4483,6 +4616,8 @@ components:
           type: string
           minLength: 1
           maxLength: 20000
+        exploration:
+          $ref: '#/components/schemas/AuthExplorationSummary'
     CreateBrownfieldDiscoveryInput:
       type: object
       additionalProperties: false
@@ -4509,6 +4644,10 @@ components:
           maxLength: 12000
         artifactKind:
           $ref: '#/components/schemas/BrownfieldArtifactKind'
+        authConfig:
+          $ref: '#/components/schemas/SandboxAuthConfigInput'
+        enableDeepBrowserCrawl:
+          type: boolean
     PromoteBrownfieldInput:
       type: object
       additionalProperties: false

@@ -63,98 +63,158 @@ const ROI_BENCHMARKS = [
   {
     role: 'Platform Admin',
     legacy: 'IAM Spreadsheets, Splunk Scripts, Manual RLS Audits',
+    jobdeskEn: 'Tenant provisioning, RBAC matrix, RLS verification',
+    jobdeskId: 'Provisioning tenant, matriks RBAC, verifikasi RLS',
     autoEn: 'Automated tenant isolation, 12-role RBAC enforcement, live session governance',
     autoId: 'Isolasi tenant otomatis, RBAC 12 peran, tata kelola sesi aktif',
+    deliverableEn: 'Provisioned RLS Tenant & RBAC Matrix',
+    deliverableId: 'Tenant RLS & Matriks RBAC',
+    hrsPerRelease: 16,
     saving: 86,
     view: 'overview',
   },
   {
     role: 'Project Owner',
     legacy: 'Jira, Confluence, PowerPoint SteerCo Decks',
-    autoEn: 'Live boardroom KPIs, legal-hold source vault, 1-click executive posture',
-    autoId: 'KPI direksi langsung, brankas sumber legal hold, postur 1 klik',
+    jobdeskEn: 'Go/no-go visibility, legal hold, executive PDF packs',
+    jobdeskId: 'Visibilitas go/no-go, legal hold, paket PDF direksi',
+    autoEn: 'Live boardroom KPIs, legal-hold source vault, 1-click executive PDF',
+    autoId: 'KPI direksi langsung, brankas sumber legal hold, PDF eksekutif 1 klik',
+    deliverableEn: 'Executive Boardroom PDF Report',
+    deliverableId: 'Laporan PDF Eksekutif Direksi',
+    hrsPerRelease: 18,
     saving: 84,
     view: 'sources',
   },
   {
     role: 'Business Analyst',
     legacy: 'Word BRDs, Google Docs, Manual Citation Trackers',
-    autoEn: 'Versioned requirements bound to immutable byte-offset SHA-256 chunks',
-    autoId: 'Kebutuhan berversi tertaut potongan bukti SHA-256 permanen',
+    jobdeskEn: 'Turning memos/legacy sites into cited ISO 29148 specs',
+    jobdeskId: 'Mengubah memo/web lama menjadi spesifikasi ISO 29148 bercitasi',
+    autoEn: 'Versioned requirements bound to immutable SHA-256 chunks + brownfield inference',
+    autoId: 'Kebutuhan berversi tertaut bukti SHA-256 + inferensi brownfield otomatis',
+    deliverableEn: 'Evidence-Cited Requirement Registry',
+    deliverableId: 'Registri Kebutuhan Bercitasi',
+    hrsPerRelease: 32,
     saving: 88,
     view: 'requirements',
   },
   {
     role: 'Product Manager',
     legacy: 'Notion, Linear, Slack Approval Threads',
-    autoEn: 'Unified scope tracking, evidence-backed acceptance criteria, drift visibility',
-    autoId: 'Pelacakan ruang lingkup terpadu, kriteria berbasis bukti, deteksi drift',
+    jobdeskEn: 'Vendor handover verdict & cross-team drift triage',
+    jobdeskId: 'Putusan serah terima vendor & triase drift lintas tim',
+    autoEn: '5-axis takeover scorecard, unified scope tracking, drift visibility',
+    autoId: 'Scorecard serah terima 5-sumbu, ruang lingkup terpadu, deteksi drift',
+    deliverableEn: 'Handover Verdict & Scope Baseline',
+    deliverableId: 'Verdict Takeover & Baseline Scope',
+    hrsPerRelease: 20,
     saving: 83,
-    view: 'requirements',
+    view: 'brownfield',
   },
   {
     role: 'Solution Architect',
     legacy: 'Draw.io, SwaggerHub, Static DDL Repos',
-    autoEn: '7-kind studio pinned to exact requirement versions with automatic staleness alerts',
-    autoId: 'Studio 7 jenis tertaut versi kebutuhan dengan deteksi keusangan otomatis',
+    jobdeskEn: 'Reverse-engineering undocumented APIs & ERD schemas',
+    jobdeskId: 'Reverse-engineer API & skema ERD sistem tanpa dokumentasi',
+    autoEn: 'Live C4/ERD SVG diagrams + auto-synthesized OpenAPI 3.1 & PostgreSQL 17 DDL',
+    autoId: 'Diagram SVG C4/ERD live + sintesis otomatis OpenAPI 3.1 & DDL PostgreSQL 17',
+    deliverableEn: 'C4 Diagram, OpenAPI 3.1 & ERD DDL',
+    deliverableId: 'Diagram C4, OpenAPI 3.1 & ERD DDL',
+    hrsPerRelease: 36,
     saving: 87,
     view: 'design',
   },
   {
     role: 'Developer',
     legacy: 'Scattered Specs, Postman Collections, Ticket Archaeology',
-    autoEn: 'Single-pane OpenAPI drafts, DDL specs, and verified requirement links',
-    autoId: 'Draf OpenAPI, skema DDL, dan tautan kebutuhan dalam satu panel',
+    jobdeskEn: 'Unpacking resigned-engineer apps & debugging API errors',
+    jobdeskId: 'Membedah aplikasi warisan engineer resign & debug error API',
+    autoEn: '100% CDP login crawler, live XHR API capture, OpenAPI drafts & APM traces',
+    autoId: 'Crawler login CDP 100%, tangkap XHR API live, draf OpenAPI & trace APM',
+    deliverableEn: 'Hydrated Route Map & API Inventory',
+    deliverableId: 'Peta Rute Terhidrasi & Inventaris API',
+    hrsPerRelease: 28,
     saving: 85,
-    view: 'design',
+    view: 'brownfield',
   },
   {
     role: 'QA Engineer',
     legacy: 'Excel RTM, TestRail, Disconnected CI Dashboards',
-    autoEn: 'Live bidirectional RTM, 1-click stale refresh, automated ISO 25010 gates',
-    autoId: 'RTM dua arah langsung, penyegaran 1 klik, gerbang ISO 25010 otomatis',
+    jobdeskEn: 'Multi-page login E2E testing, race bugs & flaky selectors',
+    jobdeskId: 'Pengujian E2E login multi-halaman, race bug & selektor rapuh',
+    autoEn: 'Real headless Chrome CDP login, 5 chaos modes, self-healing Playwright specs',
+    autoId: 'Login Chrome CDP nyata, 5 mode chaos, ekspor Playwright self-healing',
+    deliverableEn: 'Executable .spec.ts & Live RTM',
+    deliverableId: 'Skrip .spec.ts & RTM Live',
+    hrsPerRelease: 44,
     saving: 91,
-    view: 'rtm',
+    view: 'qa',
   },
   {
     role: 'UAT Approver',
     legacy: 'Email Sign-Off Chains, PDF Evidence Packs',
-    autoEn: 'SHA-256 execution manifests and segregated release sign-off registry',
-    autoId: 'Manifes eksekusi SHA-256 dan registri persetujuan rilis terpisah',
+    jobdeskEn: 'Verifying release gates & runtime SLO before sign-off',
+    jobdeskId: 'Memverifikasi gate rilis & SLO runtime sebelum persetujuan',
+    autoEn: 'SHA-256 execution manifests, live APM dashboards, segregated sign-off ledger',
+    autoId: 'Manifes eksekusi SHA-256, dasbor APM live, registri sign-off terpisah',
+    deliverableEn: 'Signed Release Gate Manifest',
+    deliverableId: 'Manifes Release Gate Bertanda Tangan',
+    hrsPerRelease: 16,
     saving: 89,
     view: 'execution',
   },
   {
     role: 'Principal Documentation',
     legacy: 'Confluence, Word, ReadMe, Manual Translation',
-    autoEn: 'Auto-compiled bilingual dossiers with live manifest drift detection',
-    autoId: 'Kompilasi otomatis dosir dwibahasa dengan deteksi drift manifes',
+    jobdeskEn: 'Compiling bilingual SRS, runbooks & takeover PDFs',
+    jobdeskId: 'Menyusun SRS dwibahasa, runbook & PDF handover',
+    autoEn: 'Zero-dependency .pdf/.md bilingual compilation with manifest drift alerts',
+    autoId: 'Kompilasi .pdf/.md dwibahasa otomatis dengan deteksi drift manifes',
+    deliverableEn: 'Bilingual Forensic & SRS PDF',
+    deliverableId: 'PDF Forensik & SRS Dwibahasa',
+    hrsPerRelease: 30,
     saving: 93,
     view: 'docs',
   },
   {
     role: 'Red Team Penetration Testing',
     legacy: 'Burp Export PDFs, Manual OWASP Trackers, SecOps Jira',
-    autoEn: 'Automated control campaigns, OWASP/CWE triage, verified closure tracking',
-    autoId: 'Kampanye kontrol otomatis, triase OWASP/CWE, verifikasi penutupan',
+    jobdeskEn: 'Auth-guard checks, SSRF hygiene, STRIDE/CVSS triage',
+    jobdeskId: 'Uji auth-guard, higienitas SSRF, triase STRIDE/CVSS',
+    autoEn: '12-probe STRIDE/OWASP/CVSS v4.0 campaigns + live auth-guard & SSRF blocking',
+    autoId: 'Kampanye 12-probe STRIDE/OWASP/CVSS v4.0 + uji auth-guard & blokir SSRF',
+    deliverableEn: 'STRIDE / CVSS v4.0 Finding Pack',
+    deliverableId: 'Paket Temuan STRIDE / CVSS v4.0',
+    hrsPerRelease: 26,
     saving: 84,
     view: 'security',
   },
   {
     role: 'Auditor',
     legacy: 'Screenshot Sampling, Log Dumps, External Spreadsheet Audits',
-    autoEn: 'Append-only SHA-256 hash-chain verification with separation-of-duties proof',
-    autoId: 'Verifikasi rantai hash SHA-256 append-only dan bukti pemisahan tugas',
+    jobdeskEn: 'Verifying tamper-evident trail & non-repudiation',
+    jobdeskId: 'Memverifikasi jejak anti-ubah & non-repudiation',
+    autoEn: 'Append-only SHA-256 hash-chain verification & zero-persistence secret checks',
+    autoId: 'Verifikasi rantai hash SHA-256 append-only & bukti zero-persistence sandi',
+    deliverableEn: 'Verified Hash-Chain Audit Proof',
+    deliverableId: 'Bukti Verifikasi Rantai Hash Audit',
+    hrsPerRelease: 24,
     saving: 92,
     view: 'audit',
   },
   {
     role: 'Viewer',
     legacy: 'Status Meeting Recaps, Multi-Portal Read Requests',
-    autoEn: 'Self-service read-only governance view across all 8 delivery stages',
-    autoId: 'Tampilan baca mandiri lintas 8 tahap pengiriman dalam satu portal',
+    jobdeskEn: 'Executive read-only monitoring across projects',
+    jobdeskId: 'Pemantauan baca-saja direksi lintas proyek',
+    autoEn: 'Self-service read-only governance view across all 13 modules & live APM',
+    autoId: 'Tampilan baca mandiri lintas 13 modul & pemantauan APM langsung',
+    deliverableEn: 'Live Read-Only Governance View',
+    deliverableId: 'Tampilan Tata Kelola Baca-Saja',
+    hrsPerRelease: 10,
     saving: 86,
-    view: 'overview',
+    view: 'monitoring',
   },
 ] as const;
 
@@ -513,6 +573,7 @@ const state = {
   tourStage: 'A',
   view: 'overview',
   overviewTab: 'executive',
+  roiCalc: { teamSize: 100, releasesPerYear: 48, currency: 'IDR' },
   mobileNavOpen: false,
   csrfToken: null,
   tenants: [],
@@ -562,6 +623,14 @@ const state = {
     mouseJitter: 'focused',
     networkProfile: 'fiber_apac',
     linkedRequirementId: '',
+    enableDeepBrowserCrawl: false,
+    authStrategy: 'none',
+    authLoginUrl: '',
+    authUsername: '',
+    authPassword: '',
+    authCookie: '',
+    authBearer: '',
+    maxPagesToExplore: 6,
   },
   bfDiscoveries: [],
   bfApiError: null,
@@ -580,6 +649,17 @@ const state = {
     ownershipAttested: false,
     attestationNote: 'SELF-SANDBOX-LOCAL-2026',
     observedSnippet: '',
+    enableDeepBrowserCrawl: true,
+    authStrategy: 'none',
+    authLoginUrl: '',
+    authUsername: '',
+    authPassword: '',
+    authPreLoginClickSelector: '',
+    authUsernameSelector: '',
+    authSubmitSelector: '',
+    authCookie: '',
+    authBearer: '',
+    maxPagesToExplore: 10,
   },
   monitoringOverview: null,
   monitoringApiError: null,
@@ -1227,7 +1307,9 @@ async function loadActiveViewData() {
   }
   try {
     await loadSummary();
-    if (state.view === 'sources') await loadSources(false);
+    if (state.view === 'overview') {
+      await Promise.all([loadBrownfieldDiscoveries(), loadQaJourneys()]);
+    } else if (state.view === 'sources') await loadSources(false);
     else if (state.view === 'requirements') {
       await Promise.all([loadRequirements(), loadSources(true)]);
     } else if (state.view === 'design') {
@@ -1871,45 +1953,98 @@ function renderOverview() {
     '</div>';
 
   const avgSaving = (ROI_BENCHMARKS.reduce(function (acc, row) { return acc + row.saving; }, 0) / ROI_BENCHMARKS.length).toFixed(1);
+  const rc = state.roiCalc || { teamSize: 100, releasesPerYear: 48, currency: 'IDR' };
+  const scaleFactor = Math.max(0.4, rc.teamSize / 100);
+  const baseHrsPerRel = ROI_BENCHMARKS.reduce(function (acc, row) { return acc + (row.hrsPerRelease || 20); }, 0);
+  const totalSavedHrsYr = Math.round(
+    ROI_BENCHMARKS.reduce(function (acc, row) {
+      return acc + (row.hrsPerRelease || 20) * (row.saving / 100);
+    }, 0) * rc.releasesPerYear * scaleFactor
+  );
+  const annualCostSavedText = rc.currency === 'USD'
+    ? '$' + ((totalSavedHrsYr * 45) / 1000000).toFixed(2) + 'M/yr'
+    : 'Rp ' + ((totalSavedHrsYr * 320000) / 1000000000).toFixed(2) + ' M/thn';
+  const liveDesigns = s && s.designArtifacts ? s.designArtifacts.total : 0;
+  const liveBfCount = Array.isArray(state.bfDiscoveries) ? state.bfDiscoveries.length : 0;
+  const liveQaCount = Array.isArray(state.qaJourneys) ? state.qaJourneys.length : 0;
+  const liveProofBar =
+    '<div class="roi-proof-bar">' +
+      '<div class="roi-proof-item"><div class="roi-proof-label">' + esc(t('overview.roiLiveProofTitle')) + '</div><div class="roi-proof-val" style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(prj ? prj.name : '—') + '</div></div>' +
+      '<div class="roi-proof-item"><div class="roi-proof-label">Requirements</div><div class="roi-proof-val">' + esc(reqTotal) + ' <span class="faint" style="font-size:11px;font-weight:500;">(' + evPct + '% cited)</span></div></div>' +
+      '<div class="roi-proof-item"><div class="roi-proof-label">C4 / ERD / Specs</div><div class="roi-proof-val">' + esc(liveDesigns) + '</div></div>' +
+      '<div class="roi-proof-item"><div class="roi-proof-label">Docs Published</div><div class="roi-proof-val">' + esc(docMeta.published) + ' / ' + esc(docMeta.total) + '</div></div>' +
+      '<div class="roi-proof-item"><div class="roi-proof-label">Security Posture</div><div class="roi-proof-val" style="font-size:13px;">' + esc(humanizeEnum(secMeta.posture)) + '</div></div>' +
+      '<div class="roi-proof-item"><div class="roi-proof-label">Crawls / QA Runs</div><div class="roi-proof-val">' + esc(liveBfCount) + ' / ' + esc(liveQaCount) + '</div></div>' +
+    '</div>';
+
+  const simControls =
+    '<div class="roi-sim-controls">' +
+      '<div class="roi-ctrl-group"><span class="roi-ctrl-label">' + esc(t('overview.roiTeamLabel')) + ':</span>' +
+        [25, 100, 250, 500].map(function (sz) {
+          return '<button type="button" class="pill' + (rc.teamSize === sz ? ' active' : '') + '" data-action="roi-team" data-val="' + sz + '">' + sz + ' eng</button>';
+        }).join('') +
+      '</div>' +
+      '<div class="roi-ctrl-group"><span class="roi-ctrl-label">' + esc(t('overview.roiReleasesLabel')) + ':</span>' +
+        [12, 48, 120].map(function (rel) {
+          return '<button type="button" class="pill' + (rc.releasesPerYear === rel ? ' active' : '') + '" data-action="roi-releases" data-val="' + rel + '">' + rel + '/yr</button>';
+        }).join('') +
+      '</div>' +
+      '<div class="roi-ctrl-group"><span class="roi-ctrl-label">' + esc(t('overview.roiCurrencyLabel')) + ':</span>' +
+        ['IDR', 'USD'].map(function (cur) {
+          return '<button type="button" class="pill' + (rc.currency === cur ? ' active' : '') + '" data-action="roi-currency" data-val="' + cur + '">' + (cur === 'USD' ? 'USD ($)' : 'IDR (Rp)') + '</button>';
+        }).join('') +
+      '</div>' +
+    '</div>';
 
   const roiHtml =
     '<div class="panel">' +
       '<div class="panel-header">' +
-        '<div>' +
+        '<div style="flex:1;min-width:260px;">' +
           '<h2 class="panel-title">' + icon('trendingUp', 15) + ' ' + esc(t('overview.roiTitle')) + '</h2>' +
           '<div class="cell-sub" style="margin-top:3px;">' + esc(t('overview.roiSubtitle')) + '</div>' +
         '</div>' +
-        '<span class="badge badge-info">' + esc(t('overview.roiBenchmarkBadge')) + '</span>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;flex-shrink:0;">' +
+          '<span class="badge badge-ok">' + esc(t('overview.roiLiveProofBadge')) + '</span>' +
+          '<span class="badge badge-info">' + esc(t('overview.roiBenchmarkBadge')) + '</span>' +
+        '</div>' +
       '</div>' +
       '<div class="panel-body">' +
+        liveProofBar +
+        simControls +
         '<div class="kpi-grid-4">' +
-          '<div class="kpi-card kpi-compact kpi-ok"><div class="kpi-label">' + esc(t('overview.roiAvgSaving')) + '</div><div class="kpi-value kpi-ok-text">' + esc(avgSaving) + '%</div><div class="kpi-sub">Illustrative 12-role model</div></div>' +
-          '<div class="kpi-card kpi-compact kpi-accent"><div class="kpi-label">' + esc(t('overview.roiTools')) + '</div><div class="kpi-value">11 → 1</div><div class="kpi-sub">Unified governance plane</div></div>' +
-          '<div class="kpi-card kpi-compact kpi-ok"><div class="kpi-label">' + esc(t('overview.roiProvenance')) + '</div><div class="kpi-value">100%</div><div class="kpi-sub">SHA-256 content-addressed</div></div>' +
-          '<div class="kpi-card kpi-compact kpi-accent"><div class="kpi-label">' + esc(t('overview.roiRoles')) + '</div><div class="kpi-value">12</div><div class="kpi-sub">29 granular RBAC permissions</div></div>' +
+          '<div class="kpi-card kpi-compact kpi-ok"><div class="kpi-label">' + esc(t('overview.roiHoursSaved')) + '</div><div class="kpi-value kpi-ok-text tnum">' + totalSavedHrsYr.toLocaleString('en-US') + '</div><div class="kpi-sub">Across ' + rc.releasesPerYear + ' releases · ' + baseHrsPerRel + 'h baseline/rel</div></div>' +
+          '<div class="kpi-card kpi-compact kpi-accent"><div class="kpi-label">' + esc(t('overview.roiCostSaved')) + '</div><div class="kpi-value tnum">' + esc(annualCostSavedText) + '</div><div class="kpi-sub">' + (rc.currency === 'USD' ? 'Blended $45/hr assumption' : 'Asumsi Rp 320.000/jam') + '</div></div>' +
+          '<div class="kpi-card kpi-compact kpi-ok"><div class="kpi-label">' + esc(t('overview.roiCycleComp')) + '</div><div class="kpi-value kpi-ok-text tnum">' + esc(avgSaving) + '%</div><div class="kpi-sub">' + esc(t('overview.roiCycleSub')) + '</div></div>' +
+          '<div class="kpi-card kpi-compact kpi-accent"><div class="kpi-label">' + esc(t('overview.roiTools')) + '</div><div class="kpi-value">11 → 1</div><div class="kpi-sub">12 roles · 29 RBAC permissions</div></div>' +
         '</div>' +
         '<div class="table-wrap" style="border:1px solid var(--border);border-radius:var(--radius-sm);">' +
           '<table class="data-table">' +
             '<thead><tr>' +
               '<th>' + esc(t('overview.roiColRole')) + '</th>' +
-              '<th>' + esc(t('overview.roiColLegacy')) + '</th>' +
+              '<th>' + esc(t('overview.roiColJobdesk')) + '</th>' +
               '<th>' + esc(t('overview.roiColAuto')) + '</th>' +
+              '<th>' + esc(t('overview.roiColDeliverable')) + '</th>' +
               '<th>' + esc(t('overview.roiColSaving')) + '</th>' +
               '<th style="text-align:right;">' + esc(t('overview.roiColAction')) + '</th>' +
             '</tr></thead>' +
             '<tbody>' +
               ROI_BENCHMARKS.map(function (row) {
                 const autoText = state.lang === 'id' ? row.autoId : row.autoEn;
+                const jdText = state.lang === 'id' ? row.jobdeskId : row.jobdeskEn;
+                const delivText = state.lang === 'id' ? row.deliverableId : row.deliverableEn;
+                const savedRoleHrs = Math.round((row.hrsPerRelease || 20) * (row.saving / 100) * rc.releasesPerYear * scaleFactor);
                 const fillCls = row.saving >= 90 ? 'roi-bar-fill high' : 'roi-bar-fill';
                 return '<tr>' +
                   '<td class="cell-title" style="white-space:nowrap;">' + esc(row.role) + '</td>' +
-                  '<td class="muted" style="font-size:12px;">' + esc(row.legacy) + '</td>' +
-                  '<td style="font-size:12.25px;">' + esc(autoText) + '</td>' +
+                  '<td class="muted" style="font-size:11.75px;">' + esc(jdText) + '</td>' +
+                  '<td style="font-size:12px;">' + esc(autoText) + '</td>' +
+                  '<td class="mono muted" style="font-size:11px;">' + esc(delivText) + '</td>' +
                   '<td class="roi-bar-cell">' +
                     '<div class="roi-bar-wrap">' +
                       '<div class="roi-bar-track"><div class="' + fillCls + '" style="width:' + row.saving + '%;"></div></div>' +
                       '<span class="badge ' + (row.saving >= 90 ? 'badge-ok' : 'badge-accent') + ' tnum">' + row.saving + '%</span>' +
                     '</div>' +
+                    '<div class="mono faint tnum" style="font-size:10px;margin-top:2px;">~' + savedRoleHrs.toLocaleString('en-US') + ' hrs/yr</div>' +
                   '</td>' +
                   '<td style="text-align:right;">' +
                     '<button type="button" class="btn btn-sm" data-action="manual-deep-link" data-view="' + esc(row.view) + '" data-role="' + esc(row.role) + '">' + esc(t('overview.roiOpenBtn')) + ' ' + icon('arrowRight', 12) + '</button>' +
@@ -1919,6 +2054,7 @@ function renderOverview() {
             '</tbody>' +
           '</table>' +
         '</div>' +
+        '<div class="roi-disclaimer">' + esc(t('overview.roiModelDisclaimer')) + '</div>' +
       '</div>' +
     '</div>';
 
@@ -3476,6 +3612,16 @@ function bindDynamicControls() {
   syncQaDraft('qa-dwell-max', 'dwellMsMax', true);
   syncQaDraft('qa-viewport', 'viewport', false);
   syncQaDraft('qa-network', 'networkProfile', false);
+  const qaDeepEl = document.getElementById('qa-deep-crawl');
+  if (qaDeepEl) qaDeepEl.onchange = function () { state.qaDraft.enableDeepBrowserCrawl = Boolean(qaDeepEl.checked); };
+  const qaAuthSel = document.getElementById('qa-auth-strategy');
+  if (qaAuthSel) qaAuthSel.onchange = function () { state.qaDraft.authStrategy = qaAuthSel.value; render(); };
+  syncQaDraft('qa-max-pages', 'maxPagesToExplore', true);
+  syncQaDraft('qa-auth-login-url', 'authLoginUrl', false);
+  syncQaDraft('qa-auth-user', 'authUsername', false);
+  syncQaDraft('qa-auth-pass', 'authPassword', false);
+  syncQaDraft('qa-auth-cookie', 'authCookie', false);
+  syncQaDraft('qa-auth-bearer', 'authBearer', false);
 
   const syncBfDraft = function (id, key, isCheck) {
     const el = document.getElementById(id);
@@ -3493,6 +3639,18 @@ function bindDynamicControls() {
   syncBfDraft('bf-note', 'attestationNote', false);
   syncBfDraft('bf-attested', 'ownershipAttested', true);
   syncBfDraft('bf-snippet', 'observedSnippet', false);
+  syncBfDraft('bf-deep-crawl', 'enableDeepBrowserCrawl', true);
+  syncBfDraft('bf-max-pages', 'maxPagesToExplore', false);
+  syncBfDraft('bf-auth-login-url', 'authLoginUrl', false);
+  syncBfDraft('bf-auth-user', 'authUsername', false);
+  syncBfDraft('bf-auth-pass', 'authPassword', false);
+  syncBfDraft('bf-auth-preclick', 'authPreLoginClickSelector', false);
+  syncBfDraft('bf-auth-user-sel', 'authUsernameSelector', false);
+  syncBfDraft('bf-auth-submit-sel', 'authSubmitSelector', false);
+  syncBfDraft('bf-auth-cookie', 'authCookie', false);
+  syncBfDraft('bf-auth-bearer', 'authBearer', false);
+  const bfAuthStratEl = document.getElementById('bf-auth-strategy');
+  if (bfAuthStratEl) bfAuthStratEl.onchange = function () { state.bfDraft.authStrategy = bfAuthStratEl.value; render(); };
 
   const docTypeSel = document.getElementById('doc-type');
   if (docTypeSel) {
@@ -3700,6 +3858,26 @@ async function onRunQaJourney() {
   };
   if (observedDomSnippet) payload.observedDomSnippet = observedDomSnippet;
   if (linkedRequirementId) payload.linkedRequirementId = linkedRequirementId;
+  const qaDeep = document.getElementById('qa-deep-crawl');
+  const qaStratEl = document.getElementById('qa-auth-strategy');
+  const qaStrat = qaStratEl ? qaStratEl.value : String(d.authStrategy || 'none');
+  const qaMaxEl = document.getElementById('qa-max-pages');
+  const qaMax = Math.max(1, Math.min(25, Number(qaMaxEl ? qaMaxEl.value : d.maxPagesToExplore || 6)));
+  if (qaDeep && qaDeep.checked) payload.enableDeepBrowserCrawl = true;
+  if (qaStrat && qaStrat !== 'none') {
+    const qaAuth = { strategy: qaStrat, maxPagesToExplore: qaMax };
+    const lu = document.getElementById('qa-auth-login-url');
+    const us = document.getElementById('qa-auth-user');
+    const pw = document.getElementById('qa-auth-pass');
+    const ck = document.getElementById('qa-auth-cookie');
+    const br = document.getElementById('qa-auth-bearer');
+    if (lu && lu.value.trim()) qaAuth.loginUrl = lu.value.trim();
+    if (us && us.value.trim()) qaAuth.username = us.value.trim();
+    if (pw && pw.value) qaAuth.password = pw.value;
+    if (ck && ck.value.trim()) qaAuth.cookieHeader = ck.value.trim();
+    if (br && br.value.trim()) qaAuth.bearerToken = br.value.trim();
+    payload.authConfig = qaAuth;
+  }
   state.qaRunning = true;
   render();
   try {
@@ -3707,6 +3885,10 @@ async function onRunQaJourney() {
       idempotent: true,
       body: payload,
     });
+    // Zero-persistence client memory wipe
+    state.qaDraft.authPassword = '';
+    state.qaDraft.authCookie = '';
+    state.qaDraft.authBearer = '';
     state.qaRunning = false;
     state.selectedQaJourneyId = created.id;
     state.selectedQaStepIndex = pickDefaultQaStepIndex(created);
@@ -3763,6 +3945,35 @@ async function runBrownfieldPipeline(autoPromote) {
   const payload = { targetUrl: targetUrl, targetLabel: targetLabel, authMode: authMode, ownershipAttested: ownershipAttested, attestationNote: attestationNote };
   if (artifactKind) payload.artifactKind = artifactKind;
   if (observedSnippet) payload.observedSnippet = observedSnippet;
+  const bfDeepEl = document.getElementById('bf-deep-crawl');
+  const bfDeep = bfDeepEl ? Boolean(bfDeepEl.checked) : (state.bfDraft.enableDeepBrowserCrawl !== false);
+  const bfStratEl = document.getElementById('bf-auth-strategy');
+  const bfStrat = bfStratEl ? bfStratEl.value : String(state.bfDraft.authStrategy || 'none');
+  const bfMaxEl = document.getElementById('bf-max-pages');
+  const bfMax = Math.max(1, Math.min(25, Number(bfMaxEl ? bfMaxEl.value : state.bfDraft.maxPagesToExplore || 10)));
+  payload.enableDeepBrowserCrawl = bfDeep;
+  const bfAuthCfg = { strategy: bfStrat || 'none', maxPagesToExplore: bfMax };
+  if (bfStrat === 'form_login') {
+    const lu = document.getElementById('bf-auth-login-url');
+    const us = document.getElementById('bf-auth-user');
+    const pw = document.getElementById('bf-auth-pass');
+    const pc = document.getElementById('bf-auth-preclick');
+    const usel = document.getElementById('bf-auth-user-sel');
+    const ssel = document.getElementById('bf-auth-submit-sel');
+    if (lu && lu.value.trim()) bfAuthCfg.loginUrl = lu.value.trim();
+    if (us && us.value.trim()) bfAuthCfg.username = us.value.trim();
+    if (pw && pw.value) bfAuthCfg.password = pw.value;
+    if (pc && pc.value.trim()) bfAuthCfg.preLoginClickSelector = pc.value.trim();
+    if (usel && usel.value.trim()) bfAuthCfg.usernameSelector = usel.value.trim();
+    if (ssel && ssel.value.trim()) bfAuthCfg.submitSelector = ssel.value.trim();
+  } else if (bfStrat === 'cookie_header') {
+    const ck = document.getElementById('bf-auth-cookie');
+    if (ck && ck.value.trim()) bfAuthCfg.cookieHeader = ck.value.trim();
+  } else if (bfStrat === 'bearer_token') {
+    const br = document.getElementById('bf-auth-bearer');
+    if (br && br.value.trim()) bfAuthCfg.bearerToken = br.value.trim();
+  }
+  payload.authConfig = bfAuthCfg;
   state.bfAutoPromote = Boolean(autoPromote);
   state.bfFullTesting = Boolean(autoPromote);
   state.bfRunning = true;
@@ -3773,10 +3984,19 @@ async function runBrownfieldPipeline(autoPromote) {
       idempotent: true,
       body: payload,
     });
+    // Wipe ephemeral credentials immediately from client memory
+    state.bfDraft.authPassword = '';
+    state.bfDraft.authCookie = '';
+    state.bfDraft.authBearer = '';
     state.bfRunning = false;
     state.selectedBfId = created.id;
-    state.bfTab = created.forensics && Array.isArray(created.forensics.smells) && created.forensics.smells.length > 0 ? 'smells' : 'routes';
+    state.bfTab = created.forensics && created.forensics.exploration && Array.isArray(created.forensics.exploration.exploredPages) && created.forensics.exploration.exploredPages.length > 0
+      ? 'exploration'
+      : created.forensics && Array.isArray(created.forensics.smells) && created.forensics.smells.length > 0 ? 'smells' : 'routes';
   } catch (err) {
+    state.bfDraft.authPassword = '';
+    state.bfDraft.authCookie = '';
+    state.bfDraft.authBearer = '';
     state.bfRunning = false;
     state.bfFullTesting = false;
     state.bfAutoPromote = false;
@@ -4365,6 +4585,15 @@ async function handleAction(action, btn) {
     render();
   } else if (action === 'bf-tab') {
     state.bfTab = btn.getAttribute('data-tab') || 'routes';
+    render();
+  } else if (action === 'roi-team') {
+    state.roiCalc = Object.assign({}, state.roiCalc || { teamSize: 100, releasesPerYear: 48, currency: 'IDR' }, { teamSize: Number(btn.getAttribute('data-val') || 100) });
+    render();
+  } else if (action === 'roi-releases') {
+    state.roiCalc = Object.assign({}, state.roiCalc || { teamSize: 100, releasesPerYear: 48, currency: 'IDR' }, { releasesPerYear: Number(btn.getAttribute('data-val') || 48) });
+    render();
+  } else if (action === 'roi-currency') {
+    state.roiCalc = Object.assign({}, state.roiCalc || { teamSize: 100, releasesPerYear: 48, currency: 'IDR' }, { currency: btn.getAttribute('data-val') === 'USD' ? 'USD' : 'IDR' });
     render();
   } else if (action === 'bf-download-openapi') {
     const discId = btn.getAttribute('data-id');

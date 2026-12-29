@@ -11,21 +11,27 @@ staleness detection, **QA Human-Behavior, Chaos & Exploratory Studio** with 5
 behavior modes (incl. `135ms` double-click race, WCAG keyboard audit, slow 4G
 chaos, zero-docs DOM explorer), 4-strategy ranked self-healing locator matrix,
 Web Vitals/anomaly forensics, Playwright `.spec.ts` export, and 1-click defect
-escalation (`POST /api/v1/qa-journeys/{id}/escalate`), **Authorized Brownfield
-Forensic Takeover Lab** dissecting HTML/PHP/jQuery DOM dumps, HAR traces,
-OpenAPI specs, cURL scripts, and passive self-sandbox crawls into a 5-axis
-Handover Scorecard, technical-debt smells, synthesized OpenAPI 3.1 +
-PostgreSQL 17 ERD DDL, full takeover promotion, and native **Forensic Audit
-`.pdf`** (with mandatory ownership attestation and strict SSRF blocklist), auto-compiled bilingual
-documentation dossiers with native **zero-dependency `%PDF-1.4` export** and
-manifest drift detection, **12-probe defensive security assessment**
-(`RLS-01`..`FIND-12`) mapped to STRIDE / OWASP ASVS v4 L2 / API Top 10 /
-CVSS v4.0 risk indicators, an interactive live test orchestration cockpit with
-ISO 25010 quality gates, segregated UAT release sign-offs, **Datadog-style
-post-deploy APM monitoring** with incident triage and 1-click QA regression
-generation, tamper-evident SHA-256 audit hash chains, OpenAPI 3.1 contracts,
-and a bilingual (English / Bahasa Indonesia) boardroom web console with an
-in-platform **8-chapter manual** across **13 sidebar modules (`00`–`12`)**.
+escalation (`POST /api/v1/qa-journeys/{id}/escalate`), **Authorized Brownfield Forensic Takeover & Authenticated CDP Crawler Lab**
+dissecting HTML/PHP/jQuery DOM dumps, HAR traces, OpenAPI specs, cURL scripts,
+and authorized live HTTPS/sandbox SPAs via a **2-Tier Engine** (Headless
+Chrome CDP `cdp_chromium` with automatic pure-Node `http_cookie_jar` fallback,
+zero-persistence ephemeral login `form_login`/`cookie_header`/`bearer_token`,
+single-attempt fail-closed auth, immediate CAPTCHA halt, and `Fetch.enable`
+SSRF sub-request interception) into a 5-axis Handover Scorecard, Exploration &
+Auth Matrix, technical-debt smells, synthesized OpenAPI 3.1 + PostgreSQL 17
+ERD DDL, full takeover promotion, and native **Forensic Audit `.pdf`** (with
+mandatory ownership attestation), auto-compiled bilingual documentation dossiers
+with native **zero-dependency `%PDF-1.4` export** and manifest drift detection,
+**12-probe defensive security assessment** (`RLS-01`..`FIND-12`) mapped to
+STRIDE / OWASP ASVS v4 L2 / API Top 10 / CVSS v4.0 risk indicators, an
+interactive live test orchestration cockpit with ISO 25010 quality gates,
+segregated UAT release sign-offs, **Datadog-style post-deploy APM monitoring**
+with incident triage and 1-click QA regression generation, tamper-evident
+SHA-256 audit hash chains, OpenAPI 3.1 contracts, an interactive **Investor
+Funding & 12-Role × Jobdesk Efficiency Simulator** paired with live measured
+execution telemetry on `#overview`, and a bilingual (English / Bahasa
+Indonesia) boardroom web console with an in-platform **8-chapter manual** across
+**13 sidebar modules (`00`–`12`)**.
 
 ## Live Local Console
 

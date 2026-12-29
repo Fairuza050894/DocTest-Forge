@@ -41,6 +41,10 @@ let server: ReturnType<typeof createApiServer>;
 let baseUrl: string;
 let mockSpaServer: Server;
 let mockSpaOrigin: string;
+let mockAuthServer: Server;
+let mockAuthOrigin: string;
+let authLoginAttempts = 0;
+const EPHEMERAL_TEST_PASS = 'Ephem3ral-Vault-Pass!99';
 const SYNTHETIC_MAPS_KEY = `AIza${'B'.repeat(35)}`;
 const csrf = 'enterprise-v2-csrf-'.padEnd(40, 'k');
 const tenantA = DEMO_TENANT_IDS[0];
@@ -155,6 +159,98 @@ beforeAll(async () => {
   if (!spaAddr || typeof spaAddr === 'string') throw new Error('Expected SPA mock port');
   mockSpaOrigin = `http://127.0.0.1:${spaAddr.port}`;
 
+  mockAuthServer = createServer((req, res) => {
+    const reqUrl = (req.url ?? '/').split('?')[0];
+    const hasSession = Boolean(req.headers.cookie?.includes('sid=ok_session_1'));
+    if (reqUrl === '/' || reqUrl === '/login') {
+      if (req.method === 'POST' && reqUrl === '/login') {
+        authLoginAttempts += 1;
+        let body = '';
+        req.on('data', (chunk: Buffer) => {
+          body += chunk.toString('utf8');
+        });
+        req.on('end', () => {
+          const params = new URLSearchParams(body);
+          if (params.get('username') === 'qa_lead' && params.get('password') === EPHEMERAL_TEST_PASS) {
+            res.writeHead(302, {
+              'set-cookie': 'sid=ok_session_1; HttpOnly; Path=/',
+              location: '/dashboard',
+            });
+            res.end();
+            return;
+          }
+          res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' });
+          res.end(
+            '<!DOCTYPE html><html><head><title>Login Failed</title></head><body>' +
+              '<div role="alert">Invalid credentials</div>' +
+              '<form action="/login" method="POST"><input id="username" name="username" type="text" />' +
+              '<input id="password" name="password" type="password" /><button type="submit">Sign In</button></form></body></html>',
+          );
+        });
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(
+        '<!DOCTYPE html><html><head><title>Control Tower Login</title></head><body>' +
+          '<form action="/login" method="POST">' +
+          '<label for="username">User ID</label><input id="username" name="username" type="text" />' +
+          '<label for="password">Password</label><input id="password" name="password" type="password" />' +
+          '<button type="submit">Sign In</button></form></body></html>',
+      );
+      return;
+    }
+    if (reqUrl === '/logout') {
+      res.writeHead(302, { 'set-cookie': 'sid=; Max-Age=0; Path=/', location: '/login' });
+      res.end();
+      return;
+    }
+    if (reqUrl === '/api/shipments') {
+      if (!hasSession) {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end('{"error":"unauthorized"}');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"items":[{"id":"SHP-01","status":"IN_TRANSIT"}]}');
+      return;
+    }
+    if (reqUrl === '/dashboard' || reqUrl === '/shipments' || reqUrl === '/audit-settings') {
+      if (!hasSession) {
+        res.writeHead(302, { location: '/login' });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      if (reqUrl === '/dashboard') {
+        res.end(
+          '<!DOCTYPE html><html><head><title>Operations Dashboard</title></head><body>' +
+            '<nav><a href="/shipments">Shipments</a><a href="/audit-settings">Audit Settings</a><a href="/logout">Logout</a></nav>' +
+            '<form id="dispatch-filter"><input id="awb-search" name="awb" placeholder="Search AWB"/><button type="submit">Filter Dispatch</button></form>' +
+            '<script>fetch("/api/shipments").catch(function(){});</script></body></html>',
+        );
+      } else if (reqUrl === '/shipments') {
+        res.end(
+          '<!DOCTYPE html><html><head><title>Active Shipments</title></head><body>' +
+            '<nav><a href="/dashboard">Dashboard</a><a href="/audit-settings">Audit Settings</a></nav>' +
+            '<button data-testid="export-manifest-btn">Export Manifest</button></body></html>',
+        );
+      } else {
+        res.end(
+          '<!DOCTYPE html><html><head><title>Audit Settings</title></head><body>' +
+            '<button aria-label="Verify Ledger">Verify Ledger</button></body></html>',
+        );
+      }
+      return;
+    }
+    res.writeHead(404);
+    res.end('not found');
+  });
+  mockAuthServer.listen(0, '127.0.0.1');
+  await once(mockAuthServer, 'listening');
+  const authAddr = mockAuthServer.address();
+  if (!authAddr || typeof authAddr === 'string') throw new Error('Expected Auth mock port');
+  mockAuthOrigin = `http://127.0.0.1:${authAddr.port}`;
+
   const memberships = new MembershipDirectory();
   const audit = new AuditService({ runInTenant: withTenantTransaction });
   const projects = new ProjectService({ memberships, audit, requestId: 'v2-test' });
@@ -163,7 +259,7 @@ beforeAll(async () => {
     projects,
     audit,
     provisionEnabled: true,
-    allowedLoopbackOrigins: [mockSpaOrigin],
+    allowedLoopbackOrigins: [mockSpaOrigin, mockAuthOrigin],
     runInTenant: withTenantTransaction,
     getPool: () => db.appPool,
   });
@@ -206,6 +302,12 @@ afterAll(async () => {
     const closed = once(mockSpaServer, 'close');
     mockSpaServer.close();
     mockSpaServer.closeAllConnections();
+    await closed;
+  }
+  if (mockAuthServer) {
+    const closed = once(mockAuthServer, 'close');
+    mockAuthServer.close();
+    mockAuthServer.closeAllConnections();
     await closed;
   }
   if (server) {
@@ -753,5 +855,168 @@ describe('Enterprise V2 API — Tenants, QA Studio, Brownfield, APM & Native PDF
     expect(pdfText).toContain('%PDF-1.4');
     expect(pdfText).toContain('%%EOF');
     expect(pdfText).not.toContain(SYNTHETIC_MAPS_KEY);
+  });
+
+  it('authenticates via ephemeral form_login, unlocks protected routes, and never persists passwords in DB, specs, or PDF', async () => {
+    authLoginAttempts = 0;
+    const bfRes = await fetch(`${baseUrl}/api/v1/projects/${projectAId}/brownfield-discoveries`, {
+      method: 'POST',
+      headers: headers(adminACookie, randomUUID()),
+      body: JSON.stringify({
+        targetUrl: `${mockAuthOrigin}/login`,
+        targetLabel: 'Auth Control Tower Sandbox',
+        authMode: 'self_sandbox_probe',
+        ownershipAttested: true,
+        attestationNote: 'AUTH-TEST-LOOPBACK-2026',
+        enableDeepBrowserCrawl: true,
+        authConfig: {
+          strategy: 'form_login',
+          loginUrl: `${mockAuthOrigin}/login`,
+          username: 'qa_lead',
+          password: EPHEMERAL_TEST_PASS,
+          maxPagesToExplore: 6,
+        },
+      }),
+    });
+    expect(bfRes.status).toBe(201);
+    const discRaw = await bfRes.text();
+    expect(discRaw).not.toContain(EPHEMERAL_TEST_PASS);
+    const disc = BrownfieldDiscoverySchema.parse(JSON.parse(discRaw));
+    expect(authLoginAttempts).toBe(1);
+    expect(disc.forensics?.exploration?.authenticated).toBe(true);
+    expect(disc.forensics?.exploration?.authenticatedRoutesUnlockedCount ?? 0).toBeGreaterThanOrEqual(3);
+    const routePaths = disc.routes.map((r) => r.path);
+    expect(routePaths).toContain('/dashboard');
+    expect(routePaths).toContain('/shipments');
+    expect(routePaths).toContain('/audit-settings');
+    expect(routePaths.some((p) => p.includes('/logout'))).toBe(false);
+    const domSels = (disc.forensics?.domInventory ?? []).map((d) => d.rawSelector).join(' ');
+    expect(domSels).toMatch(/export-manifest-btn|awb-search/);
+
+    const qaRes = await fetch(`${baseUrl}/api/v1/projects/${projectAId}/qa-journeys`, {
+      method: 'POST',
+      headers: headers(qaACookie, randomUUID()),
+      body: JSON.stringify({
+        title: 'Authenticated Post-Login Exploration',
+        targetUrl: `${mockAuthOrigin}/login`,
+        intentPrompt: 'Log in once with ephemeral credentials, verify dashboard and shipments unlock, and export Playwright env-var spec.',
+        behaviorMode: 'exploratory_crawler',
+        enableDeepBrowserCrawl: true,
+        authConfig: {
+          strategy: 'form_login',
+          loginUrl: `${mockAuthOrigin}/login`,
+          username: 'qa_lead',
+          password: EPHEMERAL_TEST_PASS,
+          maxPagesToExplore: 5,
+        },
+        personaProfile: {
+          humanLabel: 'QA Automation Lead',
+          typingWpm: 62,
+          dwellMsMin: 300,
+          dwellMsMax: 700,
+          viewport: '1440x900',
+          locale: 'en-SG',
+          mouseJitter: 'focused',
+          networkProfile: 'fiber_apac',
+        },
+      }),
+    });
+    expect(qaRes.status).toBe(201);
+    const journeyRaw = await qaRes.text();
+    expect(journeyRaw).not.toContain(EPHEMERAL_TEST_PASS);
+    const journey = QaJourneySchema.parse(JSON.parse(journeyRaw));
+    expect(journey.playwrightSpec).toContain('process.env.SANDBOX_USER');
+    expect(journey.playwrightSpec).not.toContain(EPHEMERAL_TEST_PASS);
+    expect(journey.forensics?.exploration?.authenticated).toBe(true);
+
+    const pdfRes = await fetch(`${baseUrl}/api/v1/brownfield-discoveries/${disc.id}/forensic-dossier.pdf`, {
+      headers: { cookie: adminACookie },
+    });
+    expect(pdfRes.status).toBe(200);
+    const pdfText = Buffer.from(await pdfRes.arrayBuffer()).toString('latin1');
+    expect(pdfText).toContain('%PDF-1.4');
+    expect(pdfText).not.toContain(EPHEMERAL_TEST_PASS);
+
+    const leakPattern = `%${EPHEMERAL_TEST_PASS}%`;
+    const bfLeaks = await db.pool.query<{ c: string }>(
+      `select count(*)::text as c from brownfield_discoveries where forensics_json::text like $1 or architecture_blueprint like $1 or routes_json::text like $1`,
+      [leakPattern],
+    );
+    const qaLeaks = await db.pool.query<{ c: string }>(
+      `select count(*)::text as c from qa_automation_journeys where forensics_json::text like $1 or playwright_spec like $1 or steps_json::text like $1`,
+      [leakPattern],
+    );
+    const auditLeaks = await db.pool.query<{ c: string }>(
+      `select count(*)::text as c from audit_events where metadata::text like $1`,
+      [leakPattern],
+    );
+    expect(Number(bfLeaks.rows[0]?.c ?? 0)).toBe(0);
+    expect(Number(qaLeaks.rows[0]?.c ?? 0)).toBe(0);
+    expect(Number(auditLeaks.rows[0]?.c ?? 0)).toBe(0);
+  }, 30_000);
+
+  it('enforces single-attempt fail-closed authentication on wrong password without brute-force retries', async () => {
+    authLoginAttempts = 0;
+    const res = await fetch(`${baseUrl}/api/v1/projects/${projectAId}/brownfield-discoveries`, {
+      method: 'POST',
+      headers: headers(adminACookie, randomUUID()),
+      body: JSON.stringify({
+        targetUrl: `${mockAuthOrigin}/login`,
+        targetLabel: 'Wrong Password Fail-Closed Probe',
+        authMode: 'self_sandbox_probe',
+        ownershipAttested: true,
+        attestationNote: 'SINGLE-ATTEMPT-VERIFY-2026',
+        enableDeepBrowserCrawl: true,
+        authConfig: {
+          strategy: 'form_login',
+          loginUrl: `${mockAuthOrigin}/login`,
+          username: 'qa_lead',
+          password: 'Wrong-Password-Once!',
+          maxPagesToExplore: 4,
+        },
+      }),
+    });
+    expect(res.status).toBe(201);
+    const disc = BrownfieldDiscoverySchema.parse(await res.json());
+    expect(authLoginAttempts).toBe(1);
+    expect(disc.forensics?.exploration?.loginAttempted).toBe(true);
+    expect(disc.forensics?.exploration?.authenticated).toBe(false);
+    expect(JSON.stringify(disc)).not.toContain('Wrong-Password-Once!');
+  }, 20_000);
+
+  it('falls back seamlessly to pure-Node http_cookie_jar engine when CHROME_DISABLE=1', async () => {
+    authLoginAttempts = 0;
+    const prev = process.env.CHROME_DISABLE;
+    process.env.CHROME_DISABLE = '1';
+    try {
+      const res = await fetch(`${baseUrl}/api/v1/projects/${projectAId}/brownfield-discoveries`, {
+        method: 'POST',
+        headers: headers(adminACookie, randomUUID()),
+        body: JSON.stringify({
+          targetUrl: `${mockAuthOrigin}/login`,
+          targetLabel: 'HTTP Cookie Jar Fallback Test',
+          authMode: 'self_sandbox_probe',
+          ownershipAttested: true,
+          attestationNote: 'HTTP-FALLBACK-VERIFY-2026',
+          enableDeepBrowserCrawl: true,
+          authConfig: {
+            strategy: 'form_login',
+            loginUrl: `${mockAuthOrigin}/login`,
+            username: 'qa_lead',
+            password: EPHEMERAL_TEST_PASS,
+            maxPagesToExplore: 6,
+          },
+        }),
+      });
+      expect(res.status).toBe(201);
+      const disc = BrownfieldDiscoverySchema.parse(await res.json());
+      expect(authLoginAttempts).toBe(1);
+      expect(disc.forensics?.exploration?.engine).toBe('http_cookie_jar');
+      expect(disc.forensics?.exploration?.authenticated).toBe(true);
+      expect(disc.forensics?.exploration?.authenticatedRoutesUnlockedCount ?? 0).toBeGreaterThanOrEqual(3);
+    } finally {
+      if (prev === undefined) delete process.env.CHROME_DISABLE;
+      else process.env.CHROME_DISABLE = prev;
+    }
   });
 });

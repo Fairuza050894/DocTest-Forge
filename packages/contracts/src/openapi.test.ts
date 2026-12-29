@@ -152,6 +152,12 @@ import {
   QaVisualStepSchema,
   TelemetryHealthStatusSchema,
   TelemetryIncidentIdSchema,
+  AuthExplorationSummarySchema,
+  ExplorationEngineKindSchema,
+  ExploredPageGateResultSchema,
+  ExploredPageRecordSchema,
+  SandboxAuthConfigInputSchema,
+  SandboxAuthStrategySchema,
   TelemetryIncidentSchema,
   TelemetryIncidentSeveritySchema,
   TelemetryIncidentStatusSchema,
@@ -428,6 +434,12 @@ describe('OpenAPI 3.1 contract', () => {
     ['BrownfieldDomElement', BrownfieldDomElementSchema],
     ['BrownfieldHandoverScorecard', BrownfieldHandoverScorecardSchema],
     ['BrownfieldForensics', BrownfieldForensicsSchema],
+    ['SandboxAuthStrategy', SandboxAuthStrategySchema],
+    ['SandboxAuthConfigInput', SandboxAuthConfigInputSchema],
+    ['ExplorationEngineKind', ExplorationEngineKindSchema],
+    ['ExploredPageGateResult', ExploredPageGateResultSchema],
+    ['ExploredPageRecord', ExploredPageRecordSchema],
+    ['AuthExplorationSummary', AuthExplorationSummarySchema],
   ])('documents %s exactly as the runtime schema enforces it', (name, schema) => {
     expect(openApiShape(name)).toEqual(runtimeShape(schema));
   });

@@ -124,6 +124,73 @@ export const QaAnomalyFindingSchema = z.strictObject({
 });
 export type QaAnomalyFinding = z.infer<typeof QaAnomalyFindingSchema>;
 
+export const SandboxAuthStrategySchema = z.enum([
+  'none',
+  'form_login',
+  'cookie_header',
+  'bearer_token',
+]);
+export type SandboxAuthStrategy = z.infer<typeof SandboxAuthStrategySchema>;
+
+export const SandboxAuthConfigInputSchema = z.strictObject({
+  strategy: SandboxAuthStrategySchema,
+  loginUrl: z.string().trim().min(1).max(500).optional(),
+  username: z.string().trim().min(1).max(200).optional(),
+  password: z.string().min(1).max(500).optional(),
+  usernameSelector: z.string().trim().min(1).max(200).optional(),
+  passwordSelector: z.string().trim().min(1).max(200).optional(),
+  submitSelector: z.string().trim().min(1).max(200).optional(),
+  preLoginClickSelector: z.string().trim().min(1).max(200).optional(),
+  cookieHeader: z.string().trim().min(3).max(4000).optional(),
+  bearerToken: z.string().trim().min(3).max(4000).optional(),
+  maxPagesToExplore: z.number().int().min(1).max(25).optional(),
+});
+export type SandboxAuthConfigInput = z.infer<typeof SandboxAuthConfigInputSchema>;
+
+export const ExplorationEngineKindSchema = z.enum([
+  'cdp_chromium',
+  'http_cookie_jar',
+  'static_bundle',
+]);
+export type ExplorationEngineKind = z.infer<typeof ExplorationEngineKindSchema>;
+
+export const ExploredPageGateResultSchema = z.enum([
+  'public_rendered',
+  'authenticated_rendered',
+  'redirected_to_login',
+  'forbidden_or_error',
+  'captcha_halted',
+]);
+export type ExploredPageGateResult = z.infer<typeof ExploredPageGateResultSchema>;
+
+export const ExploredPageRecordSchema = z.strictObject({
+  path: z.string().min(1).max(240),
+  finalPath: z.string().min(1).max(240),
+  httpStatus: z.number().int().min(0).max(599),
+  title: z.string().max(200),
+  authGateResult: ExploredPageGateResultSchema,
+  interactiveCount: z.number().int().min(0),
+  formsCount: z.number().int().min(0),
+  apiCallsObserved: z.number().int().min(0),
+  consoleErrors: z.number().int().min(0),
+  loadMs: z.number().int().min(0),
+});
+export type ExploredPageRecord = z.infer<typeof ExploredPageRecordSchema>;
+
+export const AuthExplorationSummarySchema = z.strictObject({
+  engine: ExplorationEngineKindSchema,
+  strategy: SandboxAuthStrategySchema,
+  loginAttempted: z.boolean(),
+  authenticated: z.boolean(),
+  authNote: z.string().min(1).max(300),
+  pagesExploredCount: z.number().int().min(0),
+  protectedRoutesVerifiedCount: z.number().int().min(0),
+  authenticatedRoutesUnlockedCount: z.number().int().min(0),
+  observedApiEndpointsCount: z.number().int().min(0),
+  exploredPages: z.array(ExploredPageRecordSchema).max(30),
+});
+export type AuthExplorationSummary = z.infer<typeof AuthExplorationSummarySchema>;
+
 export const QaForensicsSummarySchema = z.strictObject({
   lcpMs: z.number().int().min(0),
   clsScore: z.number().min(0).max(10),
@@ -133,6 +200,7 @@ export const QaForensicsSummarySchema = z.strictObject({
   a11yViolationsCount: z.number().int().min(0),
   domTestabilityScore: z.number().int().min(0).max(100),
   anomalies: z.array(QaAnomalyFindingSchema).max(20),
+  exploration: AuthExplorationSummarySchema.optional(),
 });
 export type QaForensicsSummary = z.infer<typeof QaForensicsSummarySchema>;
 
@@ -188,6 +256,8 @@ export const CreateQaJourneyInputSchema = z.strictObject({
   linkedRequirementId: RequirementIdSchema.optional(),
   behaviorMode: QaBehaviorModeSchema.optional(),
   observedDomSnippet: z.string().trim().max(12000).optional(),
+  authConfig: SandboxAuthConfigInputSchema.optional(),
+  enableDeepBrowserCrawl: z.boolean().optional(),
 });
 export type CreateQaJourneyInput = z.infer<typeof CreateQaJourneyInputSchema>;
 
@@ -304,6 +374,7 @@ export const BrownfieldForensicsSchema = z.strictObject({
   domInventory: z.array(BrownfieldDomElementSchema).max(40),
   synthesizedOpenApiYaml: z.string().min(1).max(30000),
   synthesizedErdDdl: z.string().min(1).max(20000),
+  exploration: AuthExplorationSummarySchema.optional(),
 });
 export type BrownfieldForensics = z.infer<typeof BrownfieldForensicsSchema>;
 
@@ -347,6 +418,8 @@ export const CreateBrownfieldDiscoveryInputSchema = z.strictObject({
   attestationNote: z.string().trim().min(5).max(500),
   observedSnippet: z.string().trim().max(12000).optional(),
   artifactKind: BrownfieldArtifactKindSchema.optional(),
+  authConfig: SandboxAuthConfigInputSchema.optional(),
+  enableDeepBrowserCrawl: z.boolean().optional(),
 });
 export type CreateBrownfieldDiscoveryInput = z.infer<typeof CreateBrownfieldDiscoveryInputSchema>;
 
