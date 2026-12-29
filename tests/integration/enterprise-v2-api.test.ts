@@ -1,4 +1,5 @@
 import { once } from 'node:events';
+import { createServer, type Server } from 'node:http';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -38,6 +39,9 @@ import { createApiServer } from '../../apps/api/src/common/http-app.js';
 let db: DisposableDatabase;
 let server: ReturnType<typeof createApiServer>;
 let baseUrl: string;
+let mockSpaServer: Server;
+let mockSpaOrigin: string;
+const SYNTHETIC_MAPS_KEY = `AIza${'B'.repeat(35)}`;
 const csrf = 'enterprise-v2-csrf-'.padEnd(40, 'k');
 const tenantA = DEMO_TENANT_IDS[0];
 const tenantB = DEMO_TENANT_IDS[1];
@@ -102,6 +106,55 @@ beforeAll(async () => {
     )
   ).rows[0]!.id;
 
+  mockSpaServer = createServer((req, res) => {
+    const reqUrl = (req.url ?? '/').split('?')[0];
+    if (reqUrl === '/') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-powered-by': 'Nuxt' });
+      res.end(
+        [
+          '<!DOCTYPE html><html><head>',
+          '<link rel="modulepreload" href="/_nuxt/entry.js">',
+          '<script type="module" src="/_nuxt/entry.js"></script>',
+          '</head><body><div id="__nuxt" data-ssr="false"></div>',
+          `<script>window.__NUXT__={config:{public:{appVersion:"2.0.0",siteUrl:"http://10.10.15.75:3100",googleMapsKey:"${SYNTHETIC_MAPS_KEY}",googleMapsMapId:"DEMO_MAP_ID",i18n:{locales:[{code:"id"},{code:"en"}]}}}}</script>`,
+          '</body></html>',
+        ].join(''),
+      );
+      return;
+    }
+    if (reqUrl === '/_nuxt/entry.js') {
+      res.writeHead(200, { 'content-type': 'application/javascript' });
+      res.end(
+        'const routes=[{path:`/login`,component:()=>import("./login.js")},{path:`/tracking/:id()`},{path:`/shipmentactivity`},{path:`/driverinspection`}];' +
+          'async function f(){await fetch(`/api/_auth/session`);await fetch(`/api/auth/login`);}',
+      );
+      return;
+    }
+    if (reqUrl === '/_nuxt/login.js') {
+      res.writeHead(200, { 'content-type': 'application/javascript' });
+      res.end('import "./LoginForm.js"; export default { name: `login` };');
+      return;
+    }
+    if (reqUrl === '/_nuxt/LoginForm.js') {
+      res.writeHead(200, { 'content-type': 'application/javascript' });
+      res.end(
+        'const el={id:`username`,type:`text`,placeholder:`User ID`};' +
+          'const pw={id:`password`,type:`password`,placeholder:`Sandi`};' +
+          'const forgot={href:`http://servicedesk.example.org/`};' +
+          'const redir=q.redirect.startsWith(`/`)?q.redirect:`/home`;' +
+          'const btn={type:`submit`,ariaLabel:`Masuk`};',
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end('not found');
+  });
+  mockSpaServer.listen(0, '127.0.0.1');
+  await once(mockSpaServer, 'listening');
+  const spaAddr = mockSpaServer.address();
+  if (!spaAddr || typeof spaAddr === 'string') throw new Error('Expected SPA mock port');
+  mockSpaOrigin = `http://127.0.0.1:${spaAddr.port}`;
+
   const memberships = new MembershipDirectory();
   const audit = new AuditService({ runInTenant: withTenantTransaction });
   const projects = new ProjectService({ memberships, audit, requestId: 'v2-test' });
@@ -110,6 +163,7 @@ beforeAll(async () => {
     projects,
     audit,
     provisionEnabled: true,
+    allowedLoopbackOrigins: [mockSpaOrigin],
     runInTenant: withTenantTransaction,
     getPool: () => db.appPool,
   });
@@ -148,6 +202,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (mockSpaServer) {
+    const closed = once(mockSpaServer, 'close');
+    mockSpaServer.close();
+    mockSpaServer.closeAllConnections();
+    await closed;
+  }
   if (server) {
     const closed = once(server, 'close');
     server.close();
@@ -557,7 +617,7 @@ describe('Enterprise V2 API — Tenants, QA Studio, Brownfield, APM & Native PDF
     const promo = PromoteBrownfieldResultSchema.parse(await promoRes.json());
     expect(promo.openApiArtifactCreated).toBe(true);
     expect(promo.erdArtifactCreated).toBe(true);
-    expect(promo.qaJourneysCreated).toBe(2);
+    expect(promo.qaJourneysCreated).toBe(4);
 
     // Download native forensic handover PDF
     const pdfRes = await fetch(`${baseUrl}/api/v1/brownfield-discoveries/${htmlDisc.id}/forensic-dossier.pdf`, {
@@ -632,5 +692,66 @@ describe('Enterprise V2 API — Tenants, QA Studio, Brownfield, APM & Native PDF
       }),
     });
     expect([403, 404]).toContain(crossEsc.status);
+  });
+
+  it('passively crawls a Nuxt 3 SPA sandbox, redacts exposed API keys, flags leaks, and promotes full takeover + RT findings', async () => {
+    const crawlRes = await fetch(`${baseUrl}/api/v1/projects/${projectAId}/brownfield-discoveries`, {
+      method: 'POST',
+      headers: headers(adminACookie, `bf-spa-${randomUUID()}`),
+      body: JSON.stringify({
+        targetUrl: mockSpaOrigin,
+        targetLabel: 'Mock Nuxt 3 Logistics Tower',
+        authMode: 'self_sandbox_probe',
+        artifactKind: 'live_sandbox_crawl',
+        ownershipAttested: true,
+        attestationNote: 'Test suite authorized loopback SPA crawl',
+      }),
+    });
+    expect(crawlRes.status).toBe(201);
+    const discRawText = await crawlRes.text();
+    expect(discRawText).not.toContain(SYNTHETIC_MAPS_KEY);
+    const disc = BrownfieldDiscoverySchema.parse(JSON.parse(discRawText));
+    expect(disc.inspectionMode).toBe('live_safe_get_sandbox');
+    expect(disc.artifactKind).toBe('live_sandbox_crawl');
+
+    const routePaths = disc.routes.map((r) => r.path);
+    expect(routePaths).toEqual(
+      expect.arrayContaining(['/login', '/tracking/:id()', '/shipmentactivity', '/driverinspection', '/api/_auth/session', '/api/auth/login']),
+    );
+    const smells = disc.forensics?.smells ?? [];
+    expect(smells.some((s) => /10\.10\.15\.75|internal|rfc1918/i.test(`${s.title} ${s.evidence}`))).toBe(true);
+    expect(smells.some((s) => /key|redacted/i.test(`${s.title} ${s.evidence}`))).toBe(true);
+    expect(smells.some((s) => /http:\/\//i.test(`${s.title} ${s.evidence}`) || /downgrade|plain http/i.test(s.title))).toBe(true);
+    expect(disc.forensics?.domInventory.length).toBeGreaterThanOrEqual(2);
+
+    // Promote full takeover pack including RT-### security findings
+    const promoRes = await fetch(`${baseUrl}/api/v1/brownfield-discoveries/${disc.id}/promote`, {
+      method: 'POST',
+      headers: headers(adminACookie, `bf-spa-promo-${randomUUID()}`),
+      body: JSON.stringify({
+        createArchitectureArtifact: true,
+        requirementLimit: 6,
+        createOpenApiArtifact: true,
+        createErdDdlArtifact: true,
+        seedQaJourneys: true,
+        createSecurityFindings: true,
+      }),
+    });
+    expect(promoRes.status).toBe(200);
+    const promo = PromoteBrownfieldResultSchema.parse(await promoRes.json());
+    expect(promo.openApiArtifactCreated).toBe(true);
+    expect(promo.erdArtifactCreated).toBe(true);
+    expect(promo.qaJourneysCreated).toBe(4);
+    expect(promo.securityFindingsCreated ?? 0).toBeGreaterThanOrEqual(1);
+
+    // Forensic PDF also never leaks the unmasked synthetic key
+    const pdfRes = await fetch(`${baseUrl}/api/v1/brownfield-discoveries/${disc.id}/forensic-dossier.pdf`, {
+      headers: { cookie: viewerACookie },
+    });
+    expect(pdfRes.status).toBe(200);
+    const pdfText = Buffer.from(await pdfRes.arrayBuffer()).toString('latin1');
+    expect(pdfText).toContain('%PDF-1.4');
+    expect(pdfText).toContain('%%EOF');
+    expect(pdfText).not.toContain(SYNTHETIC_MAPS_KEY);
   });
 });

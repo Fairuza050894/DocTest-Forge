@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import type { AuditService } from '@doctest-forge/audit';
 import {
   BrownfieldDiscoveryIdSchema,
@@ -99,6 +100,7 @@ export interface EnterpriseV2ServiceOptions {
   projects: Pick<ProjectService, 'getById'>;
   audit: Pick<AuditService, 'appendInTransaction'>;
   provisionEnabled?: boolean;
+  allowedLoopbackOrigins?: readonly string[];
   runInTenant?: typeof withTenantTransaction;
   getPool?: typeof getDatabasePool;
 }
@@ -395,13 +397,83 @@ function isBlockedIpv4(ip: string): boolean {
   return false;
 }
 
+function isBlockedIpv6(rawIp: string): boolean {
+  const ip = rawIp.toLowerCase().replace(/^\[|\]$/g, '').split('%')[0] ?? '';
+  if (!ip) return true;
+  if (ip === '::' || ip === '::1' || ip === '::0' || ip === '0:0:0:0:0:0:0:0' || ip === '0:0:0:0:0:0:0:1') {
+    return true;
+  }
+  if (
+    ip.startsWith('fc') ||
+    ip.startsWith('fd') ||
+    ip.startsWith('fe8') ||
+    ip.startsWith('fe9') ||
+    ip.startsWith('fea') ||
+    ip.startsWith('feb') ||
+    ip.startsWith('ff') ||
+    ip.startsWith('::ffff:') ||
+    ip.startsWith('0:') ||
+    ip.startsWith('2001:db8:') ||
+    ip.startsWith('64:ff9b:')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isBlockedIp(ip: string): boolean {
+  if (ip.includes(':')) return isBlockedIpv6(ip);
+  return isBlockedIpv4(ip);
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  return host === '127.0.0.1' || host === 'localhost' || host === '::1';
+}
+
+function isReservedTestDomain(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!host) return true;
+  return (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host === 'example.com' ||
+    host.endsWith('.example.com') ||
+    host === 'example.org' ||
+    host.endsWith('.example.org') ||
+    host === 'example.net' ||
+    host.endsWith('.example.net') ||
+    host === 'example' ||
+    host.endsWith('.example') ||
+    host.endsWith('.test') ||
+    host.endsWith('.invalid')
+  );
+}
+
+/**
+ * Masks third-party API keys, secret tokens, Bearer headers, and JWTs in memory
+ * before anything is persisted to PostgreSQL, returned in JSON, or rendered in PDFs.
+ */
+export function redactSecrets(text: string): string {
+  if (!text) return text;
+  return text
+    .replace(/AIza[0-9A-Za-z_-]{35}/g, (match) => `${match.slice(0, 8)}****[REDACTED]`)
+    .replace(/\bsk-[A-Za-z0-9_-]{20,}/g, 'sk-****[REDACTED]')
+    .replace(/\bgh[pousr]_[A-Za-z0-9]{20,}/g, (match) => `${match.slice(0, 4)}****[REDACTED]`)
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{12,}/gi, 'Bearer ****[REDACTED]')
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, 'eyJ****[REDACTED]');
+}
+
 /**
  * Strict SSRF guard for authorized Brownfield URL discovery.
- * Only `http://127.0.0.1:3001` or `http://localhost:3001` is permitted for a
- * single passive GET header inspection; all private, loopback, link-local,
- * metadata, and alternate IP-encoding targets are rejected.
+ * Only `http://127.0.0.1:3001`, `http://localhost:3001`, or explicitly configured
+ * loopback test origins are permitted for loopback GET inspection; all private,
+ * loopback, link-local, metadata, and alternate IP-encoding targets are rejected.
  */
-export function validateBrownfieldUrl(urlStr: string): { parsed: URL; isSelfSandbox: boolean } {
+export function validateBrownfieldUrl(
+  urlStr: string,
+  allowedLoopbackOrigins?: readonly string[],
+): { parsed: URL; isSelfSandbox: boolean } {
   let parsed: URL;
   try {
     parsed = new URL(urlStr);
@@ -419,6 +491,13 @@ export function validateBrownfieldUrl(urlStr: string): { parsed: URL; isSelfSand
     parsed.origin === 'http://localhost:3001'
   ) {
     return { parsed, isSelfSandbox: true };
+  }
+  if (
+    allowedLoopbackOrigins &&
+    isLoopbackHostname(parsed.hostname) &&
+    allowedLoopbackOrigins.includes(parsed.origin)
+  ) {
+    return { parsed, isSelfSandbox: false };
   }
 
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -445,13 +524,7 @@ export function validateBrownfieldUrl(urlStr: string): { parsed: URL; isSelfSand
   }
   // Block private/link-local IPv6 ranges and IPv4-mapped IPv6
   if (host.includes(':')) {
-    if (
-      host.startsWith('fc') ||
-      host.startsWith('fd') ||
-      host.startsWith('fe80:') ||
-      host.startsWith('::ffff:') ||
-      host.startsWith('0:')
-    ) {
+    if (isBlockedIpv6(host)) {
       throw new ApiError(400, 'SSRF_BLOCKED', 'Target IPv6 address is blocked by outbound SSRF policy');
     }
   }
@@ -462,6 +535,173 @@ export function validateBrownfieldUrl(urlStr: string): { parsed: URL; isSelfSand
     }
   }
   return { parsed, isSelfSandbox: false };
+}
+
+function isAllowedLoopbackTarget(parsed: URL, allowedLoopbackOrigins?: readonly string[]): boolean {
+  return (
+    parsed.origin === 'http://127.0.0.1:3001' ||
+    parsed.origin === 'http://localhost:3001' ||
+    Boolean(
+      allowedLoopbackOrigins &&
+        isLoopbackHostname(parsed.hostname) &&
+        allowedLoopbackOrigins.includes(parsed.origin),
+    )
+  );
+}
+
+async function assertPublicDns(
+  parsed: URL,
+  allowedLoopbackOrigins?: readonly string[],
+): Promise<{ dnsUnresolved: boolean }> {
+  if (isAllowedLoopbackTarget(parsed, allowedLoopbackOrigins)) {
+    return { dnsUnresolved: false };
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.includes(':')) {
+    if (isBlockedIp(host)) {
+      throw new ApiError(400, 'SSRF_BLOCKED', 'Target IP address is blocked by outbound SSRF policy');
+    }
+    return { dnsUnresolved: false };
+  }
+  if (isReservedTestDomain(host)) {
+    throw new ApiError(400, 'SSRF_BLOCKED', 'Redirect to reserved non-public domain is blocked by SSRF policy');
+  }
+  let records: Array<{ address: string }>;
+  try {
+    records = await dnsLookup(host, { all: true, verbatim: true });
+  } catch {
+    return { dnsUnresolved: true };
+  }
+  if (records.length === 0) {
+    return { dnsUnresolved: true };
+  }
+  for (const record of records) {
+    if (isBlockedIp(record.address)) {
+      throw new ApiError(
+        400,
+        'SSRF_BLOCKED',
+        'Target hostname resolved to a private or reserved IP address blocked by SSRF policy',
+      );
+    }
+  }
+  return { dnsUnresolved: false };
+}
+
+async function readResponseTextCapped(response: Response, maxBytes: number): Promise<string> {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const remaining = maxBytes - total;
+      if (value.byteLength > remaining) {
+        chunks.push(value.subarray(0, remaining));
+        total += remaining;
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } catch {
+    // Return partial bytes collected before abort/cap
+  }
+  return Buffer.concat(chunks, total).toString('utf8');
+}
+
+interface SafeGetResult {
+  response: Response;
+  finalUrl: URL;
+  text: string;
+  redirectCount: number;
+  dnsUnresolved?: boolean;
+  redirectStoppedReason?: string;
+}
+
+async function safePassiveGet(
+  urlStr: string,
+  opts: {
+    timeoutMs: number;
+    maxBytes: number;
+    maxRedirects?: number;
+    allowedLoopbackOrigins?: readonly string[];
+    sameOriginOnly?: string;
+  },
+): Promise<SafeGetResult> {
+  const maxRedirects = opts.maxRedirects ?? 3;
+  let currentUrl = urlStr;
+  let redirectCount = 0;
+  const initialParsed = validateBrownfieldUrl(urlStr, opts.allowedLoopbackOrigins).parsed;
+  const initialWasLoopback = isAllowedLoopbackTarget(initialParsed, opts.allowedLoopbackOrigins);
+  const effectiveAllowedLoopback = initialWasLoopback ? opts.allowedLoopbackOrigins : undefined;
+
+  for (;;) {
+    const { parsed } = validateBrownfieldUrl(currentUrl, effectiveAllowedLoopback);
+    if (redirectCount > 0 && !initialWasLoopback && isAllowedLoopbackTarget(parsed, opts.allowedLoopbackOrigins)) {
+      throw new ApiError(400, 'SSRF_BLOCKED', 'Redirect from public origin to loopback host is blocked');
+    }
+    if (opts.sameOriginOnly && parsed.origin !== opts.sameOriginOnly) {
+      throw new ApiError(400, 'SSRF_BLOCKED', 'Passive crawl refused cross-origin redirect');
+    }
+    const dnsCheck = await assertPublicDns(parsed, effectiveAllowedLoopback);
+    if (dnsCheck.dnsUnresolved) {
+      return {
+        response: new Response(null, { status: 0 }),
+        finalUrl: parsed,
+        text: '',
+        redirectCount,
+        dnsUnresolved: true,
+      };
+    }
+
+    const res = await fetch(parsed.toString(), {
+      method: 'GET',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(opts.timeoutMs),
+      headers: {
+        accept: 'text/html,application/javascript,text/javascript,*/*;q=0.8',
+        'user-agent': 'DocTestForge-PassiveAuditor/1.0 (+read-only)',
+      },
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
+      await res.body?.cancel().catch(() => undefined);
+      if (!location) {
+        return { response: res, finalUrl: parsed, text: '', redirectCount };
+      }
+      redirectCount += 1;
+      if (redirectCount > maxRedirects) {
+        return {
+          response: res,
+          finalUrl: parsed,
+          text: '',
+          redirectCount: maxRedirects,
+          redirectStoppedReason: `Exceeded maximum of ${maxRedirects} validated redirect hops`,
+        };
+      }
+      let nextUrl: URL;
+      try {
+        nextUrl = new URL(location, parsed);
+      } catch {
+        return {
+          response: res,
+          finalUrl: parsed,
+          text: '',
+          redirectCount,
+          redirectStoppedReason: 'Invalid redirect Location header',
+        };
+      }
+      currentUrl = nextUrl.toString();
+      continue;
+    }
+
+    const text = await readResponseTextCapped(res, opts.maxBytes);
+    return { response: res, finalUrl: parsed, text, redirectCount };
+  }
 }
 
 function generateHealthySeries(baseRps: number, baseP50: number, seedKey: string): TelemetrySeriesPoint[] {
@@ -499,6 +739,49 @@ interface ObservedDomSignals {
   hasInlineHandler: boolean;
   discoveredLinks: string[];
   discoveredForms: string[];
+}
+
+function hasWebStorageAuthTokenWrite(text: string): string | null {
+  const re = /(?:localStorage|sessionStorage)\.setItem\(\s*([^)]{1,180})\)/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null) {
+    const args = match[1] ?? '';
+    // Ignore library popup-sync booleans (e.g., nuxt-auth-utils temp popup flag) and theme/ui keys
+    if (/popup|color-mode|theme|locale|lang|remember-user/i.test(args)) continue;
+    if (/,\s*[`"'](?:true|false|1|0)[`"']\s*$/i.test(args.trim())) continue;
+    if (/(?:token|jwt|bearer|access_token|refresh_token|id_token|api_key|secret)/i.test(args)) {
+      return trunc(match[0], 140);
+    }
+  }
+  return null;
+}
+
+function addRouteToList(
+  routes: BrownfieldRouteItem[],
+  routeSeen: Set<string>,
+  method: string,
+  normPath: string,
+  purpose: string,
+  authRequired: boolean,
+  dataSensitivity: BrownfieldRouteItem['dataSensitivity'],
+): void {
+  const cleanMethod = method.toUpperCase().slice(0, 8);
+  const key = `${cleanMethod} ${normPath}`;
+  if (routeSeen.has(key)) return;
+  const isApi = normPath.startsWith('/api/');
+  const apiCount = routes.filter((r) => r.path.startsWith('/api/')).length;
+  const pageCount = routes.length - apiCount;
+  if (isApi && apiCount >= 12) return;
+  if (!isApi && pageCount >= 38) return;
+  if (routes.length >= 50) return;
+  routeSeen.add(key);
+  routes.push({
+    path: normPath,
+    method: cleanMethod,
+    purpose: trunc(purpose, 255),
+    authRequired,
+    dataSensitivity,
+  });
 }
 
 function parseObservedDomSignals(snippet: string): ObservedDomSignals {
@@ -594,7 +877,7 @@ function parseObservedDomSignals(snippet: string): ObservedDomSignals {
     hasBrittleSelector: empty.hasBrittleSelector,
     unlabelledControls: unlabelledControls.slice(0, 8),
     hasSilentErrorToken: /"err(?:or)?"\s*:|ORA-\d+|SQLSTATE|Exception|stacktrace|catch\s*\(\s*\w*\s*\)\s*\{\s*\}/i.test(snippet),
-    hasStorageToken: /(?:localStorage|sessionStorage)\.setItem\([^)]*(?:token|jwt|auth|session|bearer)/i.test(snippet),
+    hasStorageToken: Boolean(hasWebStorageAuthTokenWrite(snippet)),
     hasInlineHandler: /\bon(?:click|submit|change|load)\s*=/i.test(snippet),
     discoveredLinks: empty.discoveredLinks,
     discoveredForms: empty.discoveredForms,
@@ -1720,7 +2003,7 @@ function buildQaSimulation(input: CreateQaJourneyInput): {
   };
 }
 
-function buildHeaderChecksFromMap(headers: Headers): BrownfieldHeaderCheck[] {
+function buildHeaderChecksFromMap(headers: Headers, isHttps = false): BrownfieldHeaderCheck[] {
   const specs: Array<{ key: string; label: string; recommendation: string }> = [
     {
       key: 'content-security-policy',
@@ -1753,23 +2036,55 @@ function buildHeaderChecksFromMap(headers: Headers): BrownfieldHeaderCheck[] {
       recommendation: 'Restrict unused browser features (camera=(), microphone=(), geolocation=()).',
     },
   ];
-  return specs.map((spec) => {
+  const checks: BrownfieldHeaderCheck[] = specs.map((spec) => {
     const val = headers.get(spec.key);
     if (val) {
       return {
         header: spec.label,
         status: 'present',
-        observedValue: val.slice(0, 195),
+        observedValue: redactSecrets(val).slice(0, 195),
         recommendation: spec.recommendation,
       };
     }
+    const missingHstsOnHttps = spec.key === 'strict-transport-security' && isHttps;
     return {
       header: spec.label,
-      status: spec.key === 'strict-transport-security' ? 'advisory' : 'missing',
-      observedValue: spec.key === 'strict-transport-security' ? 'Not set (plain HTTP sandbox)' : 'Not present in response',
+      status: spec.key === 'strict-transport-security' && !missingHstsOnHttps ? 'advisory' : 'missing',
+      observedValue:
+        spec.key === 'strict-transport-security' && !missingHstsOnHttps
+          ? 'Not set (plain HTTP sandbox)'
+          : 'Not present in response',
       recommendation: spec.recommendation,
     };
   });
+  const poweredBy = headers.get('x-powered-by');
+  if (poweredBy) {
+    checks.push({
+      header: 'X-Powered-By',
+      status: 'advisory',
+      observedValue: redactSecrets(poweredBy).slice(0, 195),
+      recommendation: 'Suppress X-Powered-By to avoid disclosing framework fingerprints.',
+    });
+  }
+  const serverHdr = headers.get('server');
+  if (serverHdr) {
+    checks.push({
+      header: 'Server',
+      status: 'advisory',
+      observedValue: redactSecrets(serverHdr).slice(0, 195),
+      recommendation: 'Strip versioned Server banners at the edge reverse proxy.',
+    });
+  }
+  const corsHdr = headers.get('access-control-allow-origin');
+  if (corsHdr) {
+    checks.push({
+      header: 'Access-Control-Allow-Origin',
+      status: corsHdr.trim() === '*' ? 'missing' : 'present',
+      observedValue: redactSecrets(corsHdr).slice(0, 195),
+      recommendation: 'Use strict origin allowlisting instead of wildcard *.',
+    });
+  }
+  return checks.slice(0, 30);
 }
 
 function normalizeApiPath(rawUrl: string): string {
@@ -1811,16 +2126,864 @@ function classifySensitivity(path: string, extraText = ''): 'public' | 'internal
 }
 
 function extractResourceNoun(path: string): string {
-  const skip = new Set(['api', 'v1', 'v2', 'v3', 'v4', 'rest', 'public', 'internal', 'app', 'ajax', 'action', 'do', 'health', 'healthz', 'ready', '{id}']);
-  const parts = path
-    .toLowerCase()
+  const lower = path.toLowerCase();
+  if (/\/(?:_?auth|login|signin|sign-in|logout|masuk)(?:\/|$)/.test(lower)) return 'auth_sessions';
+  if (/tracking/.test(lower) && /checkpoint|history|event|log/.test(lower)) return 'tracking_checkpoints';
+  if (/driver/.test(lower) && /inspection|check/.test(lower)) return 'driver_inspections';
+  if (/gps|mobomap/.test(lower)) return 'gps_units';
+  if (/meal[_-]?allowance|employmate/.test(lower)) return 'meal_allowances';
+  const skip = new Set([
+    'api',
+    '_auth',
+    'v1',
+    'v2',
+    'v3',
+    'v4',
+    'rest',
+    'public',
+    'internal',
+    'app',
+    'ajax',
+    'action',
+    'do',
+    'health',
+    'healthz',
+    'ready',
+    'ping',
+    'version',
+    '{id}',
+  ]);
+  const parts = lower
     .split('/')
-    .map((s) => s.replace(/[^a-z0-9_-]/g, '').replace(/-/g, '_'))
+    .map((s) => s.replace(/[^a-z0-9_-]/g, '').replace(/-/g, '_').replace(/^_+/, ''))
     .filter((s) => s.length >= 2 && !skip.has(s) && !s.startsWith('php'));
   const candidate = (parts[0] ?? 'records').replace(/\.php$/i, '').replace(/^_+|_+$/g, '');
   const clean = candidate.replace(/[^a-z0-9_]/g, '_').slice(0, 36);
   if (!/^[a-z]/.test(clean)) return `res_${clean || 'records'}`;
   return clean || 'records';
+}
+
+function inferApiMethod(path: string): string {
+  const lower = path.toLowerCase();
+  if (/(?:\/login|\/logout|\/signin|\/refresh|\/reset|\/submit|\/create|\/update|\/delete|\/upload|\/sync|\/register)(?:\/|$)/.test(lower)) {
+    return 'POST';
+  }
+  return 'GET';
+}
+
+function classifyRouteInfo(path: string, method: string): {
+  purpose: string;
+  authRequired: boolean;
+  dataSensitivity: 'public' | 'internal' | 'regulated';
+} {
+  const lower = path.toLowerCase();
+  if (/(?:^|\/)(?:health|healthz|ready|ping|version)(?:\/|$)/.test(lower)) {
+    return { purpose: 'Service liveness and readiness health probe', authRequired: false, dataSensitivity: 'public' };
+  }
+  if (/(?:auth|login|signin|sign-in|logout|session|masuk|demo-personas)/.test(lower)) {
+    return {
+      purpose: lower.includes('logout')
+        ? 'Terminate authenticated user session and revoke token'
+        : lower.includes('session') || lower.endsWith('/me')
+          ? 'Inspect active session identity and RBAC entitlements'
+          : 'Authentication & identity sign-in workflow route',
+      authRequired: /(?:logout|\/me|session)/.test(lower) && !/demo-personas/.test(lower),
+      dataSensitivity: 'regulated',
+    };
+  }
+  if (/(?:tracking|gps|vehicle|mobomap|fleet|map)/.test(lower)) {
+    return { purpose: 'Fleet GPS telemetry, vehicle tracking & route map view', authRequired: true, dataSensitivity: 'internal' };
+  }
+  if (/(?:shipment|order|delivery|manifest|dispatch|cargo|booking)/.test(lower)) {
+    return {
+      purpose: method === 'GET' ? 'Shipment, order & delivery lifecycle query' : 'Shipment / delivery state mutation endpoint',
+      authRequired: true,
+      dataSensitivity: method === 'GET' ? 'internal' : 'regulated',
+    };
+  }
+  if (/(?:inspection|driver)/.test(lower)) {
+    return { purpose: 'Driver & vehicle safety inspection compliance record', authRequired: true, dataSensitivity: 'regulated' };
+  }
+  if (/(?:meal-allowance|meal_allowance|employmate|ldap|payroll|employee|allowance)/.test(lower)) {
+    return { purpose: 'Employee meal-allowance / LDAP HR operations portal', authRequired: true, dataSensitivity: 'regulated' };
+  }
+  if (/(?:report|dataloader|datasource|export|analytics|dashboard)/.test(lower)) {
+    return { purpose: 'Operational reporting, dataloader & data-source pipeline', authRequired: true, dataSensitivity: 'internal' };
+  }
+  if (/(?:admin|config|setting|event|role|permission|user)/.test(lower)) {
+    return { purpose: 'Platform administration, event rules & config surface', authRequired: true, dataSensitivity: 'regulated' };
+  }
+  return {
+    purpose: `Discovered SPA ${lower.startsWith('/api/') ? 'API endpoint' : 'application route'} (${path})`,
+    authRequired: true,
+    dataSensitivity: classifySensitivity(path),
+  };
+}
+
+function getColumnHintsForTable(tableName: string): string[] {
+  if (tableName === 'auth_sessions') return ['user_email', 'role_code', 'session_status', 'expires_at'];
+  if (tableName === 'shipments') return ['shipment_code', 'origin_hub', 'destination_hub', 'status', 'scheduled_at'];
+  if (tableName === 'tracking_checkpoints') return ['checkpoint_code', 'location_note', 'latitude', 'longitude', 'recorded_at'];
+  if (tableName === 'driver_inspections') return ['driver_name', 'vehicle_plate', 'inspection_status', 'checked_at'];
+  if (tableName === 'gps_units') return ['device_serial', 'vehicle_plate', 'signal_status', 'last_seen_at'];
+  if (tableName === 'meal_allowances') return ['employee_code', 'period_month', 'allowance_amount', 'approval_status'];
+  return [];
+}
+
+function isValidIpv4Quad(ip: string): boolean {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return false;
+  return parts.every((p) => /^(?:0|[1-9]\d{0,2})$/.test(p) && Number(p) >= 0 && Number(p) <= 255);
+}
+
+function detectSecretExposure(text: string): Array<{ label: string; masked: string }> {
+  const found: Array<{ label: string; masked: string }> = [];
+  const seen = new Set<string>();
+  const add = (label: string, masked: string) => {
+    const key = `${label}:${masked}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      found.push({ label, masked });
+    }
+  };
+  for (const m of text.matchAll(/AIza[0-9A-Za-z_-]{35}/g)) {
+    add('Google API key', `${m[0].slice(0, 8)}****[REDACTED]`);
+  }
+  if (/\bsk-[A-Za-z0-9_-]{20,}/.test(text)) {
+    add('Secret API key (sk-)', 'sk-****[REDACTED]');
+  }
+  for (const m of text.matchAll(/\bgh[pousr]_[A-Za-z0-9]{20,}/g)) {
+    add('GitHub token', `${m[0].slice(0, 4)}****[REDACTED]`);
+  }
+  if (/\bDEMO_MAP_ID\b/.test(text)) {
+    add('Demo runtime Map ID config', 'DEMO_MAP_ID');
+  }
+  return found;
+}
+
+function detectInternalRfc1918Urls(text: string): string[] {
+  const found = new Set<string>();
+  const re = /https?:\/\/((?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}))(?::\d{1,5})?(?:\/[^\s"'`<>)]*)?/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null && found.size < 5) {
+    if (isValidIpv4Quad(m[1]!)) {
+      found.add(trunc(redactSecrets(m[0]!), 120));
+    }
+  }
+  return Array.from(found);
+}
+
+function detectHttpDowngradeLinks(text: string): string[] {
+  const found = new Set<string>();
+  const skipHosts = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|(?:www\.)?w3\.org|schema\.org|purl\.org|ogp\.me|ietf\.org|json-schema\.org|(?:[a-z0-9-]+\.)?example\.(?:com|org|net)|xmlns\..*)$/i;
+  const re = /http:\/\/([a-zA-Z0-9.-]+)(?::\d{1,5})?(?:\/[^\s"'`<>)]*)?/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null && found.size < 5) {
+    const host = (m[1] ?? '').toLowerCase();
+    if (!host || skipHosts.test(host)) continue;
+    if (isValidIpv4Quad(host) && isBlockedIpv4(host)) continue; // handled by RFC1918 check
+    if (!host.includes('.')) continue;
+    found.add(trunc(redactSecrets(m[0]!), 120));
+  }
+  return Array.from(found);
+}
+
+function extractSameOriginAssetUrls(html: string, baseUrl: URL): string[] {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  const pushUrl = (rawHref: string | undefined) => {
+    if (!rawHref) return;
+    try {
+      const resolved = new URL(rawHref.trim(), baseUrl);
+      if (resolved.origin !== baseUrl.origin) return;
+      if (!/\.(?:m?js)(?:\?|$)/i.test(resolved.pathname) && !/^\/(?:_nuxt|assets)\//.test(resolved.pathname)) {
+        return;
+      }
+      if (/\.css(?:\?|$)/i.test(resolved.pathname)) return;
+      const clean = resolved.toString();
+      if (!seen.has(clean)) {
+        seen.add(clean);
+        urls.push(clean);
+      }
+    } catch {
+      // ignore malformed URL
+    }
+  };
+  const linkRe = /<link\b([^>]*)>/gi;
+  let lm: RegExpExecArray | null;
+  while ((lm = linkRe.exec(html)) !== null) {
+    const attrs = lm[1] ?? '';
+    if (!/\brel\s*=\s*["'][^"']*modulepreload[^"']*["']/i.test(attrs)) continue;
+    const href = /\bhref\s*=\s*["']([^"']{1,300})["']/i.exec(attrs)?.[1];
+    pushUrl(href);
+  }
+  const scriptRe = /<script\b([^>]*)>/gi;
+  let sm: RegExpExecArray | null;
+  while ((sm = scriptRe.exec(html)) !== null) {
+    const attrs = sm[1] ?? '';
+    const src = /\bsrc\s*=\s*["']([^"']{1,300})["']/i.exec(attrs)?.[1];
+    pushUrl(src);
+  }
+  return urls;
+}
+
+function extractJsControlsIntoInventory(
+  jsText: string,
+  domInventory: BrownfieldDomElement[],
+  seenSelectors: Set<string>,
+): { hasAnyTestId: boolean; positiveControls: string[] } {
+  let hasAnyTestId = false;
+  const positiveControls: string[] = [];
+
+  if (/\b(?:data-testid|dataTestId)\b/.test(jsText)) {
+    hasAnyTestId = true;
+  }
+  if (/disabled\s*:[^}]{0,120}(?:loading|submitting|pending|inFlight|busy)/i.test(jsText)) {
+    positiveControls.push('In-flight submit button disabled guard detected');
+  }
+  if (/retryAfter|retry-after|cooldown/i.test(jsText)) {
+    positiveControls.push('Rate-limit retryAfter countdown handling detected');
+  }
+  if (/CapsLock|getModifierState/i.test(jsText)) {
+    positiveControls.push('CapsLock keyboard indicator check detected');
+  }
+  if (/\bautocomplete\s*:\s*[`"'](?:username|current-password|new-password|email|one-time-code)[`"']/i.test(jsText)) {
+    positiveControls.push('Explicit autocomplete attributes present on auth inputs');
+  }
+
+  // Extract attribute objects from compiled Vue/React chunks
+  const addControl = (el: BrownfieldDomElement) => {
+    if (seenSelectors.has(el.rawSelector) || domInventory.length >= 40) return;
+    seenSelectors.add(el.rawSelector);
+    domInventory.push(el);
+  };
+
+  const attrObjRe = /\{([^{}]{6,380})\}/g;
+  let om: RegExpExecArray | null;
+  while ((om = attrObjRe.exec(jsText)) !== null && domInventory.length < 40) {
+    const block = om[1] ?? '';
+    const id = /\bid\s*:\s*[`"']([a-zA-Z0-9_-]{2,64})[`"']/i.exec(block)?.[1] ?? null;
+    const type = /\btype\s*:\s*[`"'](text|password|email|submit|button|checkbox|number|tel|search)[`"']/i.exec(block)?.[1] ?? null;
+    const ariaLabel = /\b[`"']?aria-label[`"']?\s*:\s*[`"']([^`"']{1,100})[`"']/i.exec(block)?.[1] ?? null;
+    const role = /\brole\s*:\s*[`"'](checkbox|button|textbox|switch|combobox|tab)[`"']/i.exec(block)?.[1] ?? null;
+    const placeholder = /\bplaceholder\s*:\s*[`"']([^`"']{1,100})[`"']/i.exec(block)?.[1] ?? null;
+    const name = /\bname\s*:\s*[`"']([a-zA-Z0-9_-]{2,64})[`"']/i.exec(block)?.[1] ?? null;
+    const testId = /\b[`"']?data-testid[`"']?\s*:\s*[`"']([^`"']{1,80})[`"']/i.exec(block)?.[1] ?? null;
+    if (!id && !ariaLabel && !role && !(type === 'submit')) continue;
+    if (id && /^(?:__nuxt|__next|app|root)$/i.test(id)) continue;
+
+    // Look ahead slightly for compiled label text (e.g. "Masuk", "Sign in")
+    const after = jsText.slice(om.index + om[0].length, om.index + om[0].length + 100);
+    const literalLabel = /^[,\s]*[`"']([A-Za-z][A-Za-z0-9 \-_]{1,40})[`"']/.exec(after)?.[1] ?? null;
+
+    if (testId) hasAnyTestId = true;
+    const isBrittle = Boolean(!testId && id && (/\d/.test(id) || /^(?:inp|txt|btn|fld|kirim)_/i.test(id)));
+    const isSubmit = type === 'submit' || role === 'button';
+    const isCheckbox = type === 'checkbox' || role === 'checkbox';
+    const tag = isSubmit ? 'button' : isCheckbox ? 'checkbox' : 'input';
+    const rawSelector = id
+      ? `#${id}`
+      : ariaLabel
+        ? `[aria-label="${trunc(ariaLabel, 60)}"]`
+        : role
+          ? `[role="${role}"]`
+          : `button[type="submit"]`;
+    const label = ariaLabel || literalLabel || placeholder || name || id || type || role || 'control';
+    const safeToken = label.replace(/[^a-zA-Z0-9\s]/g, '').trim().slice(0, 26) || (isSubmit ? 'submit' : 'field');
+    const recommendedLocator = testId
+      ? `getByTestId('${testId}')`
+      : isSubmit
+        ? `getByRole('button', { name: /${safeToken}/i })`
+        : isCheckbox
+          ? `getByRole('checkbox', { name: /${safeToken}/i })`
+          : `getByLabel(/${safeToken}/i)`;
+
+    addControl({
+      tag,
+      label: trunc(redactSecrets(label), 150),
+      rawSelector: trunc(redactSecrets(rawSelector), 195),
+      recommendedLocator: trunc(redactSecrets(recommendedLocator), 235),
+      testability: testId ? 'resilient' : isBrittle ? 'brittle' : 'needs_testid',
+    });
+  }
+
+  return { hasAnyTestId, positiveControls };
+}
+
+interface PassiveCrawlResult {
+  httpStatus: number;
+  finalUrl: URL;
+  headerChecks: BrownfieldHeaderCheck[];
+  routes: BrownfieldRouteItem[];
+  smells: BrownfieldDebtSmell[];
+  domInventory: BrownfieldDomElement[];
+  tableFields: Map<string, Set<string>>;
+  frameworkFingerprint: string[];
+  positiveObservations: string[];
+  bundleCount: number;
+  captchaDetected: boolean;
+  inspectionModeLabel: string;
+}
+
+async function crawlAuthorizedWebTarget(
+  targetUrlObj: URL,
+  options: { allowedLoopbackOrigins?: readonly string[] },
+): Promise<PassiveCrawlResult> {
+  const routes: BrownfieldRouteItem[] = [];
+  const routeSeen = new Set<string>();
+  const smells: BrownfieldDebtSmell[] = [];
+  const smellSeen = new Set<string>();
+  const domInventory: BrownfieldDomElement[] = [];
+  const domSeen = new Set<string>();
+  const tableFields = new Map<string, Set<string>>();
+  const frameworkFingerprint: string[] = [];
+  const positiveSet = new Set<string>();
+  let smellIdx = 1;
+  const nextCode = () => `DEBT-${String(smellIdx++).padStart(2, '0')}`;
+
+  const addSmell = (smell: Omit<BrownfieldDebtSmell, 'code'>) => {
+    const title = trunc(redactSecrets(smell.title), 195);
+    const key = `${smell.category}:${title}`;
+    if (smellSeen.has(key) || smells.length >= 25) return;
+    smellSeen.add(key);
+    smells.push({
+      code: nextCode(),
+      severity: smell.severity,
+      category: smell.category,
+      title,
+      evidence: trunc(redactSecrets(smell.evidence), 295),
+      takeoverAction: trunc(redactSecrets(smell.takeoverAction), 295),
+    });
+  };
+
+  const addRoute = (method: string, rawPath: string, customPurpose?: string) => {
+    const cleaned = rawPath.split('?')[0]?.split('#')[0] ?? rawPath;
+    if (!cleaned.startsWith('/')) return;
+    if (/^\/(?:_nuxt|assets|static|favicon|images|fonts|__nuxt)\b/i.test(cleaned)) return;
+    if (/\.\.|[\s<>"'`]/.test(cleaned)) return;
+    if (/\.(?:css|js|mjs|png|jpg|jpeg|svg|ico|woff2?|map)$/i.test(cleaned)) return;
+    const normPath = normalizeApiPath(cleaned);
+    const info = classifyRouteInfo(normPath, method.toUpperCase().slice(0, 8));
+    addRouteToList(
+      routes,
+      routeSeen,
+      method,
+      normPath,
+      redactSecrets(customPurpose ?? info.purpose),
+      info.authRequired,
+      info.dataSensitivity,
+    );
+  };
+
+  let entry: SafeGetResult;
+  try {
+    entry = await safePassiveGet(targetUrlObj.toString(), {
+      timeoutMs: 12000,
+      maxBytes: 512 * 1024,
+      maxRedirects: 3,
+      allowedLoopbackOrigins: options.allowedLoopbackOrigins,
+    });
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'SSRF_BLOCKED') throw err;
+    return {
+      httpStatus: 0,
+      finalUrl: targetUrlObj,
+      headerChecks: [
+        {
+          header: 'Target Reachability',
+          status: 'missing',
+          observedValue: 'Target did not respond within 12000ms during passive GET',
+          recommendation: 'Verify reachability or supply static HTML/HAR snapshot for offline forensic analysis.',
+        },
+      ],
+      routes: [],
+      smells: [
+        {
+          code: 'DEBT-01',
+          severity: 'high',
+          category: 'undocumented_endpoint',
+          title: 'Target unreachable during passive GET crawl',
+          evidence: `No HTTP response received from ${targetUrlObj.origin} within 12000ms.`,
+          takeoverAction: 'Confirm network/VPN reachability or upload a HAR/HTML snapshot before approving handover.',
+        },
+      ],
+      domInventory: [],
+      tableFields,
+      frameworkFingerprint: [],
+      positiveObservations: [],
+      bundleCount: 0,
+      captchaDetected: false,
+      inspectionModeLabel: '`live_safe_get_sandbox` (passive GET attempted; target offline/timed out)',
+    };
+  }
+
+  if (entry.dnsUnresolved) {
+    return {
+      httpStatus: 0,
+      finalUrl: entry.finalUrl,
+      headerChecks: [
+        {
+          header: 'Target DNS Reachability',
+          status: 'advisory',
+          observedValue: 'Hostname could not be resolved during passive DNS check',
+          recommendation: 'Verify DNS or supply HTML/HAR artifacts for offline blueprint analysis.',
+        },
+      ],
+      routes: [],
+      smells: [],
+      domInventory: [],
+      tableFields,
+      frameworkFingerprint: [],
+      positiveObservations: [],
+      bundleCount: 0,
+      captchaDetected: false,
+      inspectionModeLabel: '`live_safe_get_sandbox` (DNS unresolved; passive crawl skipped)',
+    };
+  }
+
+  const finalUrl = entry.finalUrl;
+  const isHttps = finalUrl.protocol === 'https:';
+  const html = entry.text;
+  const resHeaders = entry.response.headers;
+  const hasCsp = Boolean(resHeaders.get('content-security-policy'));
+  const headerChecks = buildHeaderChecksFromMap(resHeaders, isHttps);
+
+  // Header & cookie audit
+  if (isHttps && !resHeaders.get('strict-transport-security')) {
+    addSmell({
+      severity: 'high',
+      category: 'auth_hygiene',
+      title: 'Missing Strict-Transport-Security (HSTS) on HTTPS response',
+      evidence: `Passive GET ${finalUrl.origin} returned no Strict-Transport-Security header.`,
+      takeoverAction: 'Emit Strict-Transport-Security: max-age=31536000; includeSubDomains over TLS.',
+    });
+  }
+  const poweredBy = resHeaders.get('x-powered-by');
+  if (poweredBy) {
+    addSmell({
+      severity: 'low',
+      category: 'auth_hygiene',
+      title: `Technology disclosure via X-Powered-By (${poweredBy.slice(0, 40)})`,
+      evidence: `Response includes X-Powered-By: ${poweredBy.slice(0, 60)}.`,
+      takeoverAction: 'Disable X-Powered-By header in framework/gateway config to reduce fingerprinting.',
+    });
+  }
+  const serverBanner = resHeaders.get('server');
+  if (serverBanner && /\/?\d+\.\d+/.test(serverBanner)) {
+    addSmell({
+      severity: 'low',
+      category: 'auth_hygiene',
+      title: `Versioned Server banner disclosure (${serverBanner.slice(0, 40)})`,
+      evidence: `Response exposes Server: ${serverBanner.slice(0, 60)}.`,
+      takeoverAction: 'Strip version numbers from Server headers at the reverse proxy.',
+    });
+  }
+  if (resHeaders.get('access-control-allow-origin')?.trim() === '*') {
+    addSmell({
+      severity: 'high',
+      category: 'auth_hygiene',
+      title: 'Wildcard Access-Control-Allow-Origin: * header',
+      evidence: `GET ${finalUrl.pathname} returned wildcard CORS policy.`,
+      takeoverAction: 'Replace * with explicit trusted origin allowlisting.',
+    });
+  }
+  const setCookies: string[] =
+    typeof (resHeaders as Headers & { getSetCookie?: () => string[] }).getSetCookie === 'function'
+      ? (resHeaders as Headers & { getSetCookie: () => string[] }).getSetCookie()
+      : resHeaders.get('set-cookie')
+        ? [resHeaders.get('set-cookie')!]
+        : [];
+  for (const cookieStr of setCookies.slice(0, 8)) {
+    const cookieName = cookieStr.split('=')[0]?.trim() || 'session';
+    const missingFlags: string[] = [];
+    if (!/;\s*httponly\b/i.test(cookieStr)) missingFlags.push('HttpOnly');
+    if (isHttps && !/;\s*secure\b/i.test(cookieStr)) missingFlags.push('Secure');
+    if (!/;\s*samesite=/i.test(cookieStr)) missingFlags.push('SameSite');
+    if (missingFlags.length > 0) {
+      addSmell({
+        severity: 'high',
+        category: 'auth_hygiene',
+        title: `Set-Cookie "${cookieName.slice(0, 32)}" missing ${missingFlags.join('/')}`,
+        evidence: `Cookie attributes omitted: ${missingFlags.join(', ')} (cookie value not stored).`,
+        takeoverAction: 'Set HttpOnly; Secure; SameSite=Lax (or Strict) on all session cookies.',
+      });
+    }
+  }
+  if (entry.redirectStoppedReason) {
+    addSmell({
+      severity: 'low',
+      category: 'undocumented_endpoint',
+      title: 'Redirect chain halted by passive crawl limit',
+      evidence: entry.redirectStoppedReason,
+      takeoverAction: 'Point discovery directly at the canonical landing URL.',
+    });
+  }
+
+  // CAPTCHA / Anti-Bot detection — halt bundle crawl immediately!
+  const captchaMatch = /cf-turnstile|challenges\.cloudflare\.com|g-recaptcha|h-captcha|just a moment\.\.\./i.exec(html);
+  if (captchaMatch) {
+    addSmell({
+      severity: 'low',
+      category: 'undocumented_endpoint',
+      title: 'Anti-bot / CAPTCHA challenge detected — bundle crawl halted',
+      evidence: `Observed "${captchaMatch[0]}" challenge marker on HTTP ${entry.response.status}; stopped passively without attempting bypass.`,
+      takeoverAction: 'Export an authorized HAR/HTML snapshot after manual review; never automate CAPTCHA bypass.',
+    });
+    return {
+      httpStatus: entry.response.status,
+      finalUrl,
+      headerChecks,
+      routes: routes.length > 0 ? routes : [{ path: finalUrl.pathname || '/', method: 'GET', purpose: 'Challenge-gated entry page', authRequired: true, dataSensitivity: 'internal' }],
+      smells,
+      domInventory,
+      tableFields,
+      frameworkFingerprint: ['Anti-bot challenge gate'],
+      positiveObservations: ['Passive crawler halted immediately upon detecting challenge marker'],
+      bundleCount: 0,
+      captchaDetected: true,
+      inspectionModeLabel: `\`live_safe_get_sandbox\` (passive GET HTTP ${entry.response.status}; halted on anti-bot challenge)`,
+    };
+  }
+
+  // HTML & Runtime Config Forensics (raw detection, redacted storage)
+  if (/window\.__NUXT__|__NUXT__|data-ssr=["']false["']|\/_nuxt\//i.test(html)) {
+    const bits: string[] = ['Nuxt SPA'];
+    if (/data-ssr=["']false["']/i.test(html)) bits.push('CSR (data-ssr="false")');
+    const ver = /appVersion["']?\s*[:=]\s*["'`]([^"'`]{1,32})["'`]/i.exec(html)?.[1];
+    if (ver) bits.push(`appVersion=${ver}`);
+    const locales = /locales["']?\s*[:=]\s*(\[[^\]]{1,80}\])/i.exec(html)?.[1];
+    if (locales) bits.push(`locales=${locales}`);
+    const siteUrl = /siteUrl["']?\s*[:=]\s*["'`]([^"'`]{1,100})["'`]/i.exec(html)?.[1];
+    if (siteUrl) bits.push(`siteUrl=${redactSecrets(siteUrl)}`);
+    frameworkFingerprint.push(bits.join(' · '));
+  }
+  if (/__NEXT_DATA__|\/_next\//i.test(html)) frameworkFingerprint.push('Next.js');
+  if (/\/assets\/[^"']+\.js|type=["']module["']/i.test(html) && frameworkFingerprint.length === 0) {
+    frameworkFingerprint.push('Vite / ESM SPA');
+  }
+
+  if (!/<title\b[^>]*>[\s\S]*?\S[\s\S]*?<\/title>/i.test(html)) {
+    addSmell({
+      severity: 'medium',
+      category: 'a11y_gap',
+      title: 'Missing or empty HTML <title> element',
+      evidence: 'Entry document omitted a non-empty <title> for assistive technologies and tabs.',
+      takeoverAction: 'Add a descriptive page <title> on every SPA route.',
+    });
+  }
+  if (!/<html\b[^>]*\blang\s*=\s*["'][a-zA-Z-]{2,15}["']/i.test(html)) {
+    addSmell({
+      severity: 'medium',
+      category: 'a11y_gap',
+      title: 'Missing <html lang="..."> accessibility attribute',
+      evidence: 'Root <html> tag lacked a valid language attribute (WCAG 3.1.1).',
+      takeoverAction: 'Declare <html lang="en"> or <html lang="id"> on the document root.',
+    });
+  }
+
+  const checkChunkTextForensics = (chunkText: string, sourceLabel: string) => {
+    for (const secret of detectSecretExposure(chunkText)) {
+      addSmell({
+        severity: 'high',
+        category: 'auth_hygiene',
+        title: `Public runtime ${secret.label} exposed (${secret.masked})`,
+        evidence: `Found ${secret.label} preview ${secret.masked} in ${sourceLabel}.`,
+        takeoverAction: 'Rotate exposed key, restrict HTTP referrers/scopes, and move private secrets server-side.',
+      });
+    }
+    for (const internalUrl of detectInternalRfc1918Urls(chunkText)) {
+      addSmell({
+        severity: 'critical',
+        category: 'auth_hygiene',
+        title: `Internal RFC1918 address leaked in public bundle (${internalUrl})`,
+        evidence: `Observed internal private-network URL ${internalUrl} in ${sourceLabel}.`,
+        takeoverAction: 'Strip internal topology IPs from client runtime config and route via public gateway.',
+      });
+    }
+    const tokenWriteMatch = hasWebStorageAuthTokenWrite(chunkText);
+    if (tokenWriteMatch) {
+      addSmell({
+        severity: 'critical',
+        category: 'auth_hygiene',
+        title: `Client bundle stores auth token in Web Storage (${sourceLabel})`,
+        evidence: `Detected localStorage/sessionStorage token write (${tokenWriteMatch}) in ${sourceLabel}.`,
+        takeoverAction: 'Keep session tokens strictly in HttpOnly; Secure; SameSite cookies.',
+      });
+    }
+    if (!hasCsp && /\bdocument\.cookie\b/.test(chunkText)) {
+      addSmell({
+        severity: 'high',
+        category: 'auth_hygiene',
+        title: `Inline/client document.cookie access without CSP (${sourceLabel})`,
+        evidence: `Observed document.cookie reference in ${sourceLabel} while Content-Security-Policy header is absent.`,
+        takeoverAction: 'Deploy strict Content-Security-Policy and mark session cookies HttpOnly.',
+      });
+    }
+  };
+
+  checkChunkTextForensics(html, 'entry HTML');
+
+  // Parse entry HTML DOM elements if present
+  if (/<(?:form|input|button)\b/i.test(html)) {
+    const htmlParsed = parseHtmlDomForensics(html);
+    for (const r of htmlParsed.routes) addRoute(r.method, r.path, r.purpose);
+    for (const d of htmlParsed.domInventory) {
+      if (!domSeen.has(d.rawSelector) && domInventory.length < 40) {
+        domSeen.add(d.rawSelector);
+        domInventory.push({
+          ...d,
+          label: trunc(redactSecrets(d.label), 150),
+          rawSelector: trunc(redactSecrets(d.rawSelector), 195),
+          recommendedLocator: trunc(redactSecrets(d.recommendedLocator), 235),
+        });
+      }
+    }
+    for (const s of htmlParsed.smells) {
+      addSmell({ severity: s.severity, category: s.category, title: s.title, evidence: s.evidence, takeoverAction: s.takeoverAction });
+    }
+    for (const [tbl, fields] of htmlParsed.tableFields.entries()) {
+      for (const f of fields) recordField(tableFields, tbl, f);
+    }
+  }
+
+  // Stage A: Parallel same-origin JS bundle deconstructor (up to 35 chunks)
+  let stageAUrls = extractSameOriginAssetUrls(html, finalUrl).slice(0, 35);
+  if (stageAUrls.length === 0) {
+    stageAUrls = [`${finalUrl.origin}/assets/app.js`];
+  }
+
+  const fetchedChunks: Array<{ url: URL; text: string }> = [];
+  const fetchedSet = new Set<string>();
+  const batchFetch = async (urls: string[]) => {
+    const unique = urls.filter((u) => {
+      if (fetchedSet.has(u)) return false;
+      fetchedSet.add(u);
+      return true;
+    });
+    for (let i = 0; i < unique.length; i += 10) {
+      const slice = unique.slice(i, i + 10);
+      const settled = await Promise.allSettled(
+        slice.map((u) =>
+          safePassiveGet(u, {
+            timeoutMs: 8000,
+            maxBytes: 350 * 1024,
+            maxRedirects: 3,
+            allowedLoopbackOrigins: options.allowedLoopbackOrigins,
+            sameOriginOnly: finalUrl.origin,
+          }),
+        ),
+      );
+      for (const result of settled) {
+        if (result.status === 'fulfilled' && result.value.response.ok && result.value.text) {
+          fetchedChunks.push({ url: result.value.finalUrl, text: result.value.text });
+        }
+      }
+    }
+  };
+
+  await batchFetch(stageAUrls);
+
+  const stageBAuthUrls: string[] = [];
+  const stageBSeen = new Set<string>();
+  let anyTestId = false;
+
+  const extractRoutesAndApisFromJs = (jsText: string, chunkUrl: URL) => {
+    const routeRe = /path\s*:\s*[`"'](\/[a-zA-Z0-9_/:()-]*)[`"']/g;
+    let rm: RegExpExecArray | null;
+    while ((rm = routeRe.exec(jsText)) !== null) {
+      const p = rm[1]!;
+      if (p.length >= 1) addRoute('GET', p);
+    }
+    const apiRe = /[`"'](\/api\/[a-zA-Z0-9_/${}:.-]+)[`"']/g;
+    let am: RegExpExecArray | null;
+    while ((am = apiRe.exec(jsText)) !== null) {
+      const apiPath = am[1]!;
+      addRoute(inferApiMethod(apiPath), apiPath);
+    }
+    // Look for lazy auth/login chunk imports near /login, /auth, /signin
+    const lazyAuthRe = /path\s*:\s*[`"'](\/(?:login|signin|sign-in|auth|masuk)[^`"']*)[`"'][\s\S]{0,420}?import\s*\(\s*[`"']([^`"']+\.m?js)[`"']\s*\)/gi;
+    let lm: RegExpExecArray | null;
+    while ((lm = lazyAuthRe.exec(jsText)) !== null && stageBAuthUrls.length < 3) {
+      try {
+        const resolved = new URL(lm[2]!, chunkUrl);
+        if (resolved.origin === finalUrl.origin && !stageBSeen.has(resolved.toString())) {
+          stageBSeen.add(resolved.toString());
+          stageBAuthUrls.push(resolved.toString());
+        }
+      } catch {
+        // skip invalid relative import
+      }
+    }
+  };
+
+  for (const chunk of fetchedChunks) {
+    const shortName = trunc(chunk.url.pathname.split('/').pop() ?? chunk.url.pathname, 48);
+    extractRoutesAndApisFromJs(chunk.text, chunk.url);
+    checkChunkTextForensics(chunk.text, shortName);
+  }
+
+  // Stage B: 1-Hop Entry/Auth component follow + up to 6 static local imports
+  const stageACount = fetchedChunks.length;
+  if (stageBAuthUrls.length > 0) {
+    await batchFetch(stageBAuthUrls);
+    const authChunks = fetchedChunks.slice(stageACount);
+    const staticImportUrls: string[] = [];
+    const importSeen = new Set<string>();
+    for (const authChunk of authChunks) {
+      const fromRe = /\b(?:from|import)\s*[`"']([^`"']+\.m?js)[`"']/g;
+      let fm: RegExpExecArray | null;
+      while ((fm = fromRe.exec(authChunk.text)) !== null && staticImportUrls.length < 6) {
+        try {
+          const resolved = new URL(fm[1]!, authChunk.url);
+          if (resolved.origin === finalUrl.origin && !importSeen.has(resolved.toString()) && !fetchedSet.has(resolved.toString())) {
+            importSeen.add(resolved.toString());
+            staticImportUrls.push(resolved.toString());
+          }
+        } catch {
+          // ignore malformed import
+        }
+      }
+    }
+    if (staticImportUrls.length > 0) {
+      await batchFetch(staticImportUrls);
+    }
+  }
+
+  // Deep forensic inspection on Stage B chunks (and any auth/login controls in Stage A if small SPA)
+  const stageBChunks = fetchedChunks.slice(stageACount);
+  const deepTargets = stageBChunks.length > 0 ? stageBChunks : fetchedChunks.slice(0, 6);
+  for (const chunk of deepTargets) {
+    const shortName = trunc(chunk.url.pathname.split('/').pop() ?? chunk.url.pathname, 48);
+    if (stageBChunks.includes(chunk)) {
+      extractRoutesAndApisFromJs(chunk.text, chunk.url);
+      checkChunkTextForensics(chunk.text, shortName);
+    }
+    const ctrlRes = extractJsControlsIntoInventory(chunk.text, domInventory, domSeen);
+    if (ctrlRes.hasAnyTestId) anyTestId = true;
+    for (const pos of ctrlRes.positiveControls) positiveSet.add(pos);
+
+    if (isHttps) {
+      for (const httpLink of detectHttpDowngradeLinks(chunk.text)) {
+        addSmell({
+          severity: 'high',
+          category: 'auth_hygiene',
+          title: `Plain HTTP downgrade link on HTTPS SPA (${httpLink})`,
+          evidence: `Found insecure http:// outbound link ${httpLink} inside ${shortName}.`,
+          takeoverAction: 'Upgrade external link to HTTPS to prevent downgrade/MITM exposure.',
+        });
+      }
+    }
+
+    const redirectRe = /([a-zA-Z0-9_$.]*redirect[a-zA-Z0-9_$.]*)\.startsWith\(\s*[`"']\/[`"']\s*\)/gi;
+    let rdm: RegExpExecArray | null;
+    while ((rdm = redirectRe.exec(chunk.text)) !== null) {
+      const ctx = chunk.text.slice(Math.max(0, rdm.index - 80), rdm.index + rdm[0].length + 140);
+      if (!/startsWith\(\s*[`"']\/\/[`"']\s*\)|\^\\\/\(\?!\\\/\)/.test(ctx)) {
+        addSmell({
+          severity: 'medium',
+          category: 'auth_hygiene',
+          title: 'Potential protocol-relative open-redirect check',
+          evidence: `Found ${rdm[1]}.startsWith("/") in ${shortName} without excluding "//" protocol-relative URLs.`,
+          takeoverAction: 'Verify redirect target starts with "/" AND does NOT start with "//" (or validate via same-origin URL parser).',
+        });
+        break;
+      }
+    }
+  }
+
+  if (domInventory.length > 0 && !anyTestId) {
+    addSmell({
+      severity: 'medium',
+      category: 'brittle_dom',
+      title: 'Interactive auth/form controls missing data-testid contracts',
+      evidence: `Extracted ${domInventory.length} interactive control(s) with zero data-testid attributes.`,
+      takeoverAction: 'Add explicit data-testid attributes and accessible labels to stabilize automated Playwright QA.',
+    });
+  }
+
+  if (routes.length === 0) {
+    addRoute('GET', '/login');
+    addRoute('GET', '/api/v1/health');
+    addRoute('GET', '/api/v1/me');
+  }
+
+  // Ensure tableFields captures key route nouns cleanly
+  for (const r of routes) {
+    const noun = extractResourceNoun(r.path);
+    const hints = getColumnHintsForTable(noun);
+    if (hints.length > 0) {
+      for (const h of hints) recordField(tableFields, noun, h);
+    }
+  }
+
+  return {
+    httpStatus: entry.response.status,
+    finalUrl,
+    headerChecks,
+    routes,
+    smells,
+    domInventory,
+    tableFields,
+    frameworkFingerprint,
+    positiveObservations: Array.from(positiveSet),
+    bundleCount: fetchedChunks.length,
+    captchaDetected: false,
+    inspectionModeLabel: `\`live_safe_get_sandbox\` (passive GET HTTP ${entry.response.status}, ${fetchedChunks.length} JS chunk(s) scanned, ${entry.redirectCount} hop(s))`,
+  };
+}
+
+function buildGroundedDomSnippetFromDiscovery(
+  domInventory: readonly BrownfieldDomElement[],
+  routes: readonly BrownfieldRouteItem[],
+): string | undefined {
+  if (domInventory.length === 0 && routes.length === 0) return undefined;
+  const mutation = routes.find((r) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method));
+  const actionAttr = mutation ? ` action="${mutation.path.replace(/"/g, '')}" method="${mutation.method}"` : ' action="/submit" method="POST"';
+  const parts: string[] = [`<form${actionAttr}>`];
+  for (const el of domInventory.slice(0, 12)) {
+    const safeLabel = redactSecrets(el.label).replace(/["<>]/g, '');
+    const idMatch = /^#([a-zA-Z0-9_-]+)$/.exec(el.rawSelector);
+    const nameMatch = /^input\[name="([^"]+)"\]$/i.exec(el.rawSelector);
+    const idAttr = idMatch ? ` id="${idMatch[1]}"` : '';
+    const nameAttr = nameMatch ? ` name="${nameMatch[1]}"` : '';
+    const testIdMatch = /getByTestId\('([^']+)'\)/.exec(el.recommendedLocator);
+    const testIdAttr = testIdMatch ? ` data-testid="${testIdMatch[1]}"` : '';
+    if (el.tag === 'button') {
+      parts.push(`<button${idAttr}${testIdAttr} type="submit">${safeLabel}</button>`);
+    } else if (el.tag === 'input' || el.tag === 'checkbox') {
+      const inpType = el.tag === 'checkbox' ? 'checkbox' : /password/i.test(`${el.rawSelector} ${safeLabel}`) ? 'password' : 'text';
+      const labelAttr = el.testability === 'brittle' ? ` placeholder="${safeLabel}"` : ` aria-label="${safeLabel}"`;
+      parts.push(`<input${idAttr}${nameAttr}${testIdAttr} type="${inpType}"${labelAttr}/>`);
+    }
+  }
+  parts.push('</form>');
+  for (const r of routes.filter((x) => x.method === 'GET' && !x.path.startsWith('/api/')).slice(0, 5)) {
+    parts.push(`<a href="${r.path.replace(/"/g, '')}">${r.path}</a>`);
+  }
+  return trunc(redactSecrets(parts.join('')), 10_000);
+}
+
+function mapSmellToOwaspCwe(smell: BrownfieldDebtSmell): { owaspCategory: string; cweId: string } {
+  const hay = `${smell.title} ${smell.evidence}`.toLowerCase();
+  if (smell.category === 'auth_hygiene') {
+    if (/(?:aiza|sk-|ghp_|api key|demo_map_id|bearer|secret|token literal|hardcoded)/.test(hay)) {
+      return { owaspCategory: 'A02:2021 Cryptographic Failures', cweId: 'CWE-798' };
+    }
+    if (/(?:http:\/\/|downgrade|hsts|tls|--insecure|strict-transport)/.test(hay)) {
+      return { owaspCategory: 'A02:2021 Cryptographic Failures', cweId: 'CWE-319' };
+    }
+    if (/(?:open-redirect|redirect)/.test(hay)) {
+      return { owaspCategory: 'A01:2021 Broken Access Control', cweId: 'CWE-601' };
+    }
+    return { owaspCategory: 'A05:2021 Security Misconfiguration', cweId: 'CWE-200' };
+  }
+  if (smell.category === 'missing_idempotency') {
+    return { owaspCategory: 'A04:2021 Insecure Design', cweId: 'CWE-362' };
+  }
+  if (smell.category === 'silent_error_contract') {
+    return { owaspCategory: 'A05:2021 Security Misconfiguration', cweId: 'CWE-755' };
+  }
+  return { owaspCategory: 'A05:2021 Security Misconfiguration', cweId: 'CWE-1059' };
 }
 
 function cleanSqlIdent(raw: string): string | null {
@@ -2480,7 +3643,7 @@ function parseHtmlDomForensics(rawSnippet: string): ParsedForensicBundle {
   }
 
   // Storage & XSS/error anti-patterns
-  if (/(?:localStorage|sessionStorage)\.setItem\([^)]*(?:token|jwt|auth|session|bearer)/i.test(rawSnippet)) {
+  if (hasWebStorageAuthTokenWrite(rawSnippet)) {
     addSmell({
       severity: 'critical',
       category: 'auth_hygiene',
@@ -2907,6 +4070,10 @@ function buildBlueprintDiscovery(
     extraRoutes?: BrownfieldRouteItem[];
     overrideHeaderChecks?: BrownfieldHeaderCheck[];
     extraSmells?: BrownfieldDebtSmell[];
+    extraDomInventory?: BrownfieldDomElement[];
+    extraTableFields?: Map<string, Set<string>>;
+    frameworkFingerprint?: string[];
+    positiveObservations?: string[];
     inspectionModeLabel?: string;
   },
 ): {
@@ -2936,19 +4103,38 @@ function buildBlueprintDiscovery(
     bundle = parseCurlForensics(rawSnippet);
   } else if (artifactKind === 'live_sandbox_crawl') {
     const htmlBundle = rawSnippet ? parseHtmlDomForensics(rawSnippet) : null;
+    const mergedFields = new Map<string, Set<string>>();
+    if (opts?.extraTableFields) {
+      for (const [k, v] of opts.extraTableFields.entries()) mergedFields.set(k, new Set(v));
+    }
+    if (htmlBundle) {
+      for (const [k, v] of htmlBundle.tableFields.entries()) {
+        for (const f of v) recordField(mergedFields, k, f);
+      }
+    }
+    const mergedDom: BrownfieldDomElement[] = [...(opts?.extraDomInventory ?? [])];
+    const domSeen = new Set(mergedDom.map((d) => d.rawSelector));
+    if (htmlBundle) {
+      for (const d of htmlBundle.domInventory) {
+        if (!domSeen.has(d.rawSelector) && mergedDom.length < 40) {
+          domSeen.add(d.rawSelector);
+          mergedDom.push(d);
+        }
+      }
+    }
     bundle = {
       artifactKind: 'live_sandbox_crawl',
       routes:
         opts?.extraRoutes && opts.extraRoutes.length > 0
-          ? opts.extraRoutes
+          ? opts.extraRoutes.slice(0, 45)
           : [
               { path: '/login', method: 'GET', purpose: 'Persona authentication portal', authRequired: false, dataSensitivity: 'internal' },
               { path: '/api/v1/health', method: 'GET', purpose: 'API liveness health probe', authRequired: false, dataSensitivity: 'public' },
               { path: '/api/v1/me', method: 'GET', purpose: 'Session & RBAC context inspection', authRequired: true, dataSensitivity: 'internal' },
             ],
-      smells: [...(opts?.extraSmells ?? []), ...(htmlBundle?.smells ?? [])].slice(0, 25),
-      domInventory: htmlBundle?.domInventory ?? [],
-      tableFields: htmlBundle?.tableFields ?? new Map<string, Set<string>>(),
+      smells: [...(opts?.extraSmells ?? []), ...(htmlBundle?.smells ?? [])].slice(0, 30),
+      domInventory: mergedDom.slice(0, 40),
+      tableFields: mergedFields,
     };
   } else {
     const baseRoutes: BrownfieldRouteItem[] = [
@@ -3061,21 +4247,52 @@ function buildBlueprintDiscovery(
     },
   ];
 
+  const redactedRoutes: BrownfieldRouteItem[] = bundle.routes.slice(0, 50).map((r) => ({
+    ...r,
+    path: trunc(redactSecrets(r.path), 200),
+    purpose: trunc(redactSecrets(r.purpose), 260),
+  }));
+  const redactedSmells: BrownfieldDebtSmell[] = bundle.smells.slice(0, 30).map((s) => ({
+    ...s,
+    title: trunc(redactSecrets(s.title), 200),
+    evidence: trunc(redactSecrets(s.evidence), 300),
+    takeoverAction: trunc(redactSecrets(s.takeoverAction), 300),
+  }));
+  const redactedDom: BrownfieldDomElement[] = bundle.domInventory.slice(0, 40).map((d) => ({
+    ...d,
+    label: trunc(redactSecrets(d.label), 160),
+    rawSelector: trunc(redactSecrets(d.rawSelector), 200),
+    recommendedLocator: trunc(redactSecrets(d.recommendedLocator), 240),
+  }));
+  const redactedHeaders: BrownfieldHeaderCheck[] = headerChecks.slice(0, 30).map((h) => ({
+    ...h,
+    observedValue: trunc(redactSecrets(h.observedValue), 200),
+    recommendation: trunc(redactSecrets(h.recommendation), 260),
+  }));
+
   const { scorecard, verdict } = buildHandoverScorecard(
     artifactKind,
-    headerChecks,
-    bundle.smells,
-    bundle.domInventory,
+    redactedHeaders,
+    redactedSmells,
+    redactedDom,
   );
-  const synthesizedOpenApiYaml = synthesizeOpenApiYaml(
-    input.targetLabel,
-    parsedUrl.origin === 'null' ? parsedUrl.toString() : parsedUrl.origin,
-    bundle.routes,
-    bundle.tableFields,
+  const synthesizedOpenApiYaml = trunc(
+    redactSecrets(
+      synthesizeOpenApiYaml(
+        input.targetLabel,
+        parsedUrl.origin === 'null' ? parsedUrl.toString() : parsedUrl.origin,
+        redactedRoutes,
+        bundle.tableFields,
+      ),
+    ),
+    29_500,
   );
-  const synthesizedErdDdl = synthesizeErdDdl(input.targetLabel, bundle.routes, bundle.tableFields);
+  const synthesizedErdDdl = trunc(
+    redactSecrets(synthesizeErdDdl(input.targetLabel, redactedRoutes, bundle.tableFields)),
+    19_500,
+  );
 
-  const inferredRequirements: BrownfieldInferredReq[] = bundle.smells.slice(0, 4).map((smell, i) => ({
+  const inferredRequirements: BrownfieldInferredReq[] = redactedSmells.slice(0, 4).map((smell, i) => ({
     code: `REQ-BF-${String(i + 1).padStart(2, '0')}`,
     title: trunc(smell.title, 190),
     statement: trunc(
@@ -3107,50 +4324,62 @@ function buildBlueprintDiscovery(
   }
 
   const inspectionLabel = opts?.inspectionModeLabel ?? '`blueprint_deconstruction` (zero outbound probing)';
+  const fwLines =
+    opts?.frameworkFingerprint && opts.frameworkFingerprint.length > 0
+      ? ['', '## Framework Fingerprint', ...opts.frameworkFingerprint.map((f) => `- ${redactSecrets(f)}`)]
+      : [];
+  const posLines =
+    opts?.positiveObservations && opts.positiveObservations.length > 0
+      ? ['', '## Positive Defensive Controls', ...opts.positiveObservations.map((p) => `- ${redactSecrets(p)}`)]
+      : [];
   const architectureBlueprint = trunc(
-    [
-      `# Forensic Takeover Blueprint: ${input.targetLabel}`,
-      '',
-      `- **Authorized Target**: \`${parsedUrl.toString()}\``,
-      `- **Artifact Kind**: \`${artifactKind}\``,
-      `- **Handover Verdict**: \`${verdict}\` (**${scorecard.overallScore}/100**)`,
-      `- **Authorization Mode**: \`${input.authMode}\``,
-      `- **Inspection Mode**: ${inspectionLabel}`,
-      `- **Attestation**: ${input.attestationNote}`,
-      '',
-      '## 5-Axis Handover Scorecard',
-      `| Axis | Score |`,
-      `| :--- | :---: |`,
-      `| API Clarity | ${scorecard.apiClarityScore}/100 |`,
-      `| DOM Testability | ${scorecard.domTestabilityScore}/100 |`,
-      `| Security Hygiene | ${scorecard.securityHygieneScore}/100 |`,
-      `| Resilience & Idempotency | ${scorecard.resilienceIdempotencyScore}/100 |`,
-      `| Docs Completeness | ${scorecard.docsCompletenessScore}/100 |`,
-      '',
-      '## C4 Context & Trust Boundaries',
-      '```text',
-      `[Operator / Browser] --(TLS + CSP + CSRF)--> [Edge Gateway: ${host}]`,
-      `                                                  |`,
-      `                                       (HttpOnly Session / RBAC)`,
-      `                                                  v`,
-      `                                        [Core Domain API Layer]`,
-      `                                           /                \\`,
-      `                                [Forced-RLS Ledger]   [Append-Only Audit Chain]`,
-      '```',
-      '',
-      '## Discovered Routes',
-      ...bundle.routes.slice(0, 15).map((r) => `- \`${r.method} ${r.path}\` — ${r.purpose} (\`${r.dataSensitivity}\`)`),
-      '',
-      '## Detected Technical Debt Smells',
-      ...(bundle.smells.length > 0
-        ? bundle.smells.slice(0, 10).map((s) => `- **[${s.severity.toUpperCase()}] ${s.code}** ${s.title} — ${s.takeoverAction}`)
-        : ['- Zero critical/high technical debt smells detected in supplied evidence.']),
-    ].join('\n'),
+    redactSecrets(
+      [
+        `# Forensic Takeover Blueprint: ${input.targetLabel}`,
+        '',
+        `- **Authorized Target**: \`${parsedUrl.toString()}\``,
+        `- **Artifact Kind**: \`${artifactKind}\``,
+        `- **Handover Verdict**: \`${verdict}\` (**${scorecard.overallScore}/100**)`,
+        `- **Authorization Mode**: \`${input.authMode}\``,
+        `- **Inspection Mode**: ${inspectionLabel}`,
+        `- **Attestation**: ${input.attestationNote}`,
+        '',
+        '## 5-Axis Handover Scorecard',
+        `| Axis | Score |`,
+        `| :--- | :---: |`,
+        `| API Clarity | ${scorecard.apiClarityScore}/100 |`,
+        `| DOM Testability | ${scorecard.domTestabilityScore}/100 |`,
+        `| Security Hygiene | ${scorecard.securityHygieneScore}/100 |`,
+        `| Resilience & Idempotency | ${scorecard.resilienceIdempotencyScore}/100 |`,
+        `| Docs Completeness | ${scorecard.docsCompletenessScore}/100 |`,
+        ...fwLines,
+        ...posLines,
+        '',
+        '## C4 Context & Trust Boundaries',
+        '```text',
+        `[Operator / Browser] --(TLS + CSP + CSRF)--> [Edge Gateway: ${host}]`,
+        `                                                  |`,
+        `                                       (HttpOnly Session / RBAC)`,
+        `                                                  v`,
+        `                                        [Core Domain API Layer]`,
+        `                                           /                \\`,
+        `                                [Forced-RLS Ledger]   [Append-Only Audit Chain]`,
+        '```',
+        '',
+        '## Discovered Routes',
+        ...redactedRoutes.slice(0, 20).map((r) => `- \`${r.method} ${r.path}\` — ${r.purpose} (\`${r.dataSensitivity}\`)`),
+        '',
+        '## Detected Technical Debt Smells',
+        ...(redactedSmells.length > 0
+          ? redactedSmells.slice(0, 12).map((s) => `- **[${s.severity.toUpperCase()}] ${s.code}** ${s.title} — ${s.takeoverAction}`)
+          : ['- Zero critical/high technical debt smells detected in supplied evidence.']),
+      ].join('\n'),
+    ),
     39_000,
   );
 
-  const firstBrittle = bundle.domInventory.find((d) => d.testability === 'brittle');
-  const firstMutation = bundle.routes.find((r) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method));
+  const firstBrittle = redactedDom.find((d) => d.testability === 'brittle');
+  const firstMutation = redactedRoutes.find((r) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method));
   const qaScenarios: BrownfieldQaScenario[] = [
     {
       title: `Self-Healing Takeover Smoke (${trunc(input.targetLabel, 60)})`,
@@ -3177,15 +4406,15 @@ function buildBlueprintDiscovery(
     artifactKind,
     handoverVerdict: verdict,
     securityScore: scorecard.overallScore,
-    routes: bundle.routes,
+    routes: redactedRoutes,
     inferredRequirements,
     architectureBlueprint,
-    headerChecks,
+    headerChecks: redactedHeaders,
     qaScenarios,
     forensics: {
       scorecard,
-      smells: bundle.smells.slice(0, 30),
-      domInventory: bundle.domInventory.slice(0, 40),
+      smells: redactedSmells,
+      domInventory: redactedDom,
       synthesizedOpenApiYaml,
       synthesizedErdDdl,
     },
@@ -3441,24 +4670,7 @@ export class EnterpriseV2Service {
   ): Promise<QaJourney> {
     const parsed = CreateQaJourneyInputSchema.parse(input);
     const { tenantId, actorId, project } = await this.requireProjectPermission(projectIdInput, context, 'execution:run');
-    const sim = buildQaSimulation(parsed);
     const executedAt = new Date().toISOString();
-    const evidenceDigest = sha256Hex(
-      canonicalJson({
-        tenantId,
-        projectId: project.id,
-        title: parsed.title,
-        targetUrl: parsed.targetUrl,
-        intentPrompt: parsed.intentPrompt,
-        behaviorMode: sim.behaviorMode,
-        personaProfile: parsed.personaProfile,
-        status: sim.status,
-        selfHealedCount: sim.selfHealedCount,
-        confidencePct: sim.confidencePct,
-        steps: sim.steps,
-        forensics: sim.forensics,
-      }),
-    );
 
     return this.runInTenant(tenantId, async (client) => {
       if (parsed.linkedRequirementId) {
@@ -3468,6 +4680,67 @@ export class EnterpriseV2Service {
         );
         if (!reqCheck.rows[0]) throw new EnterpriseV2NotFoundError('Requirement not found');
       }
+
+      let effectiveInput = parsed;
+      if (!parsed.observedDomSnippet?.trim()) {
+        let targetOrigin: string | null = null;
+        try {
+          targetOrigin = new URL(parsed.targetUrl).origin;
+        } catch {
+          targetOrigin = null;
+        }
+        if (targetOrigin) {
+          const bfRes = await client.query<{
+            target_url: string;
+            routes_json: unknown;
+            forensics_json: unknown;
+          }>(
+            `select target_url, routes_json, forensics_json
+               from brownfield_discoveries
+              where tenant_id = $1 and project_id = $2
+              order by discovered_at desc
+              limit 10`,
+            [tenantId, project.id],
+          );
+          const matched = bfRes.rows.find((row) => {
+            try {
+              return new URL(row.target_url).origin === targetOrigin;
+            } catch {
+              return false;
+            }
+          });
+          if (matched) {
+            const matchedForensics = safeParseBrownfieldForensics(matched.forensics_json);
+            const matchedRoutes = (Array.isArray(matched.routes_json) ? matched.routes_json : []) as BrownfieldRouteItem[];
+            const groundedSnippet = buildGroundedDomSnippetFromDiscovery(
+              matchedForensics?.domInventory ?? [],
+              matchedRoutes,
+            );
+            if (groundedSnippet) {
+              effectiveInput = { ...parsed, observedDomSnippet: groundedSnippet };
+            }
+          }
+        }
+      }
+
+      const sim = buildQaSimulation(effectiveInput);
+      const evidenceDigest = sha256Hex(
+        canonicalJson({
+          tenantId,
+          projectId: project.id,
+          title: parsed.title,
+          targetUrl: parsed.targetUrl,
+          intentPrompt: parsed.intentPrompt,
+          behaviorMode: sim.behaviorMode,
+          personaProfile: parsed.personaProfile,
+          status: sim.status,
+          selfHealedCount: sim.selfHealedCount,
+          confidencePct: sim.confidencePct,
+          steps: sim.steps,
+          forensics: sim.forensics,
+        }),
+      );
+
       const inserted = await client.query<QaJourneyRow>(
         `insert into qa_automation_journeys
            (tenant_id, project_id, title, target_url, intent_prompt, persona_profile,
@@ -3491,7 +4764,7 @@ export class EnterpriseV2Service {
           sim.confidencePct,
           sim.durationMs,
           JSON.stringify(sim.steps),
-          sim.playwrightSpec,
+          redactSecrets(sim.playwrightSpec),
           parsed.linkedRequirementId ?? null,
           evidenceDigest,
           actorId,
@@ -3791,96 +5064,60 @@ export class EnterpriseV2Service {
         'Explicit ownership or written authorization attestation is required before discovery',
       );
     }
-    const { parsed: targetUrlObj, isSelfSandbox } = validateBrownfieldUrl(parsed.targetUrl);
+    const { parsed: targetUrlObj, isSelfSandbox } = validateBrownfieldUrl(
+      parsed.targetUrl,
+      this.options.allowedLoopbackOrigins,
+    );
+    const rawSnippet = parsed.observedSnippet?.trim() ?? '';
+    const isAllowedLoopback = isAllowedLoopbackTarget(targetUrlObj, this.options.allowedLoopbackOrigins);
+    const isPublicNonReserved = !isAllowedLoopback && !isReservedTestDomain(targetUrlObj.hostname);
+    const shouldLiveCrawl =
+      isSelfSandbox ||
+      ((isAllowedLoopback || isPublicNonReserved) && (!rawSnippet || parsed.artifactKind === 'live_sandbox_crawl'));
 
     let inspectionMode: 'live_safe_get_sandbox' | 'blueprint_deconstruction' = 'blueprint_deconstruction';
-    const resolvedKind = detectBrownfieldArtifactKind(
-      isSelfSandbox,
-      parsed.observedSnippet ?? '',
-      parsed.artifactKind,
-    );
+    const resolvedKind = shouldLiveCrawl
+      ? 'live_sandbox_crawl'
+      : detectBrownfieldArtifactKind(isSelfSandbox, rawSnippet, parsed.artifactKind);
 
     let overrideHeaderChecks: BrownfieldHeaderCheck[] | undefined;
     let extraRoutes: BrownfieldRouteItem[] | undefined;
     let extraSmells: BrownfieldDebtSmell[] | undefined;
+    let extraDomInventory: BrownfieldDomElement[] | undefined;
+    let extraTableFields: Map<string, Set<string>> | undefined;
+    let frameworkFingerprint: string[] | undefined;
+    let positiveObservations: string[] | undefined;
     let inspectionModeLabel: string | undefined;
 
-    if (isSelfSandbox) {
+    if (shouldLiveCrawl) {
       inspectionMode = 'live_safe_get_sandbox';
-      try {
-        const res = await fetch(targetUrlObj.toString(), {
-          method: 'GET',
-          redirect: 'manual',
-          signal: AbortSignal.timeout(3000),
-        });
-        overrideHeaderChecks = buildHeaderChecksFromMap(res.headers);
-        inspectionModeLabel = `\`live_safe_get_sandbox\` (passive GET HTTP ${res.status}, header + BFF route scan)`;
-
-        const foundRoutes: BrownfieldRouteItem[] = [
-          { path: '/login', method: 'GET', purpose: 'Persona authentication & tenant switching portal', authRequired: false, dataSensitivity: 'internal' },
-          { path: '/api/v1/health', method: 'GET', purpose: 'API liveness health probe', authRequired: false, dataSensitivity: 'public' },
-        ];
-        const routeSeen = new Set<string>(foundRoutes.map((r) => `${r.method} ${r.path}`));
-        const sandboxSmells: BrownfieldDebtSmell[] = [];
-
-        try {
-          const jsRes = await fetch(`${targetUrlObj.origin}/assets/app.js`, {
-            method: 'GET',
-            redirect: 'manual',
-            signal: AbortSignal.timeout(3000),
-          });
-          if (jsRes.ok) {
-            const jsText = (await jsRes.text()).slice(0, 300_000);
-            const apiRe = /\/api\/v1\/[a-zA-Z0-9_/${}-]{1,100}/g;
-            let rm: RegExpExecArray | null;
-            while ((rm = apiRe.exec(jsText)) !== null && foundRoutes.length < 18) {
-              const path = normalizeApiPath(rm[0]!);
-              const key = `GET ${path}`;
-              if (!routeSeen.has(key)) {
-                routeSeen.add(key);
-                foundRoutes.push({
-                  path,
-                  method: 'GET',
-                  purpose: 'Discovered passively in /assets/app.js BFF client bundle',
-                  authRequired: !/(health|ready|demo-personas)/.test(path),
-                  dataSensitivity: classifySensitivity(path),
-                });
-              }
-            }
-            if (/(?:localStorage|sessionStorage)\.setItem\([^)]*(?:token|jwt|auth)/i.test(jsText)) {
-              sandboxSmells.push({
-                code: 'DEBT-SB-01',
-                severity: 'critical',
-                category: 'auth_hygiene',
-                title: 'Client bundle stores auth token in Web Storage',
-                evidence: 'Found localStorage/sessionStorage auth write in /assets/app.js.',
-                takeoverAction: 'Keep session tokens strictly in HttpOnly cookies.',
-              });
-            }
-          }
-        } catch {
-          // app.js optional if sandbox serves a minimal stub
-        }
-        extraRoutes = foundRoutes;
-        extraSmells = sandboxSmells;
-      } catch {
-        overrideHeaderChecks = [
-          {
-            header: 'Sandbox Reachability',
-            status: 'advisory',
-            observedValue: 'Local sandbox did not respond within 3000ms',
-            recommendation: 'Start the web BFF on port 3001 to collect live passive header checks.',
-          },
-        ];
-        inspectionModeLabel = '`live_safe_get_sandbox` (passive GET attempted; sandbox offline)';
-      }
+      const crawl = await crawlAuthorizedWebTarget(targetUrlObj, {
+        allowedLoopbackOrigins: this.options.allowedLoopbackOrigins,
+      });
+      overrideHeaderChecks = crawl.headerChecks;
+      extraRoutes = crawl.routes;
+      extraSmells = crawl.smells;
+      extraDomInventory = crawl.domInventory;
+      extraTableFields = crawl.tableFields;
+      frameworkFingerprint = crawl.frameworkFingerprint;
+      positiveObservations = crawl.positiveObservations;
+      inspectionModeLabel = crawl.inspectionModeLabel;
     }
 
-    const blueprint = buildBlueprintDiscovery(targetUrlObj, parsed, {
+    const sanitizedInput: CreateBrownfieldDiscoveryInput = {
+      ...parsed,
+      attestationNote: redactSecrets(parsed.attestationNote),
+    };
+
+    const blueprint = buildBlueprintDiscovery(targetUrlObj, sanitizedInput, {
       artifactKind: resolvedKind,
       extraRoutes,
       overrideHeaderChecks,
       extraSmells,
+      extraDomInventory,
+      extraTableFields,
+      frameworkFingerprint,
+      positiveObservations,
       inspectionModeLabel,
     });
 
@@ -3923,7 +5160,7 @@ export class EnterpriseV2Service {
           parsed.targetUrl,
           parsed.targetLabel,
           parsed.authMode,
-          parsed.attestationNote,
+          sanitizedInput.attestationNote,
           inspectionMode,
           blueprint.securityScore,
           JSON.stringify(blueprint.routes),
@@ -4104,10 +5341,8 @@ export class EnterpriseV2Service {
           mouseJitter: 'cautious' as const,
           networkProfile: 'corp_vpn' as const,
         };
-        const firstBrittle = forensics?.domInventory.find((d) => d.testability === 'brittle');
-        const domHint = firstBrittle
-          ? `<form action="/submit" method="POST"><input id="inp_ref_1"/><button id="${firstBrittle.rawSelector.replace(/^#/, '')}">${firstBrittle.label}</button></form>`
-          : undefined;
+        const rowRoutes = (Array.isArray(row.routes_json) ? row.routes_json : []) as BrownfieldRouteItem[];
+        const domHint = buildGroundedDomSnippetFromDiscovery(forensics?.domInventory ?? [], rowRoutes);
         const seeds: CreateQaJourneyInput[] = [
           {
             title: trunc(`[Takeover Smoke] ${row.target_label}`, 200),
@@ -4123,6 +5358,22 @@ export class EnterpriseV2Service {
             intentPrompt: trunc(`Probe rapid 135ms double-click idempotency, paste boundary, and back navigation stability on ${row.target_label}.`, 1900),
             personaProfile: persona,
             behaviorMode: 'adversarial_monkey',
+            ...(domHint ? { observedDomSnippet: domHint } : {}),
+          },
+          {
+            title: trunc(`[WCAG Keyboard Audit] ${row.target_label}`, 200),
+            targetUrl: row.target_url,
+            intentPrompt: trunc(`Audit Tab focus traversal, accessible input labels, focus rings, and Escape modal release on ${row.target_label}.`, 1900),
+            personaProfile: persona,
+            behaviorMode: 'accessibility_keyboard',
+            ...(domHint ? { observedDomSnippet: domHint } : {}),
+          },
+          {
+            title: trunc(`[Slow 4G Resilience] ${row.target_label}`, 200),
+            targetUrl: row.target_url,
+            intentPrompt: trunc(`Throttle network to 1850ms RTT and verify skeleton hydration, retry safety, and error envelopes on ${row.target_label}.`, 1900),
+            personaProfile: { ...persona, networkProfile: 'mobile_4g_id' as const },
+            behaviorMode: 'slow_network_chaos',
             ...(domHint ? { observedDomSnippet: domHint } : {}),
           },
         ];
@@ -4155,7 +5406,7 @@ export class EnterpriseV2Service {
               sim.confidencePct,
               sim.durationMs,
               JSON.stringify(sim.steps),
-              sim.playwrightSpec,
+              redactSecrets(sim.playwrightSpec),
               jDigest,
               actorId,
               now,
@@ -4164,6 +5415,64 @@ export class EnterpriseV2Service {
             ],
           );
           qaJourneysCreated += 1;
+        }
+      }
+
+      let securityFindingsCreated = 0;
+      if (parsed.createSecurityFindings) {
+        const highSmells = (forensics?.smells ?? [])
+          .filter((s) => s.severity === 'critical' || s.severity === 'high')
+          .slice(0, 8);
+        if (highSmells.length > 0) {
+          await client.query(`select pg_advisory_xact_lock(hashtext($1))`, [
+            `security-finding:${tenantId}:${project.id}`,
+          ]);
+          const existingRes = await client.query<{ code: string; title: string }>(
+            `select code, title from security_findings where tenant_id = $1 and project_id = $2`,
+            [tenantId, project.id],
+          );
+          const existingFindingTitles = new Set(existingRes.rows.map((r) => r.title.toLowerCase()));
+          let maxNum = 0;
+          for (const r of existingRes.rows) {
+            const m = /^RT-(\d+)$/.exec(r.code.trim());
+            if (m) {
+              const n = Number(m[1]);
+              if (n > maxNum) maxNum = n;
+            }
+          }
+          for (const smell of highSmells) {
+            const findingTitle = trunc(redactSecrets(`Brownfield ${smell.code}: ${smell.title}`), 200);
+            if (existingFindingTitles.has(findingTitle.toLowerCase())) continue;
+            maxNum += 1;
+            const code = `RT-${String(maxNum).padStart(3, '0')}`;
+            const { owaspCategory, cweId } = mapSmellToOwaspCwe(smell);
+            const attackVector = trunc(
+              redactSecrets(`[Brownfield ${row.target_label} | ${row.target_url}] ${smell.evidence}`),
+              1950,
+            );
+            const remediationPlan = trunc(redactSecrets(smell.takeoverAction), 1950);
+            await client.query(
+              `insert into security_findings
+                 (tenant_id, project_id, code, title, severity, owasp_category, cwe_id, status,
+                  attack_vector, remediation_plan, linked_requirement_id, reported_by, updated_by, created_at, updated_at)
+               values ($1, $2, $3, $4, $5, $6, $7, 'open', $8, $9, null, $10, $10, $11, $11)`,
+              [
+                tenantId,
+                project.id,
+                code,
+                findingTitle,
+                smell.severity,
+                owaspCategory,
+                cweId,
+                attackVector,
+                remediationPlan,
+                actorId,
+                now,
+              ],
+            );
+            existingFindingTitles.add(findingTitle.toLowerCase());
+            securityFindingsCreated += 1;
+          }
         }
       }
 
@@ -4191,6 +5500,7 @@ export class EnterpriseV2Service {
           openApiArtifactCreated,
           erdArtifactCreated,
           qaJourneysCreated,
+          securityFindingsCreated,
         },
       });
 
@@ -4202,6 +5512,7 @@ export class EnterpriseV2Service {
         openApiArtifactCreated,
         erdArtifactCreated,
         qaJourneysCreated,
+        securityFindingsCreated,
       });
     });
   }
@@ -4253,6 +5564,22 @@ export class EnterpriseV2Service {
       const artifactKind = row.artifact_kind ?? 'url_only';
       const sc = forensics?.scorecard;
 
+      const blueprintText = row.architecture_blueprint ?? '';
+      const extractSectionBullets = (heading: string): string[] => {
+        const idx = blueprintText.indexOf(`## ${heading}`);
+        if (idx === -1) return [];
+        const rest = blueprintText.slice(idx + heading.length + 3);
+        const nextHeading = rest.indexOf('\n## ');
+        const block = nextHeading === -1 ? rest : rest.slice(0, nextHeading);
+        return block
+          .split('\n')
+          .map((line) => line.trim())
+          .filter((line) => line.startsWith('- '))
+          .map((line) => redactSecrets(line.slice(2).trim()));
+      };
+      const fwBullets = extractSectionBullets('Framework Fingerprint');
+      const positiveBullets = extractSectionBullets('Positive Defensive Controls');
+
       const sections: PdfSection[] = [
         {
           heading: '1. Handover Verdict & 5-Axis Readiness Scorecard',
@@ -4260,6 +5587,13 @@ export class EnterpriseV2Service {
             `Forensic handover audit for ${row.target_label} (${row.target_url}). Artifact kind: ${artifactKind}. Inspection mode: ${row.inspection_mode}. Verdict: ${verdict.toUpperCase()} (${sc?.overallScore ?? row.security_score}/100).`,
             `Attestation: ${row.attestation_note} (${row.auth_mode}).`,
           ],
+          bullets:
+            fwBullets.length > 0 || positiveBullets.length > 0
+              ? [
+                  ...fwBullets.map((f) => `Framework: ${f}`),
+                  ...positiveBullets.map((p) => `Positive Control: ${p}`),
+                ]
+              : undefined,
           table: {
             headers: ['Readiness Axis', 'Score', 'Threshold Guidance'],
             rows: sc
@@ -4337,9 +5671,24 @@ export class EnterpriseV2Service {
         },
       ];
 
+      const redactedSections: PdfSection[] = sections.map((sec) => ({
+        heading: redactSecrets(sec.heading),
+        ...(sec.body ? { body: sec.body.map(redactSecrets) } : {}),
+        ...(sec.bullets ? { bullets: sec.bullets.map(redactSecrets) } : {}),
+        ...(sec.codeBlock ? { codeBlock: redactSecrets(sec.codeBlock) } : {}),
+        ...(sec.table
+          ? {
+              table: {
+                headers: sec.table.headers.map(redactSecrets),
+                rows: sec.table.rows.map((r) => r.map(redactSecrets)),
+              },
+            }
+          : {}),
+      }));
+
       const buffer = generateEnterprisePdf({
         title: `Forensic Takeover Dossier`,
-        subtitle: `${row.target_label} · ${verdict.replace(/_/g, ' ').toUpperCase()} (${sc?.overallScore ?? row.security_score}/100)`,
+        subtitle: redactSecrets(`${row.target_label} · ${verdict.replace(/_/g, ' ').toUpperCase()} (${sc?.overallScore ?? row.security_score}/100)`),
         classification: 'LEGACY / VENDOR HANDOVER AUDIT DOSSIER',
         metadata: [
           ['Project', project.name],
@@ -4350,9 +5699,9 @@ export class EnterpriseV2Service {
           ['Discovered (UTC)', toIso(row.discovered_at).slice(0, 19).replace('T', ' ')],
         ],
         digestSha256: row.evidence_digest.trim(),
-        sections,
+        sections: redactedSections,
         disclaimer:
-          'This dossier represents passive forensic analysis of supplied artifacts and/or loopback self-sandbox headers only. No external active exploitation, penetration testing, or regulatory certification is claimed. Validate synthesized OpenAPI and PostgreSQL DDL drafts with engineering before production cutover.',
+          'This dossier represents passive read-only forensic analysis of supplied artifacts and/or authorized web targets. No external active exploitation, penetration testing, CAPTCHA bypass, or regulatory certification is claimed. Validate synthesized OpenAPI and PostgreSQL DDL drafts with engineering before production cutover.',
       });
 
       return {

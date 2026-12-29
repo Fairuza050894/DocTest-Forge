@@ -182,6 +182,15 @@ const BF_SLOPPY_HAR_DUMP = JSON.stringify({
 }, null, 2);
 
 const BF_CASE_PRESETS = {
+  mobospace: {
+    targetUrl: 'https://mobospace-sandbox.pancaran-group.co.id',
+    targetLabel: 'MoboSpace Transportation Control Tower v2.0',
+    artifactKind: 'live_sandbox_crawl',
+    authMode: 'authorized_internal_division',
+    ownershipAttested: true,
+    attestationNote: 'BOARD-DEMO-SANDBOX-2026',
+    observedSnippet: '',
+  },
   sandbox: {
     targetUrl: 'http://127.0.0.1:3001',
     targetLabel: 'DocTest Forge Self-Sandbox',
@@ -258,6 +267,13 @@ function bfVerdictMeta(verdict, fallbackScore) {
   if (v === 'takeover_ready') return { key: 'takeover_ready', label: t('brownfield.verdictReady'), badgeCls: 'badge-ok' };
   if (v === 'reject_vendor_handover') return { key: 'reject_vendor_handover', label: t('brownfield.verdictReject'), badgeCls: 'badge-err' };
   return { key: 'conditional_remediation', label: t('brownfield.verdictConditional'), badgeCls: 'badge-warn' };
+}
+
+function bfProvenanceMeta(inspectionMode) {
+  if (inspectionMode === 'live_safe_get_sandbox') {
+    return { label: t('brownfield.provLiveHttps'), badgeCls: 'badge-ok bf-prov-pill', ic: 'shieldCheck' };
+  }
+  return { label: t('brownfield.provOfflineParse'), badgeCls: 'badge-slate bf-prov-pill', ic: 'code' };
 }
 
 function renderQaReplaySvgOverlay(activeStep) {
@@ -716,6 +732,7 @@ function renderBrownfield() {
       '<div class="panel-header">' +
         '<h2 class="panel-title">' + icon('radar', 15) + ' ' + esc(t('brownfield.formTitle')) + '</h2>' +
         '<div class="bf-preset-group">' +
+          '<button type="button" class="btn btn-sm bf-preset-gold" data-action="bf-preset" data-preset="mobospace">' + icon('globe', 12) + ' ' + esc(t('brownfield.presetMobospace')) + '</button>' +
           '<button type="button" class="btn btn-sm" data-action="bf-preset" data-preset="sandbox">' + icon('server', 12) + ' ' + esc(t('brownfield.presetSandbox')) + '</button>' +
           '<button type="button" class="btn btn-sm" data-action="bf-preset" data-preset="legacy_html">' + icon('code', 12) + ' ' + esc(t('brownfield.presetLegacyHtml')) + '</button>' +
           '<button type="button" class="btn btn-sm" data-action="bf-preset" data-preset="sloppy_har">' + icon('activity', 12) + ' ' + esc(t('brownfield.presetSloppyHar')) + '</button>' +
@@ -748,10 +765,17 @@ function renderBrownfield() {
             '<div class="form-group" style="justify-content:center;"><label class="bf-attest-check"><input type="checkbox" id="bf-attested"' + (d.ownershipAttested ? ' checked' : '') + ' /><span>' + esc(t('brownfield.attestCheckLabel')) + '</span></label><span class="form-hint">Blocked SSRF targets (e.g. <code>169.254.169.254</code>, RFC 1918) fail closed with HTTP 400.</span></div>' +
           '</div>' +
           '<div class="form-group"><label class="form-label" for="bf-snippet">' + esc(t('brownfield.snippetLabel')) + '</label><textarea id="bf-snippet" class="form-textarea code-input" style="min-height:92px;" placeholder="Paste resigned-engineer HTML/jQuery dump, vendor HAR JSON, OpenAPI YAML/JSON, or cURL script for forensic X-Ray...">' + esc(d.observedSnippet) + '</textarea></div>' +
-          '<button type="submit" class="btn btn-primary"' + (state.bfRunning ? ' disabled' : '') + '>' +
-            icon(state.bfRunning ? 'refresh' : 'radar', 14, state.bfRunning ? 'spin' : '') + ' ' +
-            esc(state.bfRunning ? t('brownfield.runningBtn') : t('brownfield.runBtn')) +
-          '</button>' +
+          '<div class="bf-form-actions">' +
+            '<button type="button" class="btn btn-primary" data-action="bf-crawl-full-test"' + (canWrite && !state.bfRunning && !state.bfPromoting && !state.bfFullTesting ? '' : ' disabled' + (!canWrite ? ' title="' + esc(t('common.requiresRole') + ': design:write') + '"' : '')) + '>' +
+              icon(state.bfFullTesting ? 'refresh' : 'zap', 14, state.bfFullTesting ? 'spin' : '') + ' ' +
+              esc(state.bfFullTesting ? t('brownfield.crawlFullTestRunningBtn') : t('brownfield.crawlFullTestBtn')) +
+            '</button>' +
+            '<button type="submit" class="btn"' + (state.bfRunning || state.bfPromoting || state.bfFullTesting ? ' disabled' : '') + '>' +
+              icon(state.bfRunning && !state.bfFullTesting ? 'refresh' : 'radar', 14, state.bfRunning && !state.bfFullTesting ? 'spin' : '') + ' ' +
+              esc(state.bfRunning && !state.bfFullTesting ? t('brownfield.runningBtn') : t('brownfield.runBtn')) +
+            '</button>' +
+            '<span class="bf-pipeline-hint">' + esc(t('brownfield.pipelineHint')) + '</span>' +
+          '</div>' +
         '</form>' +
       '</div>' +
     '</div>';
@@ -789,6 +813,41 @@ function renderBrownfield() {
   const sc = fx && fx.scorecard ? fx.scorecard : null;
   const overallScore = sc ? Math.round(Number(sc.overallScore || 0)) : Math.round(Number(active.securityScore || 0));
   const vMeta = bfVerdictMeta(active.handoverVerdict, overallScore);
+  const provMeta = bfProvenanceMeta(active.inspectionMode);
+  const forensicPdfUrl = '/api/v1/brownfield-discoveries/' + encodeURIComponent(active.id) + '/forensic-dossier.pdf';
+  const erdDdlForBanner = fx && fx.synthesizedErdDdl ? String(fx.synthesizedErdDdl) : '';
+  const fts = state.lastFullTestSummary && state.lastFullTestSummary.discoveryId === active.id ? state.lastFullTestSummary : null;
+  const fullTestBanner = fts
+    ? '<div class="bf-fulltest-banner" role="status">' +
+        '<div class="bf-fulltest-head">' +
+          '<div style="min-width:0;">' +
+            '<div class="bf-fulltest-title-row">' +
+              '<span class="badge badge-ok">' + icon('checkCircle', 11) + ' VERIFIED</span>' +
+              '<h3 class="bf-fulltest-title">' + esc(t('brownfield.fullTestBannerTitle')) + '</h3>' +
+              '<span class="badge ' + provMeta.badgeCls + '">' + icon(provMeta.ic, 10) + ' ' + esc(provMeta.label) + '</span>' +
+            '</div>' +
+            '<div class="bf-fulltest-sub">' + esc(fts.targetLabel) + ' · <span class="mono tnum">' + esc(fts.overallScore) + '/100</span> — ' + esc(t('brownfield.fullTestBannerSub')) + '</div>' +
+          '</div>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-action="bf-dismiss-summary" aria-label="' + esc(t('brownfield.dismissBtn')) + '">' + icon('x', 13) + ' ' + esc(t('brownfield.dismissBtn')) + '</button>' +
+        '</div>' +
+        '<div class="bf-fulltest-stats">' +
+          '<div class="bf-fulltest-stat"><span class="bf-fulltest-stat-label">' + esc(t('brownfield.statRoutes')) + '</span><span class="bf-fulltest-stat-val mono">' + esc(fts.routesCount) + '</span></div>' +
+          '<div class="bf-fulltest-stat"><span class="bf-fulltest-stat-label">' + esc(t('brownfield.statReqs')) + '</span><span class="bf-fulltest-stat-val mono">' + esc(fts.requirementsCreated) + '</span></div>' +
+          '<div class="bf-fulltest-stat"><span class="bf-fulltest-stat-label">' + esc(t('brownfield.statOpenApi')) + '</span><span class="bf-fulltest-stat-val mono">' + (fts.openApiArtifactCreated ? 'Created' : 'Synced') + '</span></div>' +
+          '<div class="bf-fulltest-stat"><span class="bf-fulltest-stat-label">' + esc(t('brownfield.statErd')) + '</span><span class="bf-fulltest-stat-val mono">' + (fts.erdArtifactCreated ? 'Created' : 'Synced') + '</span></div>' +
+          '<div class="bf-fulltest-stat"><span class="bf-fulltest-stat-label">' + esc(t('brownfield.statQa')) + '</span><span class="bf-fulltest-stat-val mono">' + esc(fts.qaJourneysCreated) + '</span></div>' +
+          '<div class="bf-fulltest-stat"><span class="bf-fulltest-stat-label">' + esc(t('brownfield.statSecurity')) + '</span><span class="bf-fulltest-stat-val mono">' + esc(fts.securityFindingsCreated) + '</span></div>' +
+        '</div>' +
+        '<div class="bf-fulltest-links">' +
+          (erdDdlForBanner
+            ? '<button type="button" class="btn btn-sm btn-primary" data-action="bf-visualize-erd" data-id="' + esc(active.id) + '">' + icon('database', 12) + ' ' + esc(t('brownfield.jumpLiveErdBtn')) + '</button>'
+            : '<button type="button" class="btn btn-sm btn-primary" data-action="bf-open-design-erd">' + icon('database', 12) + ' ' + esc(t('brownfield.jumpLiveErdBtn')) + '</button>') +
+          '<button type="button" class="btn btn-sm" data-action="nav" data-view="qa">' + icon('mousePointer', 12) + ' ' + esc(t('brownfield.jumpQaSuiteBtn')) + '</button>' +
+          '<button type="button" class="btn btn-sm" data-action="nav" data-view="security">' + icon('shieldAlert', 12) + ' ' + esc(t('brownfield.jumpSecurityBtn')) + '</button>' +
+          '<a class="btn btn-sm" href="' + esc(forensicPdfUrl) + '" download>' + icon('filePdf', 12) + ' ' + esc(t('brownfield.jumpForensicPdfBtn')) + '</a>' +
+        '</div>' +
+      '</div>'
+    : '';
   const scoreAxes = [
     { label: t('brownfield.scoreApiClarity'), value: sc ? Math.round(Number(sc.apiClarityScore || 0)) : Math.min(100, (active.routes || []).length * 15) },
     { label: t('brownfield.scoreDomTestability'), value: sc ? Math.round(Number(sc.domTestabilityScore || 0)) : null },
@@ -800,7 +859,7 @@ function renderBrownfield() {
   const verdictBanner =
     '<div class="bf-verdict-banner verdict-' + esc(vMeta.key) + '">' +
       '<div class="bf-verdict-overall">' +
-        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
           '<span class="badge ' + vMeta.badgeCls + '">' + esc(vMeta.label) + '</span>' +
           '<span class="badge badge-slate mono" style="font-size:10px;">' + esc(humanizeEnum(active.artifactKind || active.inspectionMode)) + '</span>' +
         '</div>' +
@@ -950,27 +1009,29 @@ function renderBrownfield() {
       '</div>';
   }
 
-  const forensicPdfUrl = '/api/v1/brownfield-discoveries/' + encodeURIComponent(active.id) + '/forensic-dossier.pdf';
   const explorer =
     '<div class="panel">' +
       '<div class="panel-header">' +
-        '<div>' +
+        '<div style="min-width:0;">' +
           '<h2 class="panel-title">' + icon('layers', 15) + ' ' + esc(active.targetLabel) + ' <span class="badge ' + vMeta.badgeCls + ' mono">' + esc(overallScore) + '/100</span></h2>' +
-          '<div class="cell-sub mono">' + esc(active.targetUrl + ' · ' + humanizeEnum(active.authMode) + ' · ' + fmtDate(active.discoveredAt)) + '</div>' +
+          '<div class="bf-explorer-meta">' +
+            '<span class="badge ' + provMeta.badgeCls + '">' + icon(provMeta.ic, 10) + ' ' + esc(provMeta.label) + '</span>' +
+            '<span class="cell-sub mono" style="margin:0;">' + esc(active.targetUrl + ' · ' + humanizeEnum(active.authMode) + ' · ' + fmtDate(active.discoveredAt)) + '</span>' +
+          '</div>' +
         '</div>' +
         '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
           '<button type="button" class="hash-link" data-copy="' + esc(active.evidenceDigest) + '">' + esc(shortHash(active.evidenceDigest, 10)) + '… ' + icon('copy', 10) + '</button>' +
           '<a class="btn btn-sm" href="' + esc(forensicPdfUrl) + '" download>' + icon('filePdf', 13) + ' ' + esc(t('brownfield.forensicPdfBtn')) + '</a>' +
-          '<button type="button" class="btn btn-primary btn-sm" data-action="bf-promote" data-id="' + esc(active.id) + '"' + (canWrite && !state.bfPromoting ? '' : ' disabled') + '>' +
+          '<button type="button" class="btn btn-primary btn-sm" data-action="bf-promote" data-id="' + esc(active.id) + '"' + (canWrite && !state.bfPromoting && !state.bfFullTesting ? '' : ' disabled') + '>' +
             icon(state.bfPromoting ? 'refresh' : 'checkCircle', 13, state.bfPromoting ? 'spin' : '') + ' ' +
-            esc(active.status === 'promoted' ? t('brownfield.promotedBtn') + ' (' + active.promotedCount + ')' : t('brownfield.promoteBtn')) +
+            esc(state.bfPromoting ? t('brownfield.promoteBusyBtn') : (active.status === 'promoted' ? (active.promotedCount > 0 ? t('brownfield.promotedBtn') + ' (' + active.promotedCount + ')' : t('brownfield.promotedBtn')) : t('brownfield.promoteBtn'))) +
           '</button>' +
         '</div>' +
       '</div>' +
       tabsBar + tabBody +
     '</div>';
 
-  return renderPageHeader('brownfield', actions) + authBanner + errBanner + formPanel + strip + verdictBanner + explorer;
+  return renderPageHeader('brownfield', actions) + authBanner + errBanner + formPanel + strip + fullTestBanner + verdictBanner + explorer;
 }
 
 /* ==================== 10 · LIVE MONITORING (APM) ==================== */

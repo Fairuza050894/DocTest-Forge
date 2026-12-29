@@ -356,6 +356,7 @@ export const PromoteBrownfieldInputSchema = z.strictObject({
   createOpenApiArtifact: z.boolean().optional(),
   createErdDdlArtifact: z.boolean().optional(),
   seedQaJourneys: z.boolean().optional(),
+  createSecurityFindings: z.boolean().optional(),
 });
 export type PromoteBrownfieldInput = z.infer<typeof PromoteBrownfieldInputSchema>;
 
@@ -367,6 +368,7 @@ export const PromoteBrownfieldResultSchema = z.strictObject({
   openApiArtifactCreated: z.boolean().optional(),
   erdArtifactCreated: z.boolean().optional(),
   qaJourneysCreated: z.number().int().min(0).optional(),
+  securityFindingsCreated: z.number().int().min(0).optional(),
 });
 export type PromoteBrownfieldResult = z.infer<typeof PromoteBrownfieldResultSchema>;
 

@@ -2116,6 +2116,121 @@ table.data-table tbody tr.row-active { background: var(--bg-selected); }
 .bf-banner { background: var(--gold-soft); border-color: var(--gold-border); color: var(--text-primary); border-left: 3px solid var(--gold); }
 .bf-banner .callout-title { color: var(--gold); }
 .bf-preset-group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.bf-preset-gold {
+  background: var(--gold-soft);
+  border-color: var(--gold-border);
+  color: var(--gold);
+  font-weight: 600;
+}
+.bf-preset-gold:hover:not(:disabled) {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.bf-form-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+}
+.bf-pipeline-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.bf-prov-pill {
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.bf-fulltest-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border: 1px solid var(--ok-border);
+  border-left: 4px solid var(--ok-bar);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+.bf-fulltest-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.bf-fulltest-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bf-fulltest-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--ok-text);
+}
+.bf-fulltest-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.bf-fulltest-stats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+.bf-fulltest-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  min-width: 0;
+}
+.bf-fulltest-stat-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+.bf-fulltest-stat-val {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.bf-fulltest-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+}
+.bf-explorer-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+}
+.diagram-pill-truncate {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .bf-attest-check { display: flex; align-items: flex-start; gap: 8px; font-size: 12.25px; font-weight: 550; cursor: pointer; }
 .bf-attest-check input[type="checkbox"] { accent-color: var(--accent); margin-top: 2px; width: 15px; height: 15px; flex-shrink: 0; }
 .bf-list-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
@@ -2252,6 +2367,8 @@ table.data-table tbody tr.row-active { background: var(--bg-selected); }
   .qa-telemetry-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .bf-verdict-banner { grid-template-columns: 1fr; }
   .bf-scorecard-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .bf-fulltest-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bf-pipeline-hint { margin-left: 0; flex-basis: 100%; }
   .apm-services-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .qa-journey-strip, .bf-list-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .selector-label { display: none; }
@@ -2263,6 +2380,7 @@ table.data-table tbody tr.row-active { background: var(--bg-selected); }
   .qa-inspector-3 { grid-template-columns: 1fr; }
   .qa-telemetry-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bf-scorecard-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bf-fulltest-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bf-smells-grid { grid-template-columns: 1fr; }
   .bf-req-grid { grid-template-columns: 1fr; }
   .form-row-3 { grid-template-columns: 1fr; }

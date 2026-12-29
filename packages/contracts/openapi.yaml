@@ -4526,6 +4526,8 @@ components:
           type: boolean
         seedQaJourneys:
           type: boolean
+        createSecurityFindings:
+          type: boolean
     PromoteBrownfieldResult:
       type: object
       additionalProperties: false
@@ -4545,6 +4547,9 @@ components:
         erdArtifactCreated:
           type: boolean
         qaJourneysCreated:
+          type: integer
+          minimum: 0
+        securityFindingsCreated:
           type: integer
           minimum: 0
     BrownfieldDiscovery:

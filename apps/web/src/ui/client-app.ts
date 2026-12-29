@@ -528,6 +528,7 @@ const state = {
   requirements: [],
   reqFilterState: 'all',
   artifacts: [],
+  erdArtifacts: [],
   designFilterKind: 'all',
   designFilterState: 'all',
   designTab: 'c4',
@@ -546,9 +547,9 @@ const state = {
   qaEscalating: false,
   qaShowDomSnippet: false,
   qaDraft: {
-    title: 'Verify QRIS Settlement Approval Flow',
-    targetUrl: 'http://127.0.0.1:3001/#overview',
-    intentPrompt: 'Navigate as an APAC banking officer, inspect live governance KPIs, open requirements drawer, verify SHA-256 citation pill, and assert clean visual state.',
+    title: 'Verify Primary Workflow & Approval Gate',
+    targetUrl: '',
+    intentPrompt: 'Inspect the primary landing screen, verify authentication/control labels, exercise form submission safely, and assert zero console errors.',
     behaviorMode: 'standard_journey',
     observedDomSnippet: '',
     profilePreset: 'apac_officer',
@@ -568,6 +569,9 @@ const state = {
   bfTab: 'routes',
   bfRunning: false,
   bfPromoting: false,
+  bfFullTesting: false,
+  bfAutoPromote: false,
+  lastFullTestSummary: null,
   bfDraft: {
     targetUrl: 'http://127.0.0.1:3001',
     targetLabel: 'DocTest Forge Self-Sandbox',
@@ -1173,8 +1177,28 @@ async function loadTenantResources() {
   state.projects = Array.isArray(prjRes && prjRes.data) ? prjRes.data : (tn && Array.isArray(tn.projects) ? tn.projects : []);
   const stillExists = state.projects.some(function (p) { return p.id === prevProjectId; });
   if (!stillExists) {
-    state.activeProjectId = state.projects[0] ? state.projects[0].id : null;
+    let preferredProject = state.projects[0] || null;
+    try {
+      const qs = new URLSearchParams(window.location.search || '');
+      const projParam = (qs.get('project') || '').trim().toLowerCase();
+      if (projParam) {
+        const matched = state.projects.find(function (p) {
+          return String(p.id || '').toLowerCase() === projParam || String(p.name || '').toLowerCase().includes(projParam);
+        });
+        if (matched) preferredProject = matched;
+      }
+      const tabParam = (qs.get('tab') || '').trim().toLowerCase();
+      if (tabParam === 'erd' || tabParam === 'c4' || tabParam === 'sequence' || tabParam === 'library') {
+        state.designTab = tabParam;
+      }
+    } catch (_err) { /* ignore malformed URL query */ }
+    state.activeProjectId = preferredProject ? preferredProject.id : null;
     state.selectedTestCaseIds = {};
+    state.erdArtifacts = [];
+    state.designSelectedDdlId = null;
+    state.customErdDdl = null;
+    state.customErdTitle = null;
+    state.lastFullTestSummary = null;
   }
   await loadActiveViewData();
 }
@@ -1186,9 +1210,11 @@ async function loadActiveViewData() {
     state.sources = [];
     state.requirements = [];
     state.artifacts = [];
+    state.erdArtifacts = [];
     state.rtmRows = [];
     state.qaJourneys = [];
     state.bfDiscoveries = [];
+    state.lastFullTestSummary = null;
     state.monitoringOverview = null;
     state.docPublications = [];
     state.secAssessments = [];
@@ -1205,7 +1231,7 @@ async function loadActiveViewData() {
     else if (state.view === 'requirements') {
       await Promise.all([loadRequirements(), loadSources(true)]);
     } else if (state.view === 'design') {
-      await Promise.all([loadArtifacts(), loadRequirements()]);
+      await Promise.all([loadArtifacts(), loadDesignErdArtifacts(), loadRequirements()]);
     } else if (state.view === 'rtm') {
       await loadRtm();
     } else if (state.view === 'qa') {
@@ -1314,6 +1340,29 @@ async function loadArtifacts() {
   if (state.designFilterState && state.designFilterState !== 'all') qs += '&state=' + encodeURIComponent(state.designFilterState);
   const res = await api('GET', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/design-artifacts?page=1&pageSize=100' + qs);
   state.artifacts = Array.isArray(res && res.data) ? res.data : [];
+}
+
+async function loadDesignErdArtifacts() {
+  if (!state.activeProjectId) return;
+  try {
+    const res = await api('GET', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/design-artifacts?kind=erd_ddl&page=1&pageSize=50');
+    const items = Array.isArray(res && res.data) ? res.data : [];
+    state.erdArtifacts = items;
+    if (!state.designSelectedDdlId && !state.customErdDdl && items.length > 0) {
+      try {
+        const qs = new URLSearchParams(window.location.search || '');
+        if ((qs.get('tab') || '').trim().toLowerCase() === 'erd') {
+          const synth = items.find(function (a) { return String(a.title || '').toLowerCase().includes('synthesized'); }) || items[0];
+          if (synth) {
+            state.designSelectedDdlId = synth.id;
+            state.designDdlSource = 'live';
+          }
+        }
+      } catch (_err) { /* ignore */ }
+    }
+  } catch {
+    state.erdArtifacts = [];
+  }
 }
 
 async function loadTestCaseArtifacts() {
@@ -1556,10 +1605,16 @@ function renderTourBar() {
   const stage = TOUR_STAGES[curIdx >= 0 ? curIdx : 0];
 
   if (!state.tourOpen) {
+    const prj = activeProject();
+    const prjName = prj && prj.name ? String(prj.name) : '';
+    const isQris = /qris/i.test(prjName);
+    const ribbonTitle = isQris || !prjName
+      ? t('caseStudyTitle')
+      : prjName + ' · ' + t('genericWalkthroughSuffix');
     return '<div class="case-ribbon" role="region" aria-label="Case study walkthrough ribbon">' +
       '<div class="case-ribbon-left">' +
         '<span class="status-dot accent"></span>' +
-        '<span class="case-ribbon-title">' + esc(t('caseStudyTitle')) + '</span>' +
+        '<span class="case-ribbon-title">' + esc(ribbonTitle) + '</span>' +
         '<span class="case-ribbon-stage">Stage ' + stage.id + ' · ' + esc(t('tour.stages.' + stage.id + '.title')) + '</span>' +
       '</div>' +
       '<button type="button" class="btn btn-ghost btn-sm" data-action="toggle-tour">' + esc(t('expandGuide')) + ' ' + icon('chevronDown', 13) + '</button>' +
@@ -2058,7 +2113,14 @@ function renderDesign() {
   }
 
   if (dTab === 'erd') {
-    const ddlArts = (state.artifacts || []).filter(function (a) { return a.kind === 'erd_ddl'; });
+    const erdSeen = {};
+    const ddlArts = [];
+    (state.artifacts || []).concat(state.erdArtifacts || []).forEach(function (a) {
+      if (a && a.kind === 'erd_ddl' && a.id && !erdSeen[a.id]) {
+        erdSeen[a.id] = true;
+        ddlArts.push(a);
+      }
+    });
     const hasCustomErd = Boolean(state.customErdDdl && String(state.customErdDdl).trim().length > 0);
     const useLive = hasCustomErd || state.designDdlSource === 'live';
     const pickedDdl = ddlArts.find(function (a) { return a.id === state.designSelectedDdlId; }) || ddlArts[0] || null;
@@ -2068,25 +2130,23 @@ function renderDesign() {
     const ddlTitle = hasCustomErd
       ? (state.customErdTitle || 'Synthesized Brownfield ERD')
       : (pickedDdl ? pickedDdl.title : 'Sample Settlement Holds DDL');
-    const ddlSelectHtml = !hasCustomErd && useLive
-      ? '<select id="design-ddl-select" class="selector-select compact-select" aria-label="Select DDL artifact">' +
-          (ddlArts.length > 0
-            ? ddlArts.map(function (a) { return '<option value="' + esc(a.id) + '"' + (pickedDdl && a.id === pickedDdl.id ? ' selected' : '') + '>' + esc(a.title) + '</option>'; }).join('')
-            : '<option value="">Sample Settlement DDL</option>') +
-        '</select>'
-      : '';
+    const erdPills =
+      '<button type="button" class="pill' + (!useLive ? ' active' : '') + '" data-action="design-ddl-source" data-src="reference">' + icon('database', 11) + ' ' + esc(t('design.platformCoreSchema')) + '</button>' +
+      (ddlArts.length > 0
+        ? ddlArts.map(function (a) {
+            const isActiveArt = !hasCustomErd && useLive && pickedDdl && pickedDdl.id === a.id;
+            return '<button type="button" class="pill diagram-pill-truncate' + (isActiveArt ? ' active' : '') + '" data-action="design-pick-erd" data-id="' + esc(a.id) + '" title="' + esc(a.title) + '">' + esc(a.title) + '</button>';
+          }).join('')
+        : '<button type="button" class="pill' + (!hasCustomErd && useLive ? ' active' : '') + '" data-action="design-ddl-source" data-src="live">' + esc(t('design.sampleDdlPill')) + '</button>') +
+      (hasCustomErd
+        ? '<span class="badge badge-gold diagram-pill-truncate" title="' + esc(ddlTitle) + '">' + icon('radar', 11) + ' ' + esc(ddlTitle) + '</span>' +
+          '<button type="button" class="btn btn-sm" data-action="design-clear-custom-erd">' + icon('chevronLeft', 12) + ' ' + esc(t('design.backToProjectSchema')) + '</button>'
+        : '');
     return renderPageHeader('design', actions) +
       '<div class="panel">' + tabsBar +
         '<div class="diagram-toolbar">' +
-          '<div class="pill-group">' +
-            (hasCustomErd
-              ? '<span class="badge badge-gold">' + icon('radar', 11) + ' ' + esc(t('design.customErdBadge')) + '</span>' +
-                '<button type="button" class="btn btn-sm" data-action="design-clear-custom-erd">' + icon('chevronLeft', 12) + ' ' + esc(t('design.backToProjectSchema')) + '</button>'
-              : '<button type="button" class="pill' + (!useLive ? ' active' : '') + '" data-action="design-ddl-source" data-src="reference">PostgreSQL 17 Schema (15 Tables)</button>' +
-                '<button type="button" class="pill' + (useLive ? ' active' : '') + '" data-action="design-ddl-source" data-src="live">' + esc(t('design.liveDdlLabel')) + (ddlArts.length > 0 ? ' (' + ddlArts.length + ')' : '') + '</button>' +
-                ddlSelectHtml) +
-          '</div>' +
-          '<span class="badge badge-gold">' + (hasCustomErd ? esc(ddlTitle) : 'FORCE RLS') + '</span>' +
+          '<div class="pill-group">' + erdPills + '</div>' +
+          '<span class="badge ' + (useLive ? 'badge-info' : 'badge-gold') + '">' + (useLive ? esc(ddlTitle) : 'FORCE RLS · 15 Tables') + '</span>' +
         '</div>' +
         '<div id="design-diagram-box" class="diagram-canvas">' +
           (useLive ? renderDynamicErdSvg(ddlText, ddlTitle) : PG_ERD_SVG) +
@@ -3333,6 +3393,11 @@ function bindDynamicControls() {
       state.selectedRunId = null;
       state.selectedAssessmentId = null;
       state.selectedTestCaseIds = {};
+      state.erdArtifacts = [];
+      state.designSelectedDdlId = null;
+      state.customErdDdl = null;
+      state.customErdTitle = null;
+      state.lastFullTestSummary = null;
       await loadActiveViewData();
       render();
     };
@@ -3655,16 +3720,42 @@ async function onRunQaJourney() {
   }
 }
 
-async function onRunBrownfield() {
-  if (!state.activeProjectId || state.bfRunning) return;
-  const targetUrl = document.getElementById('bf-url').value.trim();
-  const targetLabel = document.getElementById('bf-label').value.trim();
+function buildFullTestSummary(disc, promo) {
+  const sc = disc && disc.forensics && disc.forensics.scorecard ? disc.forensics.scorecard : null;
+  return {
+    discoveryId: disc.id,
+    targetLabel: disc.targetLabel,
+    targetUrl: disc.targetUrl,
+    inspectionMode: disc.inspectionMode,
+    handoverVerdict: disc.handoverVerdict,
+    overallScore: sc ? Math.round(Number(sc.overallScore || 0)) : Math.round(Number(disc.securityScore || 0)),
+    routesCount: disc && Array.isArray(disc.routes) ? disc.routes.length : 0,
+    requirementsCreated: Number(promo && promo.requirementsCreated ? promo.requirementsCreated : 0),
+    artifactCreated: Boolean(promo && promo.artifactCreated),
+    openApiArtifactCreated: Boolean(promo && promo.openApiArtifactCreated),
+    erdArtifactCreated: Boolean(promo && promo.erdArtifactCreated),
+    qaJourneysCreated: Number(promo && promo.qaJourneysCreated ? promo.qaJourneysCreated : 0),
+    securityFindingsCreated: Number(promo && promo.securityFindingsCreated ? promo.securityFindingsCreated : 0),
+    completedAt: new Date().toISOString(),
+  };
+}
+
+async function runBrownfieldPipeline(autoPromote) {
+  if (!state.activeProjectId || state.bfRunning || state.bfPromoting || state.bfFullTesting) return;
+  const urlEl = document.getElementById('bf-url');
+  const labelEl = document.getElementById('bf-label');
   const kindEl = document.getElementById('bf-artifact-kind');
+  const authEl = document.getElementById('bf-auth-mode');
+  const attEl = document.getElementById('bf-attested');
+  const noteEl = document.getElementById('bf-note');
+  const snipEl = document.getElementById('bf-snippet');
+  const targetUrl = urlEl ? urlEl.value.trim() : String(state.bfDraft.targetUrl || '').trim();
+  const targetLabel = labelEl ? labelEl.value.trim() : String(state.bfDraft.targetLabel || '').trim();
   const artifactKind = kindEl ? kindEl.value : String(state.bfDraft.artifactKind || '');
-  const authMode = document.getElementById('bf-auth-mode').value;
-  const ownershipAttested = Boolean(document.getElementById('bf-attested').checked);
-  const attestationNote = document.getElementById('bf-note').value.trim();
-  const observedSnippet = document.getElementById('bf-snippet').value.trim();
+  const authMode = authEl ? authEl.value : String(state.bfDraft.authMode || 'self_sandbox_probe');
+  const ownershipAttested = attEl ? Boolean(attEl.checked) : Boolean(state.bfDraft.ownershipAttested);
+  const attestationNote = noteEl ? noteEl.value.trim() : String(state.bfDraft.attestationNote || '').trim();
+  const observedSnippet = snipEl ? snipEl.value.trim() : String(state.bfDraft.observedSnippet || '').trim();
   if (!ownershipAttested) {
     pushToast('warn', 'Attestation Required', 'Confirm ownership or written authorization before passive discovery.');
     return;
@@ -3672,24 +3763,80 @@ async function onRunBrownfield() {
   const payload = { targetUrl: targetUrl, targetLabel: targetLabel, authMode: authMode, ownershipAttested: ownershipAttested, attestationNote: attestationNote };
   if (artifactKind) payload.artifactKind = artifactKind;
   if (observedSnippet) payload.observedSnippet = observedSnippet;
+  state.bfAutoPromote = Boolean(autoPromote);
+  state.bfFullTesting = Boolean(autoPromote);
   state.bfRunning = true;
   render();
+  let created = null;
   try {
-    const created = await api('POST', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/brownfield-discoveries', {
+    created = await api('POST', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/brownfield-discoveries', {
       idempotent: true,
       body: payload,
     });
     state.bfRunning = false;
     state.selectedBfId = created.id;
     state.bfTab = created.forensics && Array.isArray(created.forensics.smells) && created.forensics.smells.length > 0 ? 'smells' : 'routes';
+  } catch (err) {
+    state.bfRunning = false;
+    state.bfFullTesting = false;
+    state.bfAutoPromote = false;
+    handleApiError(err, 'SSRF / Authorization Block');
+    render();
+    return;
+  }
+  if (!autoPromote) {
     pushToast('ok', 'Forensic X-Ray Complete', created.targetLabel + ' · ' + humanizeEnum(created.handoverVerdict || created.status) + ' (' + created.securityScore + '/100)');
     await loadBrownfieldDiscoveries();
     render();
+    return;
+  }
+  state.bfPromoting = true;
+  render();
+  try {
+    const promo = await api('POST', '/api/v1/brownfield-discoveries/' + encodeURIComponent(created.id) + '/promote', {
+      idempotent: true,
+      body: {
+        createArchitectureArtifact: true,
+        requirementLimit: 6,
+        createOpenApiArtifact: true,
+        createErdDdlArtifact: true,
+        seedQaJourneys: true,
+        createSecurityFindings: true,
+      },
+    });
+    state.lastFullTestSummary = buildFullTestSummary(created, promo);
+    state.bfPromoting = false;
+    state.bfFullTesting = false;
+    state.bfAutoPromote = false;
+    const summaryParts = [String(promo.requirementsCreated || 0) + ' req(s)'];
+    if (promo.artifactCreated) summaryParts.push('Architecture');
+    if (promo.openApiArtifactCreated) summaryParts.push('OpenAPI 3.1');
+    if (promo.erdArtifactCreated) summaryParts.push('ERD DDL');
+    if (promo.qaJourneysCreated) summaryParts.push(String(promo.qaJourneysCreated) + ' QA journey(s)');
+    if (promo.securityFindingsCreated) summaryParts.push(String(promo.securityFindingsCreated) + ' RT finding(s)');
+    pushToast('ok', 'Crawl & Full-Test Complete', created.targetLabel + ' · ' + summaryParts.join(' + ') + '.');
+    await Promise.all([
+      loadBrownfieldDiscoveries(),
+      loadQaJourneys(),
+      loadSummary(),
+      loadRequirements(),
+      loadArtifacts(),
+      loadDesignErdArtifacts(),
+      loadSecurityFindings(),
+    ]);
+    render();
   } catch (err) {
-    state.bfRunning = false;
-    handleApiError(err, 'SSRF / Authorization Block');
+    state.bfPromoting = false;
+    state.bfFullTesting = false;
+    state.bfAutoPromote = false;
+    handleApiError(err, 'Full-Test Promotion Failed');
+    await loadBrownfieldDiscoveries();
     render();
   }
+}
+
+async function onRunBrownfield() {
+  await runBrownfieldPipeline(false);
 }
 
 async function onCreateIncident() {
@@ -4126,6 +4273,12 @@ async function handleAction(action, btn) {
     state.customErdTitle = null;
     state.designDdlSource = btn.getAttribute('data-src') === 'live' ? 'live' : 'reference';
     render();
+  } else if (action === 'design-pick-erd') {
+    state.customErdDdl = null;
+    state.customErdTitle = null;
+    state.designDdlSource = 'live';
+    state.designSelectedDdlId = btn.getAttribute('data-id') || null;
+    render();
   } else if (action === 'design-clear-custom-erd') {
     state.customErdDdl = null;
     state.customErdTitle = null;
@@ -4241,8 +4394,20 @@ async function handleAction(action, btn) {
       await navigate('design');
       pushToast('info', 'Live ERD Rendered', item.targetLabel + ' DDL loaded into #design.');
     }
+  } else if (action === 'bf-crawl-full-test') {
+    await runBrownfieldPipeline(true);
+  } else if (action === 'bf-dismiss-summary') {
+    state.lastFullTestSummary = null;
+    render();
+  } else if (action === 'bf-open-design-erd') {
+    state.customErdDdl = null;
+    state.customErdTitle = null;
+    state.designTab = 'erd';
+    state.designDdlSource = 'live';
+    await navigate('design');
   } else if (action === 'bf-promote') {
     const discId = btn.getAttribute('data-id');
+    const activeDisc = (state.bfDiscoveries || []).find(function (x) { return x.id === discId; }) || null;
     state.bfPromoting = true;
     render();
     try {
@@ -4254,16 +4419,29 @@ async function handleAction(action, btn) {
           createOpenApiArtifact: true,
           createErdDdlArtifact: true,
           seedQaJourneys: true,
+          createSecurityFindings: true,
         },
       });
       state.bfPromoting = false;
+      if (activeDisc) {
+        state.lastFullTestSummary = buildFullTestSummary(activeDisc, res);
+      }
       const summaryParts = [String(res.requirementsCreated || 0) + ' req(s)'];
       if (res.artifactCreated) summaryParts.push('Architecture');
       if (res.openApiArtifactCreated) summaryParts.push('OpenAPI 3.1');
       if (res.erdArtifactCreated) summaryParts.push('ERD DDL');
       if (res.qaJourneysCreated) summaryParts.push(String(res.qaJourneysCreated) + ' QA journey(s)');
+      if (res.securityFindingsCreated) summaryParts.push(String(res.securityFindingsCreated) + ' security finding(s)');
       pushToast('ok', 'Full Takeover Pack Promoted', summaryParts.join(' + ') + ' created.');
-      await Promise.all([loadBrownfieldDiscoveries(), loadSummary()]);
+      await Promise.all([
+        loadBrownfieldDiscoveries(),
+        loadQaJourneys(),
+        loadSummary(),
+        loadRequirements(),
+        loadArtifacts(),
+        loadDesignErdArtifacts(),
+        loadSecurityFindings(),
+      ]);
       render();
     } catch (err) {
       state.bfPromoting = false;
