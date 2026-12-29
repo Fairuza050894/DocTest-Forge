@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   BrownfieldDiscoveryPageSchema,
   BrownfieldDiscoverySchema,
+  EscalateQaJourneyResultSchema,
   ProjectMonitoringOverviewSchema,
   PromoteBrownfieldResultSchema,
   ProvisionedTenantSchema,
@@ -467,5 +468,169 @@ describe('Enterprise V2 API — Tenants, QA Studio, Brownfield, APM & Native PDF
       headers: { cookie: adminBCookie },
     });
     expect([403, 404]).toContain(crossPdf.status);
+  });
+
+  it('deconstructs legacy HTML/JS and sloppy vendor HAR traces, promotes full takeover pack, and downloads forensic PDF', async () => {
+    const legacyHtml = [
+      '<html><body>',
+      '<form action="/legacy/payout/submit.php" method="POST">',
+      '<input id="txt_amt_9" name="payout_amount" type="number" />',
+      '<button id="btn_kirim_2" class="css-19b5e" onclick="sendNow()">Kirim</button>',
+      '</form>',
+      "<script>localStorage.setItem('jwt', token); fetch('/api/legacy/v1/recon');</script>",
+      '</body></html>',
+    ].join('');
+
+    const htmlRes = await fetch(`${baseUrl}/api/v1/projects/${projectAId}/brownfield-discoveries`, {
+      method: 'POST',
+      headers: headers(adminACookie, `bf-html-${randomUUID()}`),
+      body: JSON.stringify({
+        targetUrl: 'https://legacy-recon.example.com/portal',
+        targetLabel: 'Resigned Engineer Legacy Recon',
+        authMode: 'authorized_internal_division',
+        ownershipAttested: true,
+        attestationNote: 'Handover ticket ENG-2026-881',
+        observedSnippet: legacyHtml,
+      }),
+    });
+    expect(htmlRes.status).toBe(201);
+    const htmlDisc = BrownfieldDiscoverySchema.parse(await htmlRes.json());
+    expect(htmlDisc.artifactKind).toBe('html_dom');
+    expect(htmlDisc.handoverVerdict).toBe('reject_vendor_handover');
+    expect(htmlDisc.forensics?.smells.length).toBeGreaterThanOrEqual(3);
+    expect(htmlDisc.forensics?.domInventory.length).toBeGreaterThanOrEqual(1);
+    expect(htmlDisc.forensics?.synthesizedOpenApiYaml).toContain('openapi:');
+    expect(htmlDisc.forensics?.synthesizedErdDdl.toLowerCase()).toContain('create table');
+
+    // Sloppy vendor HAR trace catching silent HTTP 200 SQL error & slow query
+    const sloppyHar = JSON.stringify({
+      log: {
+        entries: [
+          {
+            time: 1840,
+            request: {
+              method: 'POST',
+              url: 'https://vendor-payout.example.com/api/payouts/98234',
+              headers: [],
+              postData: { text: JSON.stringify({ amount: 500000, beneficiary_account: '123456' }) },
+            },
+            response: {
+              status: 200,
+              headers: [{ name: 'Access-Control-Allow-Origin', value: '*' }],
+              content: { text: '{"ok":true,"err":"SQLSTATE[23505] duplicate key"}' },
+            },
+          },
+        ],
+      },
+    });
+    const harRes = await fetch(`${baseUrl}/api/v1/projects/${projectAId}/brownfield-discoveries`, {
+      method: 'POST',
+      headers: headers(adminACookie, `bf-har-${randomUUID()}`),
+      body: JSON.stringify({
+        targetUrl: 'https://vendor-payout.example.com/api',
+        targetLabel: 'Vendor Payout HAR Audit',
+        authMode: 'vendor_written_consent',
+        ownershipAttested: true,
+        attestationNote: 'Vendor sandbox consent VSC-2026-44',
+        observedSnippet: sloppyHar,
+      }),
+    });
+    expect(harRes.status).toBe(201);
+    const harDisc = BrownfieldDiscoverySchema.parse(await harRes.json());
+    expect(harDisc.artifactKind).toBe('har_trace');
+    expect(harDisc.routes.some((r) => r.path.includes('{id}'))).toBe(true);
+    expect(harDisc.forensics?.smells.some((s) => s.category === 'silent_error_contract')).toBe(true);
+
+    // Promote full takeover pack (architecture + OpenAPI + ERD DDL + 2 QA journeys)
+    const promoRes = await fetch(`${baseUrl}/api/v1/brownfield-discoveries/${htmlDisc.id}/promote`, {
+      method: 'POST',
+      headers: headers(adminACookie, `bf-full-${randomUUID()}`),
+      body: JSON.stringify({
+        createArchitectureArtifact: true,
+        requirementLimit: 3,
+        createOpenApiArtifact: true,
+        createErdDdlArtifact: true,
+        seedQaJourneys: true,
+      }),
+    });
+    expect(promoRes.status).toBe(200);
+    const promo = PromoteBrownfieldResultSchema.parse(await promoRes.json());
+    expect(promo.openApiArtifactCreated).toBe(true);
+    expect(promo.erdArtifactCreated).toBe(true);
+    expect(promo.qaJourneysCreated).toBe(2);
+
+    // Download native forensic handover PDF
+    const pdfRes = await fetch(`${baseUrl}/api/v1/brownfield-discoveries/${htmlDisc.id}/forensic-dossier.pdf`, {
+      headers: { cookie: viewerACookie },
+    });
+    expect(pdfRes.status).toBe(200);
+    expect(pdfRes.headers.get('content-type')).toBe('application/pdf');
+    expect(pdfRes.headers.get('content-disposition')).toContain('attachment; filename=');
+    const pdfBuf = Buffer.from(await pdfRes.arrayBuffer());
+    expect(pdfBuf.subarray(0, 8).toString('latin1')).toBe('%PDF-1.4');
+    expect(pdfBuf.toString('latin1')).toContain('%%EOF');
+    expect(pdfBuf.length).toBeGreaterThan(1500);
+
+    // Cross-tenant forensic PDF denied
+    const crossPdf = await fetch(`${baseUrl}/api/v1/brownfield-discoveries/${htmlDisc.id}/forensic-dossier.pdf`, {
+      headers: { cookie: adminBCookie },
+    });
+    expect([403, 404]).toContain(crossPdf.status);
+  });
+
+  it('runs adversarial monkey QA race probe catching defects, populates 4-strategy locator matrix, and escalates to test case and RT finding', async () => {
+    const chaosRes = await fetch(`${baseUrl}/api/v1/projects/${projectAId}/qa-journeys`, {
+      method: 'POST',
+      headers: headers(qaACookie, `qa-chaos-${randomUUID()}`),
+      body: JSON.stringify({
+        title: 'Vendor Payout 135ms Double-Click Race',
+        targetUrl: 'https://vendor-payout.example.com/submit',
+        intentPrompt: 'Double click submit button rapidly and test browser back button mid-flight on vendor payout form.',
+        behaviorMode: 'adversarial_monkey',
+        observedDomSnippet: '<button id="btn_kirim_2" class="css-19b5e" onclick="pay()">Kirim</button>',
+        personaProfile: {
+          humanLabel: 'Impatient Mobile User',
+          typingWpm: 44,
+          dwellMsMin: 150,
+          dwellMsMax: 400,
+          viewport: '390x844',
+          locale: 'id-ID',
+          mouseJitter: 'natural',
+          networkProfile: 'mobile_4g_id',
+        },
+      }),
+    });
+    expect(chaosRes.status).toBe(201);
+    const chaos = QaJourneySchema.parse(await chaosRes.json());
+    expect(chaos.behaviorMode).toBe('adversarial_monkey');
+    expect(chaos.status).toBe('failed');
+    expect(chaos.steps.some((s) => s.actionType === 'double_click_race')).toBe(true);
+    expect(chaos.steps[0]?.locatorCandidates?.length).toBe(4);
+    expect(chaos.forensics?.anomalies.length).toBeGreaterThanOrEqual(1);
+
+    // Escalate failed chaos journey into design test_case artifact + Red Team RT-### finding
+    const escRes = await fetch(`${baseUrl}/api/v1/qa-journeys/${chaos.id}/escalate`, {
+      method: 'POST',
+      headers: headers(qaACookie, `qa-esc-${randomUUID()}`),
+      body: JSON.stringify({
+        createTestCaseArtifact: true,
+        createSecurityFinding: true,
+      }),
+    });
+    expect(escRes.status).toBe(200);
+    const escalated = EscalateQaJourneyResultSchema.parse(await escRes.json());
+    expect(escalated.testCaseArtifactId).toBeTruthy();
+    expect(escalated.securityFindingCode).toMatch(/^RT-\d{3}$/);
+
+    // Cross-tenant escalate blocked
+    const crossEsc = await fetch(`${baseUrl}/api/v1/qa-journeys/${chaos.id}/escalate`, {
+      method: 'POST',
+      headers: headers(adminBCookie, `qa-xesc-${randomUUID()}`),
+      body: JSON.stringify({
+        createTestCaseArtifact: true,
+        createSecurityFinding: false,
+      }),
+    });
+    expect([403, 404]).toContain(crossEsc.status);
   });
 });

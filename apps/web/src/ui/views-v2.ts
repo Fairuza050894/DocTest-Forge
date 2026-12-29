@@ -59,8 +59,169 @@ function qaActionLabel(act) {
     type_human: 'TYP',
     wait_dwell: 'DWL',
     assert_visual: 'AST',
+    double_click_race: 'DBL-RACE',
+    keyboard_tab: 'TAB',
+    paste_boundary: 'PASTE',
+    back_nav_probe: 'BACK',
+    network_throttle: '4G',
   };
-  return map[act] || String(act || 'STEP').slice(0, 3).toUpperCase();
+  return map[act] || String(act || 'STEP').slice(0, 4).toUpperCase();
+}
+
+const QA_BEHAVIOR_MODES = [
+  { key: 'standard_journey', code: 'STD', labelKey: 'qa.modeStandard', badgeCls: 'badge-info' },
+  { key: 'adversarial_monkey', code: 'RACE', labelKey: 'qa.modeMonkey', badgeCls: 'badge-err' },
+  { key: 'accessibility_keyboard', code: 'WCAG', labelKey: 'qa.modeA11y', badgeCls: 'badge-gold' },
+  { key: 'slow_network_chaos', code: '4G', labelKey: 'qa.modeSlow4g', badgeCls: 'badge-warn' },
+  { key: 'exploratory_crawler', code: 'DOM', labelKey: 'qa.modeExplorer', badgeCls: 'badge-slate' },
+];
+
+const QA_CASE_PRESETS = {
+  self_healing_checkout: {
+    labelKey: 'qa.caseCheckout',
+    behaviorMode: 'standard_journey',
+    profilePreset: 'apac_officer',
+    title: 'Self-Healing Checkout Approval',
+    targetUrl: 'http://127.0.0.1:3001/#overview',
+    intentPrompt: 'Navigate as an APAC banking officer, locate renamed checkout approval button via semantic fallback, verify SHA-256 citation pill, and assert clean settlement confirmation.',
+    observedDomSnippet: '<form data-testid="checkout-form"><label for="ref-id">Settlement Ref</label><input id="ref-id" name="ref" type="text" /><button type="submit" aria-label="Approve Settlement Batch">Approve Batch</button></form>',
+  },
+  vendor_double_click: {
+    labelKey: 'qa.caseDoubleClick',
+    behaviorMode: 'adversarial_monkey',
+    profilePreset: 'apac_officer',
+    title: 'Vendor 135ms Double-Click Race Bug',
+    targetUrl: 'http://127.0.0.1:3001/#execution',
+    intentPrompt: 'Fire rapid 135ms double-click on submit button, paste boundary payloads (emojis + SQL metacharacters), probe browser Back navigation after submit, and verify Idempotency-Key deduplication.',
+    observedDomSnippet: '<form action="/transfer.php" method="POST"><input type="text" name="amt" placeholder="Amount" /><button id="btn_kirim_2" onclick="submitPay()">Kirim Transfer</button></form>',
+  },
+  focus_trap_audit: {
+    labelKey: 'qa.caseFocusTrap',
+    behaviorMode: 'accessibility_keyboard',
+    profilePreset: 'id_auditor',
+    title: 'Keyboard Focus-Trap & Escape Audit',
+    targetUrl: 'http://127.0.0.1:3001/#requirements',
+    intentPrompt: 'Tab sequentially through navigation, modal triggers, and drawer controls without mouse input. Verify visible focus rings, Escape dismissal, ARIA labels, and zero keyboard focus traps.',
+    observedDomSnippet: '<div role="dialog" class="vendor-modal"><div class="close-x" onclick="hideModal()">X</div><input type="text" placeholder="Search code" /><button id="okBtn">OK</button></div>',
+  },
+};
+
+const BF_LEGACY_HTML_DUMP = [
+  '<!-- Resigned vendor handover dump: transfer.php (no README / no OpenAPI) -->',
+  '<!DOCTYPE html>',
+  '<html lang="id"><head><title>Portal Kliring v1.2</title>',
+  '<script src="http://cdn.legacy-vendor.example/jquery-1.12.4.min.js"></script>',
+  '</head><body>',
+  '<div class="hdr"><span onclick="goHome()">Menu Utama</span></div>',
+  '<form id="frmTrf" action="/api/transfer_exec.php" method="POST">',
+  '  <input type="text" name="acct_no" placeholder="No Rekening" />',
+  '  <input type="text" name="amount" />',
+  '  <input type="password" name="pin_code" />',
+  '  <button type="button" id="btn_kirim_2" onclick="kirimDana();return false;">Kirim</button>',
+  '</form>',
+  '<script>',
+  '  function kirimDana() {',
+  '    var tok = localStorage.getItem("jwt");',
+  '    $.ajax({ url: "/api/transfer_exec.php", method: "POST", headers: { Authorization: "Bearer " + tok }, data: $("#frmTrf").serialize(), success: function (r) { eval(r.nextAction); } });',
+  '  }',
+  '</script>',
+  '</body></html>',
+].join('\\n');
+
+const BF_SLOPPY_HAR_DUMP = JSON.stringify({
+  log: {
+    version: '1.2',
+    creator: { name: 'VendorBrowserCapture', version: '2026.1' },
+    entries: [
+      {
+        startedDateTime: '2026-12-20T04:12:08.112Z',
+        time: 1840,
+        request: {
+          method: 'GET',
+          url: 'https://vendor-settlement.example.com/api/v1/settlements?limit=5000',
+          headers: [{ name: 'Accept', value: 'application/json' }],
+        },
+        response: {
+          status: 200,
+          headers: [
+            { name: 'Access-Control-Allow-Origin', value: '*' },
+            { name: 'Content-Type', value: 'application/json' },
+          ],
+          content: {
+            mimeType: 'application/json',
+            text: '{"ok":true,"rows":5000,"note":"full table scan without index"}',
+          },
+        },
+      },
+      {
+        startedDateTime: '2026-12-20T04:12:11.045Z',
+        time: 412,
+        request: {
+          method: 'POST',
+          url: 'https://vendor-settlement.example.com/api/v1/transfers',
+          headers: [
+            { name: 'Content-Type', value: 'application/json' },
+            { name: 'Origin', value: 'https://portal.vendor-settlement.example.com' },
+          ],
+          postData: { text: '{"amount":250000,"to":"004192881"}' },
+        },
+        response: {
+          status: 200,
+          headers: [
+            { name: 'Access-Control-Allow-Origin', value: '*' },
+            { name: 'Content-Type', value: 'application/json' },
+          ],
+          content: {
+            mimeType: 'application/json',
+            text: '{"ok":false,"error":"SQLSTATE[23505]: duplicate key value violates unique constraint transfers_pkey"}',
+          },
+        },
+      },
+    ],
+  },
+}, null, 2);
+
+const BF_CASE_PRESETS = {
+  sandbox: {
+    targetUrl: 'http://127.0.0.1:3001',
+    targetLabel: 'DocTest Forge Self-Sandbox',
+    artifactKind: 'live_sandbox_crawl',
+    authMode: 'self_sandbox_probe',
+    ownershipAttested: true,
+    attestationNote: 'SELF-SANDBOX-LOCAL-2026',
+    observedSnippet: '',
+  },
+  legacy_html: {
+    targetUrl: 'https://legacy-clearing.example.com/transfer.php',
+    targetLabel: 'Legacy PHP/jQuery Clearing Portal',
+    artifactKind: 'html_dom',
+    authMode: 'authorized_internal_division',
+    ownershipAttested: true,
+    attestationNote: 'INTERNAL-HANDOVER-HTML-2026',
+    observedSnippet: BF_LEGACY_HTML_DUMP,
+  },
+  sloppy_har: {
+    targetUrl: 'https://vendor-settlement.example.com/api/v1/transfers',
+    targetLabel: 'Vendor Settlement HAR Capture',
+    artifactKind: 'har_trace',
+    authMode: 'vendor_written_consent',
+    ownershipAttested: true,
+    attestationNote: 'VENDOR-AUDIT-HAR-2026-09',
+    observedSnippet: BF_SLOPPY_HAR_DUMP,
+  },
+};
+
+function pickDefaultQaStepIndex(journey) {
+  const steps = journey && Array.isArray(journey.steps) ? journey.steps : [];
+  if (steps.length === 0) return 0;
+  const failedIdx = steps.findIndex(function (s) { return s.status === 'failed'; });
+  if (failedIdx >= 0) return failedIdx;
+  const healedIdx = steps.findIndex(function (s) { return s.status === 'healed' || Boolean(s.healedFromSelector); });
+  return healedIdx >= 0 ? healedIdx : 0;
+}
+
+function qaModeMeta(modeKey) {
+  return QA_BEHAVIOR_MODES.find(function (m) { return m.key === modeKey; }) || QA_BEHAVIOR_MODES[0];
 }
 
 function qaStatusBadge(st) {
@@ -68,6 +229,87 @@ function qaStatusBadge(st) {
     return '<span class="badge badge-gold">' + icon('zap', 11) + ' ' + esc(st === 'healed' ? t('qa.healedBadge') : t('qa.healedPassedBadge')) + '</span>';
   }
   return stateBadge(st);
+}
+
+function qaLocatorStrategyLabel(strat) {
+  const s = String(strat || '').toLowerCase();
+  if (s === 'aria_role' || s === 'role' || s === 'getbyrole') return 'ARIA Role';
+  if (s === 'label' || s === 'aria_label' || s === 'getbylabel') return 'Label';
+  if (s === 'data_testid' || s === 'test_id' || s === 'testid' || s === 'getbytestid') return 'data-testid';
+  if (s === 'css_xpath' || s === 'css' || s === 'xpath' || s === 'legacy_css') return 'CSS / XPath';
+  return humanizeEnum(strat || 'locator');
+}
+
+function qaLocatorStatusBadge(st) {
+  const s = String(st || '').toLowerCase();
+  if (s === 'selected' || s === 'primary' || s === 'matched') return '<span class="badge badge-ok">Selected</span>';
+  if (s === 'fallback' || s === 'available') return '<span class="badge badge-info">Fallback</span>';
+  if (s === 'missing' || s === 'absent') return '<span class="badge badge-warn">Missing</span>';
+  if (s === 'brittle' || s === 'broken' || s === 'unstable') return '<span class="badge badge-err">Brittle</span>';
+  return '<span class="badge badge-slate">' + esc(humanizeEnum(st || 'unknown')) + '</span>';
+}
+
+function bfVerdictMeta(verdict, fallbackScore) {
+  let v = verdict;
+  if (!v) {
+    const sc = Number(fallbackScore || 0);
+    v = sc >= 80 ? 'takeover_ready' : sc >= 55 ? 'conditional_remediation' : 'reject_vendor_handover';
+  }
+  if (v === 'takeover_ready') return { key: 'takeover_ready', label: t('brownfield.verdictReady'), badgeCls: 'badge-ok' };
+  if (v === 'reject_vendor_handover') return { key: 'reject_vendor_handover', label: t('brownfield.verdictReject'), badgeCls: 'badge-err' };
+  return { key: 'conditional_remediation', label: t('brownfield.verdictConditional'), badgeCls: 'badge-warn' };
+}
+
+function renderQaReplaySvgOverlay(activeStep) {
+  if (!activeStep) return '';
+  const act = activeStep.actionType;
+  if (act === 'double_click_race') {
+    return '<svg class="qa-svg-overlay" viewBox="0 0 280 120" preserveAspectRatio="none" aria-hidden="true">' +
+      '<path d="M22,18 C75,20 110,72 152,78" fill="none" stroke="var(--err-bar)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.75"/>' +
+      '<circle cx="66" cy="34" r="2.2" fill="var(--err-bar)" opacity="0.7"/>' +
+      '<circle cx="112" cy="64" r="2.2" fill="var(--err-bar)" opacity="0.8"/>' +
+      '<circle cx="152" cy="78" r="10" fill="none" stroke="var(--err-bar)" stroke-width="1.6" opacity="0.9"/>' +
+      '<circle cx="152" cy="78" r="18" fill="none" stroke="var(--err-bar)" stroke-width="1.2" stroke-dasharray="3 2" opacity="0.75"/>' +
+      '<circle cx="152" cy="78" r="26" fill="none" stroke="var(--warn-bar)" stroke-width="1" opacity="0.45"/>' +
+      '<rect x="180" y="64" width="84" height="19" rx="3" fill="var(--err-bg)" stroke="var(--err-border)"/>' +
+      '<text x="222" y="77" text-anchor="middle" font-size="9" font-family="ui-monospace,monospace" font-weight="700" fill="var(--err-text)">2x · 135ms</text>' +
+    '</svg>';
+  }
+  if (act === 'keyboard_tab') {
+    return '<svg class="qa-svg-overlay" viewBox="0 0 280 120" preserveAspectRatio="none" aria-hidden="true">' +
+      '<rect x="8" y="60" width="168" height="34" rx="4" fill="none" stroke="var(--gold)" stroke-width="2" stroke-dasharray="5 3"/>' +
+      '<rect x="182" y="64" width="86" height="19" rx="3" fill="var(--gold-soft)" stroke="var(--gold-border)"/>' +
+      '<text x="225" y="77" text-anchor="middle" font-size="9" font-family="ui-monospace,monospace" font-weight="700" fill="var(--gold)">TAB → FOCUS</text>' +
+    '</svg>';
+  }
+  if (act === 'back_nav_probe') {
+    return '<svg class="qa-svg-overlay" viewBox="0 0 280 120" preserveAspectRatio="none" aria-hidden="true">' +
+      '<path d="M210,32 C160,12 108,14 68,42" fill="none" stroke="var(--accent-bright)" stroke-width="1.6" stroke-dasharray="4 3"/>' +
+      '<polyline points="72,30 66,43 80,44" fill="none" stroke="var(--accent-bright)" stroke-width="1.6" stroke-linejoin="round"/>' +
+      '<rect x="176" y="18" width="90" height="18" rx="3" fill="var(--info-bg)" stroke="var(--info-border)"/>' +
+      '<text x="221" y="30" text-anchor="middle" font-size="8.5" font-family="ui-monospace,monospace" font-weight="700" fill="var(--info-text)">BACK PROBE</text>' +
+    '</svg>';
+  }
+  if (act === 'network_throttle') {
+    return '<svg class="qa-svg-overlay" viewBox="0 0 280 120" preserveAspectRatio="none" aria-hidden="true">' +
+      '<polyline points="170,34 185,34 192,20 202,44 212,26 220,34 256,34" fill="none" stroke="var(--warn-bar)" stroke-width="1.6"/>' +
+      '<rect x="166" y="52" width="98" height="18" rx="3" fill="var(--warn-bg)" stroke="var(--warn-border)"/>' +
+      '<text x="215" y="64" text-anchor="middle" font-size="8.5" font-family="ui-monospace,monospace" font-weight="700" fill="var(--warn-text)">SLOW 4G CHAOS</text>' +
+    '</svg>';
+  }
+  if (act === 'paste_boundary') {
+    return '<svg class="qa-svg-overlay" viewBox="0 0 280 120" preserveAspectRatio="none" aria-hidden="true">' +
+      '<path d="M18,24 C64,26 98,42 132,70" fill="none" stroke="var(--warn-bar)" stroke-width="1.4" stroke-dasharray="4 3"/>' +
+      '<rect x="158" y="18" width="110" height="18" rx="3" fill="var(--warn-bg)" stroke="var(--warn-border)"/>' +
+      '<text x="213" y="30" text-anchor="middle" font-size="8.5" font-family="ui-monospace,monospace" font-weight="700" fill="var(--warn-text)">BOUNDARY PASTE</text>' +
+    '</svg>';
+  }
+  return '<svg class="qa-svg-overlay" viewBox="0 0 280 120" preserveAspectRatio="none" aria-hidden="true">' +
+    '<path d="M18,18 C64,26 96,60 144,74" fill="none" stroke="var(--accent-bright)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.72"/>' +
+    '<circle cx="52" cy="30" r="2" fill="var(--accent-bright)" opacity="0.65"/>' +
+    '<circle cx="96" cy="54" r="2" fill="var(--accent-bright)" opacity="0.75"/>' +
+    '<circle cx="144" cy="74" r="4" fill="var(--accent-bright)" opacity="0.9"/>' +
+  '</svg>';
 }
 
 /* ==================== 05 · QA BEHAVIOR STUDIO ==================== */
@@ -80,9 +322,30 @@ function renderQaStudio() {
   const steps = activeJourney && Array.isArray(activeJourney.steps) ? activeJourney.steps : [];
   const stepIdx = Math.max(0, Math.min(state.selectedQaStepIndex || 0, Math.max(0, steps.length - 1)));
   const activeStep = steps[stepIdx] || null;
+  const activeMode = d.behaviorMode || 'standard_journey';
 
   const actions =
     '<button type="button" class="btn" data-action="refresh-view">' + icon('refresh', 14) + ' ' + esc(t('common.refresh')) + '</button>';
+
+  const modePills =
+    '<div class="qa-mode-bar" role="group" aria-label="' + esc(t('qa.modeLabel')) + '">' +
+      QA_BEHAVIOR_MODES.map(function (m) {
+        const isAct = activeMode === m.key;
+        return '<button type="button" class="qa-mode-pill' + (isAct ? ' active' : '') + '" data-action="qa-select-mode" data-mode="' + esc(m.key) + '"' + (canRun && !state.qaRunning ? '' : ' disabled') + '>' +
+          '<span class="qa-mode-code">' + esc(m.code) + '</span>' +
+          '<span>' + esc(t(m.labelKey)) + '</span>' +
+        '</button>';
+      }).join('') +
+    '</div>';
+
+  const presetBar =
+    '<div class="qa-preset-row">' +
+      '<span class="qa-preset-label">' + esc(t('qa.presetCaseLabel')) + ':</span>' +
+      Object.keys(QA_CASE_PRESETS).map(function (k) {
+        const cp = QA_CASE_PRESETS[k];
+        return '<button type="button" class="btn btn-sm" data-action="qa-apply-preset" data-preset="' + esc(k) + '"' + (canRun && !state.qaRunning ? '' : ' disabled') + '>' + icon('zap', 11) + ' ' + esc(t(cp.labelKey)) + '</button>';
+      }).join('') +
+    '</div>';
 
   const presetOpts = Object.keys(QA_PROFILE_PRESETS).map(function (k) {
     const pr = QA_PROFILE_PRESETS[k];
@@ -94,6 +357,19 @@ function renderQaStudio() {
       return '<option value="' + esc(r.id) + '"' + (d.linkedRequirementId === r.id ? ' selected' : '') + '>' + esc(r.title + ' (v' + r.version + ')') + '</option>';
     }).join('');
 
+  const domOpen = Boolean(state.qaShowDomSnippet || (d.observedDomSnippet && String(d.observedDomSnippet).trim().length > 0));
+  const domBlock =
+    '<div class="qa-dom-collapse">' +
+      '<button type="button" class="qa-dom-toggle" data-action="qa-toggle-dom">' +
+        icon(domOpen ? 'chevronDown' : 'chevronRight', 12) + ' ' + esc(t('qa.domSnippetToggle')) +
+        (d.observedDomSnippet && String(d.observedDomSnippet).trim().length > 0 ? ' <span class="badge badge-gold mono" style="padding:0 5px;font-size:9.5px;">HTML</span>' : '') +
+      '</button>' +
+      (domOpen
+        ? '<div class="form-group" style="margin-top:8px;margin-bottom:0;"><label class="form-label" for="qa-dom-snippet">' + esc(t('qa.domSnippetLabel')) + '</label>' +
+          '<textarea id="qa-dom-snippet" class="form-textarea code-input" style="min-height:70px;" placeholder="' + esc(t('qa.domSnippetPlaceholder')) + '"' + (canRun && !state.qaRunning ? '' : ' disabled') + '>' + esc(d.observedDomSnippet || '') + '</textarea></div>'
+        : '') +
+    '</div>';
+
   const composerPanel =
     '<div class="panel">' +
       '<div class="panel-header">' +
@@ -104,13 +380,16 @@ function renderQaStudio() {
       '</div>' +
       '<div class="panel-body">' +
         (!canRun ? '<div class="callout callout-warn">' + icon('lock', 14) + '<div class="callout-body">' + esc(t('qa.lockNotice')) + '</div></div>' : '') +
+        modePills +
+        presetBar +
         '<form id="form-run-qa">' +
           '<div class="form-row-3">' +
             '<div class="form-group"><label class="form-label" for="qa-title">' + esc(t('qa.journeyTitleLabel')) + '</label><input id="qa-title" class="form-input" value="' + esc(d.title) + '" placeholder="Verify QRIS dual-control approval flow" required' + (canRun && !state.qaRunning ? '' : ' disabled') + ' /></div>' +
             '<div class="form-group"><label class="form-label" for="qa-target-url">' + esc(t('qa.targetUrlLabel')) + '</label><input id="qa-target-url" class="form-input mono" value="' + esc(d.targetUrl) + '" placeholder="http://127.0.0.1:3001/#overview" required' + (canRun && !state.qaRunning ? '' : ' disabled') + ' /></div>' +
             '<div class="form-group"><label class="form-label" for="qa-req-id">' + esc(t('qa.linkedReqLabel')) + '</label><select id="qa-req-id" class="form-select"' + (canRun && !state.qaRunning ? '' : ' disabled') + '>' + reqOpts + '</select></div>' +
           '</div>' +
-          '<div class="form-group"><label class="form-label" for="qa-intent">' + esc(t('qa.intentLabel')) + '</label><textarea id="qa-intent" class="form-textarea" style="min-height:68px;" placeholder="Act as a cautious banking analyst: open the requirement drawer, inspect SHA-256 citation, trigger edit with stale check, verify confirmation toast." required' + (canRun && !state.qaRunning ? '' : ' disabled') + '>' + esc(d.intentPrompt) + '</textarea></div>' +
+          '<div class="form-group"><label class="form-label" for="qa-intent">' + esc(t('qa.intentLabel')) + '</label><textarea id="qa-intent" class="form-textarea" style="min-height:64px;" placeholder="Act as a cautious banking analyst: open the requirement drawer, inspect SHA-256 citation, trigger edit with stale check, verify confirmation toast." required' + (canRun && !state.qaRunning ? '' : ' disabled') + '>' + esc(d.intentPrompt) + '</textarea></div>' +
+          domBlock +
           '<div class="qa-profile-bar">' +
             '<div class="form-group" style="margin:0;"><label class="form-label" for="qa-preset">' + esc(t('qa.presetLabel')) + '</label><select id="qa-preset" class="form-select"' + (canRun && !state.qaRunning ? '' : ' disabled') + '>' + presetOpts + '</select></div>' +
             '<div class="form-group" style="margin:0;"><label class="form-label" for="qa-wpm">Typing WPM</label><input id="qa-wpm" class="form-input mono tnum" type="number" min="20" max="120" value="' + esc(d.typingWpm) + '"' + (canRun && !state.qaRunning ? '' : ' disabled') + ' /></div>' +
@@ -124,7 +403,7 @@ function renderQaStudio() {
             '</select></div>' +
           '</div>' +
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;flex-wrap:wrap;">' +
-            '<div class="muted" style="font-size:12px;">Profile: <strong>' + esc(d.humanLabel) + '</strong> · Locale <span class="mono">' + esc(d.locale) + '</span> · Mouse jitter <span class="mono">' + esc(d.mouseJitter) + '</span></div>' +
+            '<div class="muted" style="font-size:12px;">Mode: <strong>' + esc(t(qaModeMeta(activeMode).labelKey)) + '</strong> · Profile: <strong>' + esc(d.humanLabel) + '</strong> · Locale <span class="mono">' + esc(d.locale) + '</span></div>' +
             '<button type="submit" class="btn btn-primary"' + (canRun && !state.qaRunning ? '' : ' disabled') + '>' +
               icon(state.qaRunning ? 'refresh' : 'play', 14, state.qaRunning ? 'spin' : '') + ' ' +
               esc(state.qaRunning ? t('qa.runningBtn') : t('qa.runBtn')) +
@@ -147,9 +426,12 @@ function renderQaStudio() {
     '<div class="qa-journey-strip">' +
       journeys.map(function (j) {
         const isAct = activeJourney && j.id === activeJourney.id;
+        const mm = qaModeMeta(j.behaviorMode || 'standard_journey');
+        const anCount = j.forensics && Array.isArray(j.forensics.anomalies) ? j.forensics.anomalies.length : 0;
         return '<button type="button" class="qa-journey-card' + (isAct ? ' active' : '') + '" data-action="select-qa-journey" data-id="' + esc(j.id) + '">' +
           '<div class="qa-journey-head">' +
             qaStatusBadge(j.status) +
+            '<span class="badge ' + mm.badgeCls + ' mono" style="font-size:9.5px;padding:1px 5px;">' + esc(mm.code) + '</span>' +
             '<span class="mono faint tnum">' + esc(j.durationMs) + 'ms</span>' +
           '</div>' +
           '<div class="qa-journey-title">' + esc(j.title) + '</div>' +
@@ -159,9 +441,57 @@ function renderQaStudio() {
             '<span>' + esc(j.selfHealedCount || 0) + ' healed</span>' +
             '<span>·</span>' +
             '<span>' + (Array.isArray(j.steps) ? j.steps.length : 0) + ' steps</span>' +
+            (anCount > 0 ? '<span>·</span><span style="color:var(--err-text);font-weight:700;">' + anCount + ' anom</span>' : '') +
           '</div>' +
         '</button>';
       }).join('') +
+    '</div>';
+
+  // Forensic Telemetry Strip for active journey
+  const fx = activeJourney.forensics || null;
+  const activeModeMeta = qaModeMeta(activeJourney.behaviorMode || 'standard_journey');
+  const anomalies = fx && Array.isArray(fx.anomalies) ? fx.anomalies : [];
+  const domScore = fx && typeof fx.domTestabilityScore === 'number' ? Math.round(fx.domTestabilityScore) : Math.round(Number(activeJourney.confidencePct || 0));
+  const lcpText = fx && fx.lcpMs !== undefined ? String(fx.lcpMs) + 'ms' : '—';
+  const clsText = fx && fx.clsScore !== undefined ? Number(fx.clsScore).toFixed(2) : '—';
+  const inpText = fx && fx.inpMs !== undefined ? String(fx.inpMs) + 'ms' : '—';
+  const cErr = fx && fx.consoleErrorsCount !== undefined ? Number(fx.consoleErrorsCount) : 0;
+  const nErr = fx && fx.networkFailuresCount !== undefined ? Number(fx.networkFailuresCount) : 0;
+  const aErr = fx && fx.a11yViolationsCount !== undefined ? Number(fx.a11yViolationsCount) : 0;
+
+  const telemetryStrip =
+    '<div class="qa-telemetry-strip">' +
+      '<div class="qa-tel-tile">' +
+        '<div class="qa-tel-label">' + esc(t('qa.modeLabel')) + '</div>' +
+        '<div><span class="badge ' + activeModeMeta.badgeCls + ' mono">' + esc(activeModeMeta.code) + '</span> <strong style="font-size:12px;">' + esc(t(activeModeMeta.labelKey)) + '</strong></div>' +
+        '<div class="qa-tel-sub mono">' + esc((activeJourney.personaProfile && activeJourney.personaProfile.viewport) || '1440x900') + ' · ' + esc((activeJourney.personaProfile && activeJourney.personaProfile.networkProfile) || 'fiber_apac') + '</div>' +
+      '</div>' +
+      '<div class="qa-tel-tile">' +
+        '<div class="qa-tel-label">' + esc(t('qa.vitalsLabel')) + '</div>' +
+        '<div class="qa-tel-value mono tnum">' + esc(lcpText) + ' · ' + esc(clsText) + ' · ' + esc(inpText) + '</div>' +
+        '<div class="qa-tel-sub">Core Web Vitals telemetry</div>' +
+      '</div>' +
+      '<div class="qa-tel-tile">' +
+        '<div class="qa-tel-label">' + esc(t('qa.testabilityLabel')) + '</div>' +
+        '<div class="qa-tel-value mono tnum">' + esc(domScore) + '/100</div>' +
+        '<div class="meter-track" style="height:4px;margin:0;"><div class="meter-fill' + (domScore >= 80 ? '' : domScore >= 55 ? ' warn' : ' err') + '" style="width:' + Math.min(100, Math.max(0, domScore)) + '%;"></div></div>' +
+      '</div>' +
+      '<div class="qa-tel-tile">' +
+        '<div class="qa-tel-label">' + esc(t('qa.trapsLabel')) + '</div>' +
+        '<div class="qa-tel-value mono tnum">' +
+          '<span style="color:' + (cErr > 0 ? 'var(--err-text)' : 'var(--ok-text)') + ';">' + cErr + 'c</span> · ' +
+          '<span style="color:' + (nErr > 0 ? 'var(--err-text)' : 'var(--ok-text)') + ';">' + nErr + 'n</span> · ' +
+          '<span style="color:' + (aErr > 0 ? 'var(--warn-text)' : 'var(--ok-text)') + ';">' + aErr + 'a</span>' +
+        '</div>' +
+        '<div class="qa-tel-sub">' + cErr + ' console · ' + nErr + ' net · ' + aErr + ' a11y</div>' +
+      '</div>' +
+      '<div class="qa-tel-tile qa-tel-action">' +
+        '<div class="qa-tel-label">' + esc(t('qa.anomaliesLabel')) + ': <strong class="tnum" style="color:' + (anomalies.length > 0 ? 'var(--err-text)' : 'var(--text-primary)') + ';">' + anomalies.length + '</strong></div>' +
+        '<button type="button" class="btn btn-sm ' + (anomalies.length > 0 || activeJourney.status === 'failed' ? 'btn-primary' : '') + '" data-action="qa-escalate" data-id="' + esc(activeJourney.id) + '"' + (canRun && !state.qaEscalating ? '' : ' disabled') + '>' +
+          icon(state.qaEscalating ? 'refresh' : 'shieldAlert', 12, state.qaEscalating ? 'spin' : '') + ' ' +
+          esc(state.qaEscalating ? t('qa.escalatingBtn') : t('qa.escalateBtn')) +
+        '</button>' +
+      '</div>' +
     '</div>';
 
   const filmstrip =
@@ -178,11 +508,17 @@ function renderQaStudio() {
         '<div class="qa-filmstrip">' +
           steps.map(function (st, idx) {
             const isSel = idx === stepIdx;
-            const isHealed = st.status === 'healed' || Boolean(st.healedFromSelector);
-            return '<button type="button" class="qa-step-card' + (isSel ? ' active' : '') + (isHealed ? ' healed' : '') + '" data-action="select-qa-step" data-idx="' + idx + '">' +
+            const isFailed = st.status === 'failed';
+            const isHealed = !isFailed && (st.status === 'healed' || Boolean(st.healedFromSelector));
+            const topRight = isFailed
+              ? '<span class="badge badge-err" style="padding:1px 5px;font-size:9.5px;">FAIL</span>'
+              : isHealed
+                ? '<span class="badge badge-gold" style="padding:1px 5px;font-size:9.5px;">HEALED</span>'
+                : '<span class="mono faint tnum" style="font-size:10px;">' + Math.round(Number(st.confidencePct || 0)) + '%</span>';
+            return '<button type="button" class="qa-step-card' + (isSel ? ' active' : '') + (isFailed ? ' failed' : isHealed ? ' healed' : '') + '" data-action="select-qa-step" data-idx="' + idx + '">' +
               '<div class="qa-step-top">' +
                 '<span class="qa-act-pill act-' + esc(st.actionType) + '">' + esc(String(st.index || idx + 1) + ' · ' + qaActionLabel(st.actionType)) + '</span>' +
-                (isHealed ? '<span class="badge badge-gold" style="padding:1px 5px;font-size:9.5px;">HEALED</span>' : '<span class="mono faint tnum" style="font-size:10px;">' + Math.round(Number(st.confidencePct || 0)) + '%</span>') +
+                topRight +
               '</div>' +
               '<div class="qa-step-target">' + esc(st.targetLabel) + '</div>' +
               '<div class="qa-step-foot mono tnum">' +
@@ -197,6 +533,16 @@ function renderQaStudio() {
 
   // 3-Pane Replay Inspector
   const vpText = activeJourney.personaProfile ? activeJourney.personaProfile.viewport : '1440x900';
+  const ctaExtraCls = activeStep
+    ? (activeStep.actionType === 'keyboard_tab'
+        ? ' focused'
+        : activeStep.actionType === 'double_click_race'
+          ? ' raced'
+          : (activeStep.actionType === 'click' || activeStep.actionType === 'hover')
+            ? ' targeted'
+            : '')
+    : '';
+
   const replayOverlay = activeStep
     ? (activeStep.actionType === 'click'
         ? '<div class="qa-click-pulse" aria-hidden="true"><span></span></div>'
@@ -208,6 +554,11 @@ function renderQaStudio() {
               ? '<div class="qa-assert-badge">' + icon('verify', 12) + ' ' + esc(activeStep.assertionText) + '</div>'
               : '')
     : '';
+
+  const netCall = activeStep && activeStep.networkCall ? String(activeStep.networkCall) : '';
+  const conSig = activeStep && activeStep.consoleSignal ? String(activeStep.consoleSignal) : '';
+  const netErrTone = /\\b(4\\d\\d|5\\d\\d|timeout|abort|fail|sqlstate|dup)/i.test(netCall);
+  const conErrTone = /error|exception|uncaught|trap|fail|csp|cors/i.test(conSig);
 
   const paneReplay =
     '<div class="panel">' +
@@ -225,9 +576,10 @@ function renderQaStudio() {
               '<div class="qa-wf-main">' +
                 '<div class="qa-wf-row-kpi"><span></span><span></span><span></span></div>' +
                 '<div class="qa-wf-card">' +
+                  renderQaReplaySvgOverlay(activeStep) +
                   '<div class="qa-wf-line w60"></div>' +
                   '<div class="qa-wf-line w85"></div>' +
-                  '<div class="qa-wf-cta' + (activeStep && (activeStep.actionType === 'click' || activeStep.actionType === 'hover') ? ' targeted' : '') + '">' + esc(activeStep ? activeStep.targetLabel : 'Interactive Control') + '</div>' +
+                  '<div class="qa-wf-cta' + ctaExtraCls + '">' + esc(activeStep ? activeStep.targetLabel : 'Interactive Control') + '</div>' +
                   replayOverlay +
                 '</div>' +
               '</div>' +
@@ -235,37 +587,89 @@ function renderQaStudio() {
           '</div>' +
         '</div>' +
         (activeStep ? '<div class="cell-sub" style="margin-top:10px;"><strong>Viewport note:</strong> ' + esc(activeStep.viewportNote) + '</div>' : '') +
+        '<div class="qa-trap-footer mono">' +
+          (netCall
+            ? '<div class="qa-trap-line' + (netErrTone ? ' err' : '') + '"><span class="qa-trap-tag">' + esc(t('qa.networkTrapLabel')) + '</span><span>' + esc(netCall) + '</span></div>'
+            : '<div class="qa-trap-line"><span class="qa-trap-tag">' + esc(t('qa.networkTrapLabel')) + '</span><span class="faint">No runtime HTTP trap captured on this step</span></div>') +
+          (conSig
+            ? '<div class="qa-trap-line' + (conErrTone ? ' err' : ' warn') + '"><span class="qa-trap-tag">' + esc(t('qa.consoleTrapLabel')) + '</span><span>' + esc(conSig) + '</span></div>'
+            : '<div class="qa-trap-line"><span class="qa-trap-tag">' + esc(t('qa.consoleTrapLabel')) + '</span><span class="faint">Zero console error signals</span></div>') +
+        '</div>' +
       '</div>' +
     '</div>';
 
   const confPct = activeStep ? Math.round(Number(activeStep.confidencePct || 0)) : 0;
+  const candidates = activeStep && Array.isArray(activeStep.locatorCandidates) ? activeStep.locatorCandidates : [];
+  const locatorBody = candidates.length > 0
+    ? '<div class="qa-diff-label" style="margin-bottom:6px;">' + esc(t('qa.locatorMatrixTitle')) + '</div>' +
+      '<div class="qa-matrix-list">' +
+        candidates.map(function (c) {
+          const cPct = Math.round(Number(c.confidencePct || 0));
+          const isSelCand = String(c.status || '').toLowerCase() === 'selected';
+          return '<div class="qa-matrix-row' + (isSelCand ? ' is-selected' : '') + '">' +
+            '<div class="qa-matrix-head">' +
+              '<span class="qa-matrix-strat">' + esc(qaLocatorStrategyLabel(c.strategy)) + '</span>' +
+              qaLocatorStatusBadge(c.status) +
+            '</div>' +
+            '<div class="qa-matrix-expr mono">' + esc(c.expression) + '</div>' +
+            '<div class="qa-matrix-bar-row">' +
+              '<div class="meter-track"><div class="meter-fill' + (cPct >= 85 ? '' : cPct >= 60 ? ' warn' : ' err') + '" style="width:' + Math.min(100, Math.max(0, cPct)) + '%;"></div></div>' +
+              '<span class="mono tnum" style="font-size:10.5px;font-weight:700;min-width:34px;text-align:right;">' + cPct + '%</span>' +
+            '</div>' +
+          '</div>';
+        }).join('') +
+      '</div>'
+    : '<div class="qa-diff-box">' +
+        '<div class="qa-diff-label">' + (activeStep.healedFromSelector ? 'Original Brittle Selector (Healed)' : 'Baseline Selector') + '</div>' +
+        '<div class="qa-diff-old mono">' + esc(activeStep.healedFromSelector || '— No brittle fallback needed —') + '</div>' +
+        '<div class="qa-diff-label" style="margin-top:10px;">Active Semantic Playwright Locator</div>' +
+        '<div class="qa-diff-new mono">' + esc(activeStep.semanticSelector) + '</div>' +
+      '</div>' +
+      '<div style="margin-top:12px;">' +
+        '<div style="display:flex;justify-content:space-between;font-size:12px;"><span>Locator Confidence</span><strong class="tnum">' + confPct + '%</strong></div>' +
+        '<div class="meter-track"><div class="meter-fill' + (confPct >= 90 ? '' : confPct >= 75 ? ' warn' : ' err') + '" style="width:' + confPct + '%;"></div></div>' +
+      '</div>';
+
   const paneDiff =
     '<div class="panel">' +
       '<div class="panel-header"><h3 class="panel-title">' + icon('gitBranch', 14) + ' ' + esc(t('qa.paneSelector')) + '</h3>' + (activeStep ? qaStatusBadge(activeStep.status) : '') + '</div>' +
       '<div class="panel-body">' +
         (activeStep
-          ? '<div class="qa-diff-box">' +
-              '<div class="qa-diff-label">' + (activeStep.healedFromSelector ? 'Original Brittle Selector (Healed)' : 'Baseline Selector') + '</div>' +
-              '<div class="qa-diff-old mono">' + esc(activeStep.healedFromSelector || '— No brittle fallback needed —') + '</div>' +
-              '<div class="qa-diff-label" style="margin-top:10px;">Active Semantic Playwright Locator</div>' +
-              '<div class="qa-diff-new mono">' + esc(activeStep.semanticSelector) + '</div>' +
-            '</div>' +
-            '<div style="margin-top:14px;">' +
-              '<div style="display:flex;justify-content:space-between;font-size:12px;"><span>Locator Confidence</span><strong class="tnum">' + confPct + '%</strong></div>' +
-              '<div class="meter-track"><div class="meter-fill' + (confPct >= 90 ? '' : confPct >= 75 ? ' warn' : ' err') + '" style="width:' + confPct + '%;"></div></div>' +
-            '</div>' +
-            '<div class="callout ' + (activeStep.status === 'failed' ? 'callout-err' : 'callout-ok') + '" style="margin-top:14px;margin-bottom:0;">' +
+          ? locatorBody +
+            '<div class="callout ' + (activeStep.status === 'failed' ? 'callout-err' : 'callout-ok') + '" style="margin-top:12px;margin-bottom:0;">' +
               icon(activeStep.status === 'failed' ? 'alert' : 'verify', 14) +
               '<div class="callout-body"><strong>Assertion Result</strong><div>' + esc(activeStep.assertionText) + '</div></div>' +
             '</div>' +
+            (activeStep.a11yNote
+              ? '<div class="qa-a11y-note"><strong>' + esc(t('qa.a11yNoteLabel')) + ':</strong> ' + esc(activeStep.a11yNote) + '</div>'
+              : '') +
             '<div class="qa-metrics-row mono tnum">' +
               '<div><span class="faint">Dwell</span><strong>' + esc(activeStep.humanWaitMs) + ' ms</strong></div>' +
               '<div><span class="faint">Exec</span><strong>' + esc(activeStep.durationMs) + ' ms</strong></div>' +
-              '<div><span class="faint">Action</span><strong>' + esc(activeStep.actionType) + '</strong></div>' +
+              '<div><span class="faint">Action</span><strong>' + esc(qaActionLabel(activeStep.actionType)) + '</strong></div>' +
             '</div>'
           : '<div class="empty-state">Select a step from the filmstrip above.</div>') +
       '</div>' +
     '</div>';
+
+  const anomalyCards = anomalies.length > 0
+    ? '<div class="qa-anomaly-stack">' +
+        '<div class="qa-diff-label" style="margin-bottom:2px;">' + esc(t('qa.anomaliesTitle')) + ' (' + anomalies.length + ')</div>' +
+        anomalies.map(function (an) {
+          const sev = String(an.severity || 'medium').toLowerCase();
+          const sevCls = (sev === 'critical' || sev === 'high') ? 'badge-err' : sev === 'medium' ? 'badge-warn' : 'badge-info';
+          return '<div class="qa-anomaly-card sev-' + esc(sev) + '">' +
+            '<div class="qa-anomaly-head">' +
+              '<span class="badge ' + sevCls + ' mono" style="font-size:9.5px;padding:1px 5px;">' + esc(sev.toUpperCase()) + '</span>' +
+              '<span class="mono faint" style="font-size:10px;">' + esc((an.code ? an.code + ' · ' : '') + humanizeEnum(an.category || 'runtime')) + '</span>' +
+            '</div>' +
+            '<div class="qa-anomaly-title">' + esc(an.title) + '</div>' +
+            '<div class="qa-anomaly-detail">' + esc(an.detail) + '</div>' +
+            (an.remediation ? '<div class="qa-anomaly-fix"><strong>Fix:</strong> ' + esc(an.remediation) + '</div>' : '') +
+          '</div>';
+        }).join('') +
+      '</div>'
+    : '';
 
   const paneSpec =
     '<div class="panel">' +
@@ -277,11 +681,12 @@ function renderQaStudio() {
         '</div>' +
       '</div>' +
       '<div class="panel-body qa-spec-pane">' +
+        anomalyCards +
         '<pre class="telemetry-console qa-spec-code"><code>' + esc(activeJourney.playwrightSpec) + '</code></pre>' +
       '</div>' +
     '</div>';
 
-  return renderPageHeader('qa', actions) + errBanner + composerPanel + journeyStrip + filmstrip +
+  return renderPageHeader('qa', actions) + errBanner + composerPanel + journeyStrip + telemetryStrip + filmstrip +
     '<div class="qa-inspector-3">' + paneReplay + paneDiff + paneSpec + '</div>';
 }
 
@@ -310,25 +715,39 @@ function renderBrownfield() {
     '<div class="panel">' +
       '<div class="panel-header">' +
         '<h2 class="panel-title">' + icon('radar', 15) + ' ' + esc(t('brownfield.formTitle')) + '</h2>' +
-        '<button type="button" class="btn btn-sm" data-action="bf-fill-sandbox">' + icon('server', 12) + ' Self-Sandbox (127.0.0.1:3001)</button>' +
+        '<div class="bf-preset-group">' +
+          '<button type="button" class="btn btn-sm" data-action="bf-preset" data-preset="sandbox">' + icon('server', 12) + ' ' + esc(t('brownfield.presetSandbox')) + '</button>' +
+          '<button type="button" class="btn btn-sm" data-action="bf-preset" data-preset="legacy_html">' + icon('code', 12) + ' ' + esc(t('brownfield.presetLegacyHtml')) + '</button>' +
+          '<button type="button" class="btn btn-sm" data-action="bf-preset" data-preset="sloppy_har">' + icon('activity', 12) + ' ' + esc(t('brownfield.presetSloppyHar')) + '</button>' +
+        '</div>' +
       '</div>' +
       '<div class="panel-body">' +
         '<form id="form-run-brownfield">' +
           '<div class="form-row-3">' +
             '<div class="form-group"><label class="form-label" for="bf-url">' + esc(t('brownfield.urlLabel')) + '</label><input id="bf-url" class="form-input mono" value="' + esc(d.targetUrl) + '" placeholder="http://127.0.0.1:3001" required /></div>' +
             '<div class="form-group"><label class="form-label" for="bf-label">' + esc(t('brownfield.labelLabel')) + '</label><input id="bf-label" class="form-input" value="' + esc(d.targetLabel) + '" placeholder="Core Clearing Portal" required /></div>' +
+            '<div class="form-group"><label class="form-label" for="bf-artifact-kind">' + esc(t('brownfield.artifactKindLabel')) + '</label>' +
+              '<select id="bf-artifact-kind" class="form-select">' +
+                '<option value=""' + (!d.artifactKind ? ' selected' : '') + '>' + esc(t('brownfield.kindAuto')) + '</option>' +
+                '<option value="url_only"' + (d.artifactKind === 'url_only' ? ' selected' : '') + '>' + esc(t('brownfield.kindUrlOnly')) + '</option>' +
+                '<option value="html_dom"' + (d.artifactKind === 'html_dom' ? ' selected' : '') + '>' + esc(t('brownfield.kindHtmlDom')) + '</option>' +
+                '<option value="har_trace"' + (d.artifactKind === 'har_trace' ? ' selected' : '') + '>' + esc(t('brownfield.kindHarTrace')) + '</option>' +
+                '<option value="openapi_spec"' + (d.artifactKind === 'openapi_spec' ? ' selected' : '') + '>' + esc(t('brownfield.kindOpenApi')) + '</option>' +
+                '<option value="curl_script"' + (d.artifactKind === 'curl_script' ? ' selected' : '') + '>' + esc(t('brownfield.kindCurlScript')) + '</option>' +
+                '<option value="live_sandbox_crawl"' + (d.artifactKind === 'live_sandbox_crawl' ? ' selected' : '') + '>' + esc(t('brownfield.kindLiveSandbox')) + '</option>' +
+              '</select></div>' +
+          '</div>' +
+          '<div class="form-row-3">' +
             '<div class="form-group"><label class="form-label" for="bf-auth-mode">' + esc(t('brownfield.authModeLabel')) + '</label>' +
               '<select id="bf-auth-mode" class="form-select">' +
                 '<option value="self_sandbox_probe"' + (d.authMode === 'self_sandbox_probe' ? ' selected' : '') + '>Self-Sandbox Probe</option>' +
                 '<option value="authorized_internal_division"' + (d.authMode === 'authorized_internal_division' ? ' selected' : '') + '>Authorized Internal Division</option>' +
                 '<option value="vendor_written_consent"' + (d.authMode === 'vendor_written_consent' ? ' selected' : '') + '>Vendor Written Consent</option>' +
               '</select></div>' +
-          '</div>' +
-          '<div class="form-row">' +
             '<div class="form-group"><label class="form-label" for="bf-note">' + esc(t('brownfield.attestationNoteLabel')) + '</label><input id="bf-note" class="form-input" value="' + esc(d.attestationNote) + '" placeholder="Internal authorization ref e.g. SEC-AUTH-2026-04" required /></div>' +
-            '<div class="form-group" style="justify-content:center;"><label class="bf-attest-check"><input type="checkbox" id="bf-attested"' + (d.ownershipAttested ? ' checked' : '') + ' /><span>' + esc(t('brownfield.attestCheckLabel')) + '</span></label><span class="form-hint">Blocked SSRF ranges (e.g. <code>http://169.254.169.254</code>, metadata endpoints) are rejected server-side.</span></div>' +
+            '<div class="form-group" style="justify-content:center;"><label class="bf-attest-check"><input type="checkbox" id="bf-attested"' + (d.ownershipAttested ? ' checked' : '') + ' /><span>' + esc(t('brownfield.attestCheckLabel')) + '</span></label><span class="form-hint">Blocked SSRF targets (e.g. <code>169.254.169.254</code>, RFC 1918) fail closed with HTTP 400.</span></div>' +
           '</div>' +
-          '<div class="form-group"><label class="form-label" for="bf-snippet">' + esc(t('brownfield.snippetLabel')) + '</label><textarea id="bf-snippet" class="form-textarea code-input" style="min-height:84px;" placeholder="Optional OpenAPI YAML/JSON or observed HTML markup for blueprint deconstruction...">' + esc(d.observedSnippet) + '</textarea></div>' +
+          '<div class="form-group"><label class="form-label" for="bf-snippet">' + esc(t('brownfield.snippetLabel')) + '</label><textarea id="bf-snippet" class="form-textarea code-input" style="min-height:92px;" placeholder="Paste resigned-engineer HTML/jQuery dump, vendor HAR JSON, OpenAPI YAML/JSON, or cURL script for forensic X-Ray...">' + esc(d.observedSnippet) + '</textarea></div>' +
           '<button type="submit" class="btn btn-primary"' + (state.bfRunning ? ' disabled' : '') + '>' +
             icon(state.bfRunning ? 'refresh' : 'radar', 14, state.bfRunning ? 'spin' : '') + ' ' +
             esc(state.bfRunning ? t('brownfield.runningBtn') : t('brownfield.runBtn')) +
@@ -350,25 +769,72 @@ function renderBrownfield() {
     '<div class="bf-list-strip">' +
       list.map(function (item) {
         const isSel = active && item.id === active.id;
+        const scObj = item.forensics && item.forensics.scorecard ? item.forensics.scorecard : null;
+        const dispScore = scObj ? Math.round(Number(scObj.overallScore || 0)) : Math.round(Number(item.securityScore || 0));
+        const vm = bfVerdictMeta(item.handoverVerdict, dispScore);
         return '<button type="button" class="bf-discovery-card' + (isSel ? ' active' : '') + '" data-action="select-bf-discovery" data-id="' + esc(item.id) + '">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
-            '<span class="badge ' + (item.status === 'promoted' ? 'badge-ok' : 'badge-info') + '">' + esc(humanizeEnum(item.status)) + '</span>' +
-            '<span class="mono tnum" style="font-weight:700;font-size:12px;">' + esc(item.securityScore) + '/100</span>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
+            '<span class="badge ' + vm.badgeCls + '" style="font-size:9.5px;padding:1px 5px;">' + esc(vm.label) + '</span>' +
+            '<span class="mono tnum" style="font-weight:700;font-size:12px;">' + dispScore + '/100</span>' +
           '</div>' +
           '<div class="cell-title" style="margin-top:6px;">' + esc(item.targetLabel) + '</div>' +
           '<div class="mono faint" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(item.targetUrl) + '</div>' +
-          '<div class="muted" style="font-size:11px;margin-top:4px;">' + (item.routes || []).length + ' routes · ' + (item.inferredRequirements || []).length + ' reqs · ' + esc(humanizeEnum(item.inspectionMode)) + '</div>' +
+          '<div class="muted" style="font-size:11px;margin-top:4px;">' + (item.routes || []).length + ' routes · ' + (item.inferredRequirements || []).length + ' reqs · ' + esc(humanizeEnum(item.artifactKind || item.inspectionMode)) + '</div>' +
         '</button>';
       }).join('') +
     '</div>';
+
+  // Handover Verdict Banner & 5-Axis Readiness Scorecard
+  const fx = active.forensics || null;
+  const sc = fx && fx.scorecard ? fx.scorecard : null;
+  const overallScore = sc ? Math.round(Number(sc.overallScore || 0)) : Math.round(Number(active.securityScore || 0));
+  const vMeta = bfVerdictMeta(active.handoverVerdict, overallScore);
+  const scoreAxes = [
+    { label: t('brownfield.scoreApiClarity'), value: sc ? Math.round(Number(sc.apiClarityScore || 0)) : Math.min(100, (active.routes || []).length * 15) },
+    { label: t('brownfield.scoreDomTestability'), value: sc ? Math.round(Number(sc.domTestabilityScore || 0)) : null },
+    { label: t('brownfield.scoreSecurityHygiene'), value: sc ? Math.round(Number(sc.securityHygieneScore || 0)) : Math.round(Number(active.securityScore || 0)) },
+    { label: t('brownfield.scoreResilience'), value: sc ? Math.round(Number(sc.resilienceIdempotencyScore || 0)) : null },
+    { label: t('brownfield.scoreDocsCompleteness'), value: sc ? Math.round(Number(sc.docsCompletenessScore || 0)) : null },
+  ];
+
+  const verdictBanner =
+    '<div class="bf-verdict-banner verdict-' + esc(vMeta.key) + '">' +
+      '<div class="bf-verdict-overall">' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+          '<span class="badge ' + vMeta.badgeCls + '">' + esc(vMeta.label) + '</span>' +
+          '<span class="badge badge-slate mono" style="font-size:10px;">' + esc(humanizeEnum(active.artifactKind || active.inspectionMode)) + '</span>' +
+        '</div>' +
+        '<div class="bf-verdict-score mono tnum">' + overallScore + '<span class="faint" style="font-size:14px;font-weight:500;"> / 100</span></div>' +
+        '<div class="muted" style="font-size:11px;">' + esc(t('brownfield.scoreOverall')) + '</div>' +
+      '</div>' +
+      '<div class="bf-scorecard-grid">' +
+        scoreAxes.map(function (ax) {
+          const hasVal = ax.value !== null && !Number.isNaN(ax.value);
+          const vNum = hasVal ? Math.max(0, Math.min(100, ax.value)) : 0;
+          const barCls = vNum >= 80 ? '' : vNum >= 55 ? ' warn' : ' err';
+          return '<div class="bf-score-tile">' +
+            '<div class="bf-score-title">' + esc(ax.label) + '</div>' +
+            '<div class="bf-score-num mono tnum">' + (hasVal ? vNum : '—') + '</div>' +
+            '<div class="meter-track" style="height:4px;margin:0;"><div class="meter-fill' + barCls + '" style="width:' + vNum + '%;"></div></div>' +
+          '</div>';
+        }).join('') +
+      '</div>' +
+    '</div>';
+
+  const smells = fx && Array.isArray(fx.smells) ? fx.smells : [];
+  const domInv = fx && Array.isArray(fx.domInventory) ? fx.domInventory : [];
+  const openApiYaml = fx && fx.synthesizedOpenApiYaml ? String(fx.synthesizedOpenApiYaml) : '';
+  const erdDdl = fx && fx.synthesizedErdDdl ? String(fx.synthesizedErdDdl) : '';
 
   const tab = state.bfTab || 'routes';
   const tabsBar =
     '<div class="sub-tabs" role="tablist">' +
       [
         { key: 'routes', label: t('brownfield.tabRoutes') + ' (' + (active.routes || []).length + ')' },
-        { key: 'requirements', label: t('brownfield.tabReqs') + ' (' + (active.inferredRequirements || []).length + ')' },
-        { key: 'blueprint', label: t('brownfield.tabBlueprint') },
+        { key: 'smells', label: t('brownfield.tabSmells') + ' (' + smells.length + ')' },
+        { key: 'dom', label: t('brownfield.tabDom') + ' (' + domInv.length + ')' },
+        { key: 'openapi', label: t('brownfield.tabOpenApi') },
+        { key: 'erd', label: t('brownfield.tabErd') },
         { key: 'headers', label: t('brownfield.tabHeaders') + ' (' + (active.headerChecks || []).length + ')' },
       ].map(function (tb) {
         return '<button type="button" role="tab" aria-selected="' + (tab === tb.key) + '" class="sub-tab' + (tab === tb.key ? ' active' : '') + '" data-action="bf-tab" data-tab="' + tb.key + '">' + esc(tb.label) + '</button>';
@@ -387,34 +853,96 @@ function renderBrownfield() {
           '<td>' + (rt.dataSensitivity === 'regulated' ? '<span class="badge badge-gold">Regulated</span>' : '<span class="badge badge-slate">' + esc(humanizeEnum(rt.dataSensitivity)) + '</span>') + '</td>' +
         '</tr>';
       }).join('') + '</tbody></table></div>';
-  } else if (tab === 'requirements') {
-    tabBody = '<div class="panel-body"><div class="bf-req-grid">' +
-      (active.inferredRequirements || []).map(function (rq) {
-        return '<div class="item-card" style="margin:0;">' +
-          '<div class="item-card-head"><span class="mono" style="font-weight:700;">' + esc(rq.code) + '</span><span class="badge badge-info">' + esc(humanizeEnum(rq.category)) + '</span></div>' +
-          '<div style="font-weight:600;margin-bottom:4px;">' + esc(rq.title) + '</div>' +
-          '<div class="muted" style="font-size:12.25px;">' + esc(rq.statement) + '</div>' +
+  } else if (tab === 'smells') {
+    tabBody = smells.length === 0
+      ? '<div class="panel-body"><div class="empty-state">' + esc(t('brownfield.noForensicsNotice')) + '</div></div>'
+      : '<div class="panel-body"><div class="bf-smells-grid">' +
+          smells.map(function (sm) {
+            const sev = String(sm.severity || 'medium').toLowerCase();
+            const sevCls = (sev === 'critical' || sev === 'high') ? 'badge-err' : sev === 'medium' ? 'badge-warn' : 'badge-info';
+            return '<div class="bf-smell-card sev-' + esc(sev) + '">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">' +
+                '<div style="display:flex;align-items:center;gap:6px;">' +
+                  '<span class="badge ' + sevCls + ' mono">' + esc(sev.toUpperCase()) + '</span>' +
+                  '<span class="mono" style="font-weight:700;font-size:11px;">' + esc(sm.code) + '</span>' +
+                '</div>' +
+                '<span class="badge badge-slate">' + esc(humanizeEnum(sm.category)) + '</span>' +
+              '</div>' +
+              '<div style="font-weight:650;font-size:13px;color:var(--text-primary);">' + esc(sm.title) + '</div>' +
+              '<div class="bf-smell-evidence mono">' + esc(sm.evidence) + '</div>' +
+              '<div class="bf-smell-action"><strong>Takeover Action:</strong> ' + esc(sm.takeoverAction) + '</div>' +
+            '</div>';
+          }).join('') +
+        '</div></div>';
+  } else if (tab === 'dom') {
+    tabBody = domInv.length === 0
+      ? '<div class="panel-body"><div class="empty-state">' + esc(t('brownfield.noForensicsNotice')) + '</div></div>'
+      : '<div class="table-wrap"><table class="data-table"><thead><tr><th>Element</th><th>Raw Brittle Selector</th><th></th><th>Recommended Playwright Locator</th><th>Testability</th></tr></thead><tbody>' +
+          domInv.map(function (el) {
+            const tb = String(el.testability || 'medium').toLowerCase();
+            const tbCls = (tb === 'high' || tb === 'good' || tb === 'strong') ? 'badge-ok' : (tb === 'low' || tb === 'poor' || tb === 'brittle') ? 'badge-err' : 'badge-warn';
+            return '<tr>' +
+              '<td><span class="badge badge-slate mono">&lt;' + esc(el.tag) + '&gt;</span> <span style="font-weight:550;font-size:12px;">' + esc(el.label) + '</span></td>' +
+              '<td><span class="qa-diff-old mono" style="display:inline-block;padding:2px 6px;">' + esc(el.rawSelector) + '</span></td>' +
+              '<td class="faint">' + icon('arrowRight', 13) + '</td>' +
+              '<td><span class="qa-diff-new mono" style="display:inline-block;padding:2px 6px;">' + esc(el.recommendedLocator) + '</span></td>' +
+              '<td><span class="badge ' + tbCls + '">' + esc(humanizeEnum(el.testability)) + '</span></td>' +
+            '</tr>';
+          }).join('') +
+        '</tbody></table></div>';
+  } else if (tab === 'openapi') {
+    tabBody = !openApiYaml
+      ? '<div class="panel-body"><div class="empty-state">' + esc(t('brownfield.noForensicsNotice')) + '</div></div>'
+      : '<div class="panel-body">' +
+          '<div style="display:flex;justify-content:flex-end;gap:6px;margin-bottom:10px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn btn-sm" data-copy="' + esc(openApiYaml) + '">' + icon('copy', 12) + ' ' + esc(t('common.copy')) + '</button>' +
+            '<button type="button" class="btn btn-sm btn-primary" data-action="bf-download-openapi" data-id="' + esc(active.id) + '">' + icon('download', 12) + ' ' + esc(t('brownfield.downloadYamlBtn')) + '</button>' +
+          '</div>' +
+          '<pre class="bf-code-viewer mono"><code>' + esc(openApiYaml) + '</code></pre>' +
         '</div>';
-      }).join('') + '</div></div>';
-  } else if (tab === 'blueprint') {
-    tabBody = '<div class="panel-body">' +
-      '<div style="display:flex;justify-content:flex-end;margin-bottom:10px;"><button type="button" class="btn btn-sm" data-copy="' + esc(active.architectureBlueprint) + '">' + icon('copy', 12) + ' Copy Markdown</button></div>' +
-      '<div class="md-reader">' + renderMarkdownSafe(active.architectureBlueprint) + '</div>' +
-    '</div>';
+  } else if (tab === 'erd') {
+    tabBody = !erdDdl
+      ? '<div class="panel-body"><div class="empty-state">' + esc(t('brownfield.noForensicsNotice')) + '</div></div>'
+      : '<div class="panel-body">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn btn-sm btn-primary" data-action="bf-visualize-erd" data-id="' + esc(active.id) + '">' + icon('database', 12) + ' ' + esc(t('brownfield.visualizeErdBtn')) + '</button>' +
+            '<div style="display:flex;gap:6px;">' +
+              '<button type="button" class="btn btn-sm" data-copy="' + esc(erdDdl) + '">' + icon('copy', 12) + ' ' + esc(t('common.copy')) + '</button>' +
+              '<button type="button" class="btn btn-sm" data-action="bf-download-sql" data-id="' + esc(active.id) + '">' + icon('download', 12) + ' ' + esc(t('brownfield.downloadSqlBtn')) + '</button>' +
+            '</div>' +
+          '</div>' +
+          '<pre class="bf-code-viewer mono"><code>' + esc(erdDdl) + '</code></pre>' +
+        '</div>';
   } else {
-    tabBody = '<div class="table-wrap"><table class="data-table"><thead><tr><th>Header</th><th>Status</th><th>Observed</th><th>Recommendation</th></tr></thead><tbody>' +
+    tabBody =
+      '<div class="table-wrap"><table class="data-table"><thead><tr><th>Header</th><th>Status</th><th>Observed</th><th>Recommendation</th></tr></thead><tbody>' +
       (active.headerChecks || []).map(function (hc) {
         const cls = hc.status === 'present' ? 'badge-ok' : hc.status === 'missing' ? 'badge-err' : 'badge-warn';
         return '<tr><td class="mono" style="font-weight:600;">' + esc(hc.header) + '</td><td><span class="badge ' + cls + '">' + esc(humanizeEnum(hc.status)) + '</span></td><td class="mono" style="font-size:11.5px;">' + esc(hc.observedValue) + '</td><td class="muted" style="font-size:12px;">' + esc(hc.recommendation) + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
       '<div class="panel-body" style="border-top:1px solid var(--border);">' +
-        '<h3 style="margin:0 0 10px;font-size:13px;font-weight:650;">Suggested QA Automation Scenarios</h3>' +
+        '<h3 style="margin:0 0 10px;font-size:13px;font-weight:650;">Inferred ISO 29148 Requirements (' + (active.inferredRequirements || []).length + ')</h3>' +
         '<div class="bf-req-grid">' +
-          (active.qaScenarios || []).map(function (sc, sIdx) {
+          (active.inferredRequirements || []).map(function (rq) {
+            return '<div class="item-card" style="margin:0;">' +
+              '<div class="item-card-head"><span class="mono" style="font-weight:700;">' + esc(rq.code) + '</span><span class="badge badge-info">' + esc(humanizeEnum(rq.category)) + '</span></div>' +
+              '<div style="font-weight:600;margin-bottom:4px;">' + esc(rq.title) + '</div>' +
+              '<div class="muted" style="font-size:12.25px;">' + esc(rq.statement) + '</div>' +
+            '</div>';
+          }).join('') +
+        '</div>' +
+      '</div>' +
+      '<div class="panel-body" style="border-top:1px solid var(--border);">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">' +
+          '<h3 style="margin:0;font-size:13px;font-weight:650;">Suggested QA Automation &amp; Chaos Scenarios</h3>' +
+          '<button type="button" class="btn btn-sm btn-primary" data-action="bf-stress-qa" data-id="' + esc(active.id) + '">' + icon('zap', 12) + ' ' + esc(t('brownfield.stressTestQaBtn')) + '</button>' +
+        '</div>' +
+        '<div class="bf-req-grid">' +
+          (active.qaScenarios || []).map(function (scItem, sIdx) {
             return '<div class="item-card" style="margin:0;display:flex;flex-direction:column;gap:6px;">' +
-              '<div style="font-weight:600;">' + esc(sc.title) + '</div>' +
-              '<div class="mono faint" style="font-size:11px;">' + esc(sc.persona) + '</div>' +
-              '<div class="muted" style="font-size:12px;flex:1;">' + esc(sc.intent) + '</div>' +
+              '<div style="font-weight:600;">' + esc(scItem.title) + '</div>' +
+              '<div class="mono faint" style="font-size:11px;">' + esc(scItem.persona) + '</div>' +
+              '<div class="muted" style="font-size:12px;flex:1;">' + esc(scItem.intent) + '</div>' +
               '<div><button type="button" class="btn btn-sm" data-action="bf-send-to-qa" data-idx="' + sIdx + '">' + icon('mousePointer', 12) + ' Send to QA Studio</button></div>' +
             '</div>';
           }).join('') +
@@ -422,15 +950,17 @@ function renderBrownfield() {
       '</div>';
   }
 
+  const forensicPdfUrl = '/api/v1/brownfield-discoveries/' + encodeURIComponent(active.id) + '/forensic-dossier.pdf';
   const explorer =
     '<div class="panel">' +
       '<div class="panel-header">' +
         '<div>' +
-          '<h2 class="panel-title">' + icon('layers', 15) + ' ' + esc(active.targetLabel) + ' <span class="badge badge-slate mono">Score ' + esc(active.securityScore) + '/100</span></h2>' +
+          '<h2 class="panel-title">' + icon('layers', 15) + ' ' + esc(active.targetLabel) + ' <span class="badge ' + vMeta.badgeCls + ' mono">' + esc(overallScore) + '/100</span></h2>' +
           '<div class="cell-sub mono">' + esc(active.targetUrl + ' · ' + humanizeEnum(active.authMode) + ' · ' + fmtDate(active.discoveredAt)) + '</div>' +
         '</div>' +
         '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
           '<button type="button" class="hash-link" data-copy="' + esc(active.evidenceDigest) + '">' + esc(shortHash(active.evidenceDigest, 10)) + '… ' + icon('copy', 10) + '</button>' +
+          '<a class="btn btn-sm" href="' + esc(forensicPdfUrl) + '" download>' + icon('filePdf', 13) + ' ' + esc(t('brownfield.forensicPdfBtn')) + '</a>' +
           '<button type="button" class="btn btn-primary btn-sm" data-action="bf-promote" data-id="' + esc(active.id) + '"' + (canWrite && !state.bfPromoting ? '' : ' disabled') + '>' +
             icon(state.bfPromoting ? 'refresh' : 'checkCircle', 13, state.bfPromoting ? 'spin' : '') + ' ' +
             esc(active.status === 'promoted' ? t('brownfield.promotedBtn') + ' (' + active.promotedCount + ')' : t('brownfield.promoteBtn')) +
@@ -440,7 +970,7 @@ function renderBrownfield() {
       tabsBar + tabBody +
     '</div>';
 
-  return renderPageHeader('brownfield', actions) + authBanner + errBanner + formPanel + strip + explorer;
+  return renderPageHeader('brownfield', actions) + authBanner + errBanner + formPanel + strip + verdictBanner + explorer;
 }
 
 /* ==================== 10 · LIVE MONITORING (APM) ==================== */

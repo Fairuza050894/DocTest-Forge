@@ -7,10 +7,16 @@ tenant provisioning (`POST /api/v1/tenants`), source intake and SHA-256
 provenance verification, requirements authoring with evidence citations,
 7-kind design and test traceability with visual **C4 / PostgreSQL 17 ERD /
 Zero-Trust Sequence** SVG diagrams (+ live DDL-to-ERD parser) and live RTM
-staleness detection, **QA Human-Behavior Automation Studio** with 6-step visual
-filmstrip, self-healing semantic selectors and Playwright `.spec.ts` export,
-**Authorized Brownfield URL Discovery** with mandatory ownership attestation
-and strict SSRF private/metadata IP blocklist, auto-compiled bilingual
+staleness detection, **QA Human-Behavior, Chaos & Exploratory Studio** with 5
+behavior modes (incl. `135ms` double-click race, WCAG keyboard audit, slow 4G
+chaos, zero-docs DOM explorer), 4-strategy ranked self-healing locator matrix,
+Web Vitals/anomaly forensics, Playwright `.spec.ts` export, and 1-click defect
+escalation (`POST /api/v1/qa-journeys/{id}/escalate`), **Authorized Brownfield
+Forensic Takeover Lab** dissecting HTML/PHP/jQuery DOM dumps, HAR traces,
+OpenAPI specs, cURL scripts, and passive self-sandbox crawls into a 5-axis
+Handover Scorecard, technical-debt smells, synthesized OpenAPI 3.1 +
+PostgreSQL 17 ERD DDL, full takeover promotion, and native **Forensic Audit
+`.pdf`** (with mandatory ownership attestation and strict SSRF blocklist), auto-compiled bilingual
 documentation dossiers with native **zero-dependency `%PDF-1.4` export** and
 manifest drift detection, **12-probe defensive security assessment**
 (`RLS-01`..`FIND-12`) mapped to STRIDE / OWASP ASVS v4 L2 / API Top 10 /

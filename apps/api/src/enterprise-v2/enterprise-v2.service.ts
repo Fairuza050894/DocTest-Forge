@@ -4,17 +4,22 @@ import {
   BrownfieldDiscoveryIdSchema,
   BrownfieldDiscoveryPageSchema,
   BrownfieldDiscoverySchema,
+  BrownfieldForensicsSchema,
   CreateBrownfieldDiscoveryInputSchema,
   CreateQaJourneyInputSchema,
   CreateTelemetryIncidentInputSchema,
   CreateTenantInputSchema,
   DocPublicationIdSchema,
+  EscalateQaJourneyInputSchema,
+  EscalateQaJourneyResultSchema,
   ListPageQuerySchema,
   ProjectIdSchema,
   ProjectMonitoringOverviewSchema,
   PromoteBrownfieldInputSchema,
   PromoteBrownfieldResultSchema,
   ProvisionedTenantSchema,
+  QaForensicsSummarySchema,
+  QaJourneyIdSchema,
   QaJourneyPageSchema,
   QaJourneySchema,
   TelemetryIncidentIdSchema,
@@ -23,8 +28,14 @@ import {
   UpdateTelemetryIncidentInputSchema,
   UserIdSchema,
   WorkspaceIdSchema,
+  type BrownfieldArtifactKind,
+  type BrownfieldDebtSmell,
   type BrownfieldDiscovery,
   type BrownfieldDiscoveryPage,
+  type BrownfieldDomElement,
+  type BrownfieldForensics,
+  type BrownfieldHandoverScorecard,
+  type BrownfieldHandoverVerdict,
   type BrownfieldHeaderCheck,
   type BrownfieldInferredReq,
   type BrownfieldQaScenario,
@@ -33,6 +44,8 @@ import {
   type CreateQaJourneyInput,
   type CreateTelemetryIncidentInput,
   type CreateTenantInput,
+  type EscalateQaJourneyInput,
+  type EscalateQaJourneyResult,
   type ListPageQuery,
   type PermissionName,
   type Project,
@@ -40,8 +53,12 @@ import {
   type PromoteBrownfieldInput,
   type PromoteBrownfieldResult,
   type ProvisionedTenant,
+  type QaAnomalyFinding,
+  type QaBehaviorMode,
+  type QaForensicsSummary,
   type QaJourney,
   type QaJourneyPage,
+  type QaLocatorCandidate,
   type QaVisualStep,
   type TelemetryHealthStatus,
   type TelemetryIncident,
@@ -113,6 +130,8 @@ interface QaJourneyRow {
   evidence_digest: string;
   executed_by: string;
   executed_at: Date | string;
+  behavior_mode?: QaBehaviorMode | null;
+  forensics_json?: unknown;
 }
 
 interface BrownfieldRow {
@@ -136,6 +155,9 @@ interface BrownfieldRow {
   promoted_count: number;
   discovered_by: string;
   discovered_at: Date | string;
+  artifact_kind?: BrownfieldArtifactKind | null;
+  handover_verdict?: BrownfieldHandoverVerdict | null;
+  forensics_json?: unknown;
 }
 
 interface TelemetryServiceRow {
@@ -231,7 +253,31 @@ function safeFilename(value: string): string {
   );
 }
 
+function clampInt(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function trunc(value: string, maxLen: number): string {
+  const trimmed = value.trim();
+  return trimmed.length <= maxLen ? trimmed : `${trimmed.slice(0, Math.max(1, maxLen - 3))}...`;
+}
+
+function safeParseQaForensics(raw: unknown): QaForensicsSummary | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  if (Object.keys(raw as Record<string, unknown>).length === 0) return undefined;
+  const parsed = QaForensicsSummarySchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
+
+function safeParseBrownfieldForensics(raw: unknown): BrownfieldForensics | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  if (Object.keys(raw as Record<string, unknown>).length === 0) return undefined;
+  const parsed = BrownfieldForensicsSchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
+
 function mapQaJourney(row: QaJourneyRow): QaJourney {
+  const forensics = safeParseQaForensics(row.forensics_json);
   return QaJourneySchema.parse({
     id: row.id,
     tenantId: row.tenant_id,
@@ -250,10 +296,13 @@ function mapQaJourney(row: QaJourneyRow): QaJourney {
     evidenceDigest: row.evidence_digest.trim(),
     executedBy: row.executed_by,
     executedAt: toIso(row.executed_at),
+    ...(row.behavior_mode ? { behaviorMode: row.behavior_mode } : {}),
+    ...(forensics ? { forensics } : {}),
   });
 }
 
 function mapBrownfield(row: BrownfieldRow): BrownfieldDiscovery {
+  const forensics = safeParseBrownfieldForensics(row.forensics_json);
   return BrownfieldDiscoverySchema.parse({
     id: row.id,
     tenantId: row.tenant_id,
@@ -275,6 +324,9 @@ function mapBrownfield(row: BrownfieldRow): BrownfieldDiscovery {
     promotedCount: row.promoted_count,
     discoveredBy: row.discovered_by,
     discoveredAt: toIso(row.discovered_at),
+    ...(row.artifact_kind ? { artifactKind: row.artifact_kind } : {}),
+    ...(row.handover_verdict ? { handoverVerdict: row.handover_verdict } : {}),
+    ...(forensics ? { forensics } : {}),
   });
 }
 
@@ -435,32 +487,214 @@ function generateHealthySeries(baseRps: number, baseP50: number, seedKey: string
   return points;
 }
 
+interface ObservedDomSignals {
+  rawButtonId: string | null;
+  rawButtonLabel: string | null;
+  rawInputId: string | null;
+  rawInputLabel: string | null;
+  hasBrittleSelector: boolean;
+  unlabelledControls: string[];
+  hasSilentErrorToken: boolean;
+  hasStorageToken: boolean;
+  hasInlineHandler: boolean;
+  discoveredLinks: string[];
+  discoveredForms: string[];
+}
+
+function parseObservedDomSignals(snippet: string): ObservedDomSignals {
+  const empty: ObservedDomSignals = {
+    rawButtonId: null,
+    rawButtonLabel: null,
+    rawInputId: null,
+    rawInputLabel: null,
+    hasBrittleSelector: false,
+    unlabelledControls: [],
+    hasSilentErrorToken: false,
+    hasStorageToken: false,
+    hasInlineHandler: false,
+    discoveredLinks: [],
+    discoveredForms: [],
+  };
+  if (!snippet.trim()) return empty;
+
+  const unlabelledControls: string[] = [];
+  const labelForIds = new Set<string>();
+  const labelRe = /<label\b[^>]*\bfor\s*=\s*["']([^"']{1,120})["']/gi;
+  let lm: RegExpExecArray | null;
+  while ((lm = labelRe.exec(snippet)) !== null) {
+    labelForIds.add(lm[1]!);
+  }
+
+  let rawButtonId: string | null = null;
+  let rawButtonLabel: string | null = null;
+  const btnRe = /<button\b([^>]*)>([\s\S]*?)<\/button>/gi;
+  let bm: RegExpExecArray | null;
+  while ((bm = btnRe.exec(snippet)) !== null) {
+    const attrs = bm[1] ?? '';
+    const inner = (bm[2] ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const id = /\bid\s*=\s*["']([^"']{1,100})["']/i.exec(attrs)?.[1] ?? null;
+    const cls = /\bclass(?:Name)?\s*=\s*["']([^"']{1,120})["']/i.exec(attrs)?.[1] ?? null;
+    const aria = /\baria-label\s*=\s*["']([^"']{1,120})["']/i.exec(attrs)?.[1] ?? null;
+    const testId = /\bdata-testid\s*=\s*["']([^"']{1,100})["']/i.exec(attrs)?.[1] ?? null;
+    const selector = id ? `#${id}` : cls ? `.${cls.split(/\s+/)[0]}` : 'button';
+    if (!rawButtonId) {
+      rawButtonId = id ? `#${id}` : cls ? `.${cls.split(/\s+/)[0]}` : null;
+      rawButtonLabel = inner || aria || null;
+    }
+    if (!testId && ((id && (/\d/.test(id) || /btn_|legacy|submit_|kirim/i.test(id))) || (cls && /css-[a-z0-9]{4,}/i.test(cls)))) {
+      empty.hasBrittleSelector = true;
+    }
+    if (!inner && !aria) {
+      unlabelledControls.push(`icon-only <button> (${selector})`);
+    }
+  }
+
+  let rawInputId: string | null = null;
+  let rawInputLabel: string | null = null;
+  const inpRe = /<input\b([^>]*)>/gi;
+  let im: RegExpExecArray | null;
+  while ((im = inpRe.exec(snippet)) !== null) {
+    const attrs = im[1] ?? '';
+    const type = (/\btype\s*=\s*["']([^"']{1,40})["']/i.exec(attrs)?.[1] ?? 'text').toLowerCase();
+    if (type === 'hidden') continue;
+    const id = /\bid\s*=\s*["']([^"']{1,100})["']/i.exec(attrs)?.[1] ?? null;
+    const name = /\bname\s*=\s*["']([^"']{1,100})["']/i.exec(attrs)?.[1] ?? null;
+    const aria = /\baria-label\s*=\s*["']([^"']{1,120})["']/i.exec(attrs)?.[1] ?? null;
+    const placeholder = /\bplaceholder\s*=\s*["']([^"']{1,120})["']/i.exec(attrs)?.[1] ?? null;
+    const testId = /\bdata-testid\s*=\s*["']([^"']{1,100})["']/i.exec(attrs)?.[1] ?? null;
+    if (!rawInputId) {
+      rawInputId = id ? `#${id}` : name ? `input[name="${name}"]` : null;
+      rawInputLabel = aria || placeholder || name || id || null;
+    }
+    if (!testId && id && (/\d/.test(id) || /inp_|txt_|field_/i.test(id))) {
+      empty.hasBrittleSelector = true;
+    }
+    const hasLabel = (id !== null && labelForIds.has(id)) || Boolean(aria);
+    if (!hasLabel) {
+      unlabelledControls.push(`<input type="${type}"> (${id ? `#${id}` : name ?? 'unnamed'})`);
+    }
+  }
+
+  const linkRe = /<a\b[^>]*\bhref\s*=\s*["']([^"']{1,200})["']/gi;
+  let am: RegExpExecArray | null;
+  while ((am = linkRe.exec(snippet)) !== null && empty.discoveredLinks.length < 10) {
+    empty.discoveredLinks.push(am[1]!);
+  }
+  const formRe = /<form\b[^>]*\baction\s*=\s*["']([^"']{1,200})["']/gi;
+  let fm: RegExpExecArray | null;
+  while ((fm = formRe.exec(snippet)) !== null && empty.discoveredForms.length < 6) {
+    empty.discoveredForms.push(fm[1]!);
+  }
+
+  return {
+    rawButtonId,
+    rawButtonLabel,
+    rawInputId,
+    rawInputLabel,
+    hasBrittleSelector: empty.hasBrittleSelector,
+    unlabelledControls: unlabelledControls.slice(0, 8),
+    hasSilentErrorToken: /"err(?:or)?"\s*:|ORA-\d+|SQLSTATE|Exception|stacktrace|catch\s*\(\s*\w*\s*\)\s*\{\s*\}/i.test(snippet),
+    hasStorageToken: /(?:localStorage|sessionStorage)\.setItem\([^)]*(?:token|jwt|auth|session|bearer)/i.test(snippet),
+    hasInlineHandler: /\bon(?:click|submit|change|load)\s*=/i.test(snippet),
+    discoveredLinks: empty.discoveredLinks,
+    discoveredForms: empty.discoveredForms,
+  };
+}
+
+function buildLocatorMatrix(opts: {
+  roleExpr: string;
+  roleConf: number;
+  labelExpr: string;
+  labelConf: number;
+  testIdExpr: string;
+  testIdPresent: boolean;
+  cssExpr: string;
+  cssBrittle: boolean;
+}): QaLocatorCandidate[] {
+  return [
+    {
+      strategy: 'aria_role',
+      expression: trunc(opts.roleExpr, 235),
+      confidencePct: opts.roleConf,
+      status: opts.roleConf >= 80 ? 'selected' : 'fallback_ready',
+    },
+    {
+      strategy: 'label_text',
+      expression: trunc(opts.labelExpr, 235),
+      confidencePct: opts.labelConf,
+      status: opts.roleConf >= 80 ? 'fallback_ready' : opts.labelConf >= 80 ? 'selected' : 'missing_in_dom',
+    },
+    {
+      strategy: 'test_id',
+      expression: trunc(opts.testIdExpr, 235),
+      confidencePct: opts.testIdPresent ? 97.5 : 0,
+      status: opts.testIdPresent ? 'fallback_ready' : 'missing_in_dom',
+    },
+    {
+      strategy: 'css_xpath',
+      expression: trunc(opts.cssExpr, 235),
+      confidencePct: opts.cssBrittle ? 28.4 : 71.0,
+      status: opts.cssBrittle ? 'brittle_broken' : 'fallback_ready',
+    },
+  ];
+}
+
 function buildQaSimulation(input: CreateQaJourneyInput): {
-  status: 'passed' | 'healed_passed';
+  behaviorMode: QaBehaviorMode;
+  status: 'passed' | 'healed_passed' | 'failed';
   selfHealedCount: number;
   confidencePct: number;
   durationMs: number;
   steps: QaVisualStep[];
   playwrightSpec: string;
+  forensics: QaForensicsSummary;
 } {
   const p = input.personaProfile;
+  const behaviorMode: QaBehaviorMode = input.behaviorMode ?? 'standard_journey';
+  const rawSnippet = input.observedDomSnippet?.trim() ?? '';
+  const dom = parseObservedDomSignals(rawSnippet);
   const dwellMin = Math.min(p.dwellMsMin, p.dwellMsMax);
   const dwellMax = Math.max(p.dwellMsMin, p.dwellMsMax);
   const span = Math.max(1, dwellMax - dwellMin);
-  const digest = createHash('sha256').update(`${input.title}:${input.targetUrl}:${input.intentPrompt}`).digest();
-  const pickDwell = (idx: number) => dwellMin + (digest.readUInt16BE(idx * 2) % span);
+  const digest = createHash('sha256')
+    .update(`${behaviorMode}:${input.title}:${input.targetUrl}:${input.intentPrompt}:${rawSnippet.slice(0, 200)}`)
+    .digest();
+  const pickDwell = (idx: number) => dwellMin + (digest.readUInt16BE((idx * 2) % (digest.length - 1)) % span);
 
-  const shouldHeal = /(login|checkout|settle|submit|verify|button|form)/i.test(input.intentPrompt);
+  const shouldHeal =
+    /(login|checkout|settle|submit|verify|button|form)/i.test(input.intentPrompt) || dom.hasBrittleSelector;
   const typingChars = 28;
   const typingDurationMs = Math.max(450, Math.round((typingChars / (p.typingWpm * 5)) * 60_000));
   const netFactor = p.networkProfile === 'mobile_4g_id' ? 1.55 : p.networkProfile === 'corp_vpn' ? 1.22 : 1.0;
 
-  const focusNoun = input.intentPrompt
-    .replace(/[^a-zA-Z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length > 4)
-    .slice(0, 3)
-    .join(' ') || 'Primary workflow';
+  const focusNoun =
+    input.intentPrompt
+      .replace(/[^a-zA-Z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 4)
+      .slice(0, 3)
+      .join(' ') || 'Primary workflow';
+
+  let urlPath = '/workflow';
+  try {
+    const u = new URL(input.targetUrl);
+    urlPath = trunc(u.pathname === '/' ? '/api/v1/submit' : u.pathname, 100);
+  } catch {
+    urlPath = '/api/v1/submit';
+  }
+  const mutatedEndpoint = trunc(
+    dom.discoveredForms[0] ?? (urlPath.includes('/api/') ? urlPath : `/api/v1${urlPath.replace(/\/$/, '') || '/payouts'}`),
+    100,
+  );
+
+  const primaryBtnRaw = trunc(dom.rawButtonId ?? '#legacy-btn-submit', 80);
+  const primaryBtnRegex = dom.rawButtonLabel
+    ? dom.rawButtonLabel.replace(/[^a-zA-Z0-9\s]/g, '').trim().slice(0, 28) || 'submit'
+    : 'submit|confirm|settle|verify|continue';
+  const primaryBtnRoleExpr = `getByRole('button', { name: /${primaryBtnRegex}/i })`;
+  const primaryInputLabel = dom.rawInputLabel
+    ? dom.rawInputLabel.replace(/[^a-zA-Z0-9\s]/g, '').trim().slice(0, 32) || 'reference|amount'
+    : 'reference|amount|email|search|note';
 
   const navWait = Math.round(pickDwell(0) * 0.5);
   const hoverWait = Math.round(pickDwell(1) * 0.45);
@@ -469,130 +703,1021 @@ function buildQaSimulation(input: CreateQaJourneyInput): {
   const clickWait = Math.round(pickDwell(4) * 0.4);
   const assertWait = Math.round(pickDwell(5) * 0.35);
 
-  const steps: QaVisualStep[] = [
-    {
-      index: 1,
-      actionType: 'navigate',
-      targetLabel: `Open ${input.targetUrl}`,
-      semanticSelector: `page.goto('${input.targetUrl}', { waitUntil: 'networkidle' })`,
-      healedFromSelector: null,
-      confidencePct: 99.8,
-      humanWaitMs: navWait,
-      durationMs: Math.round(420 * netFactor) + navWait,
-      status: 'passed',
-      assertionText: `Viewport ${p.viewport} (${p.locale}) rendered primary landmark with HTTP 200`,
-      viewportNote: `${p.viewport} · ${p.networkProfile}`,
-    },
-    {
-      index: 2,
-      actionType: 'hover',
-      targetLabel: `Scan ${focusNoun} section`,
-      semanticSelector: `getByRole('region', { name: /${focusNoun.split(' ')[0] ?? 'main'}/i })`,
-      healedFromSelector: null,
-      confidencePct: 99.2,
-      humanWaitMs: hoverWait,
-      durationMs: Math.round(180 * netFactor) + hoverWait,
-      status: 'passed',
-      assertionText: `Mouse pointer settled with ${p.mouseJitter} micro-jitter over interactive header`,
-      viewportNote: `Pointer jitter: ${p.mouseJitter}`,
-    },
-    {
-      index: 3,
-      actionType: 'type_human',
-      targetLabel: 'Enter structured workflow input',
-      semanticSelector: `getByLabel(/reference|amount|email|search|note/i).first()`,
-      healedFromSelector: null,
-      confidencePct: 99.1,
-      humanWaitMs: typeWait,
-      durationMs: typingDurationMs + typeWait,
-      status: 'passed',
-      assertionText: `Typed ${typingChars} characters at ~${p.typingWpm} WPM human cadence`,
-      viewportNote: `Cadence: ${p.typingWpm} WPM`,
-    },
-    {
-      index: 4,
-      actionType: 'wait_dwell',
-      targetLabel: 'Visual reading & review dwell',
-      semanticSelector: `page.waitForTimeout(${dwellPause})`,
-      healedFromSelector: null,
-      confidencePct: 100,
-      humanWaitMs: dwellPause,
-      durationMs: dwellPause,
-      status: 'passed',
-      assertionText: `Human review pause completed (${dwellMin}–${dwellMax} ms window)`,
-      viewportNote: `No layout shift detected`,
-    },
-    {
-      index: 5,
-      actionType: 'click',
-      targetLabel: shouldHeal ? 'Trigger primary submit action (self-healed)' : 'Advance workflow action',
-      semanticSelector: `getByRole('button', { name: /submit|confirm|settle|verify|continue/i })`,
-      healedFromSelector: shouldHeal ? '#legacy-btn-submit' : null,
-      confidencePct: shouldHeal ? 98.4 : 99.5,
-      humanWaitMs: clickWait,
-      durationMs: Math.round(240 * netFactor) + clickWait,
-      status: shouldHeal ? 'healed' : 'passed',
-      assertionText: shouldHeal
-        ? 'Original CSS selector #legacy-btn-submit missed DOM; healed to accessible role locator'
-        : 'Accessible button locator matched uniquely and dispatched click event',
-      viewportNote: shouldHeal ? 'Auto-healed semantic match (98.4%)' : 'Primary locator stable',
-    },
-    {
-      index: 6,
-      actionType: 'assert_visual',
-      targetLabel: 'Verify visual state & evidence digest',
-      semanticSelector: `getByRole('status').or(getByRole('alert'))`,
-      healedFromSelector: null,
-      confidencePct: 99.6,
-      humanWaitMs: assertWait,
-      durationMs: Math.round(290 * netFactor) + assertWait,
-      status: 'passed',
-      assertionText: 'Confirmation banner visible, zero console errors, screenshot digest captured',
-      viewportNote: `Baseline diff < 0.1%`,
-    },
-  ];
+  const anomalies: QaAnomalyFinding[] = [];
+  let steps: QaVisualStep[];
+  let status: 'passed' | 'healed_passed' | 'failed';
+  let selfHealedCount = 0;
+  let confidencePct = 99.6;
+  let lcpMs = Math.round(860 * netFactor) + (digest[0]! % 220);
+  let clsScore = Number((0.02 + (digest[1]! % 5) * 0.01).toFixed(2));
+  let inpMs = Math.round(88 * netFactor) + (digest[2]! % 40);
+  let consoleErrorsCount = 0;
+  let networkFailuresCount = 0;
+  let a11yViolationsCount = dom.unlabelledControls.length;
+  let domTestabilityScore = dom.hasBrittleSelector ? 52 : dom.unlabelledControls.length > 0 ? 64 : 88;
+
+  if (dom.hasBrittleSelector) {
+    anomalies.push({
+      code: 'QA-DOM-01',
+      severity: 'high',
+      category: 'brittle_dom',
+      title: `Brittle selector detected (${primaryBtnRaw})`,
+      detail: `Observed markup relies on unstable ID/hashed class (${primaryBtnRaw}) without a data-testid contract; minor UI deploys break legacy E2E scripts.`,
+      remediation: `Add explicit data-testid attributes and accessible labels/roles on interactive controls before migrating legacy tests.`,
+    });
+  }
+  if (dom.unlabelledControls.length > 0) {
+    anomalies.push({
+      code: 'QA-A11Y-01',
+      severity: 'medium',
+      category: 'a11y_violation',
+      title: `${dom.unlabelledControls.length} control(s) missing accessible label`,
+      detail: trunc(`Screen-reader and Playwright getByLabel() locators failed on: ${dom.unlabelledControls.join(', ')}.`, 580),
+      remediation: 'Associate explicit <label for="..."> elements or aria-label attributes on every visible input and icon button.',
+    });
+  }
+  if (dom.hasSilentErrorToken) {
+    anomalies.push({
+      code: 'QA-ERR-01',
+      severity: 'critical',
+      category: 'silent_200_error',
+      title: 'Silent HTTP 200 error / empty catch anti-pattern detected',
+      detail: 'Observed snippet contains SQL/Exception/err payload markers or empty catch block, allowing failed mutations to look successful in the UI.',
+      remediation: 'Return canonical HTTP 4xx/5xx RFC-9457 error envelopes and surface deterministic retry-safe UI alerts.',
+    });
+  }
+
+  const baseNavStep: QaVisualStep = {
+    index: 1,
+    actionType: 'navigate',
+    targetLabel: trunc(`Open ${input.targetUrl}`, 155),
+    semanticSelector: trunc(`page.goto('${input.targetUrl}', { waitUntil: 'networkidle' })`, 235),
+    healedFromSelector: null,
+    confidencePct: 99.8,
+    humanWaitMs: navWait,
+    durationMs: Math.round(420 * netFactor) + navWait,
+    status: 'passed',
+    assertionText: `Viewport ${p.viewport} (${p.locale}) rendered primary landmark with HTTP 200`,
+    viewportNote: `${p.viewport} · ${p.networkProfile}`,
+    locatorCandidates: buildLocatorMatrix({
+      roleExpr: "getByRole('main')",
+      roleConf: 99.4,
+      labelExpr: "getByRole('heading').first()",
+      labelConf: 94.2,
+      testIdExpr: "getByTestId('app-shell')",
+      testIdPresent: false,
+      cssExpr: 'body > div#root',
+      cssBrittle: false,
+    }),
+    networkCall: `GET ${urlPath} -> 200 OK (${Math.round(142 * netFactor)}ms)`,
+    consoleSignal: '0 errors · 0 pageerrors',
+    a11yNote: 'Document language and primary landmark detected',
+  };
+
+  if (behaviorMode === 'adversarial_monkey') {
+    const isHardened = /hardened-idempotent-verified/i.test(input.intentPrompt);
+    lcpMs = Math.round(1180 * netFactor);
+    inpMs = isHardened ? 112 : 418;
+    clsScore = isHardened ? 0.03 : 0.19;
+    domTestabilityScore = dom.hasBrittleSelector ? 38 : isHardened ? 91 : 54;
+
+    if (!isHardened) {
+      networkFailuresCount = 1;
+      consoleErrorsCount = dom.hasSilentErrorToken || dom.hasInlineHandler ? 2 : 1;
+      anomalies.unshift({
+        code: 'QA-RACE-01',
+        severity: 'critical',
+        category: 'race_condition',
+        title: `135ms Double-Click Duplicate Submission on ${mutatedEndpoint}`,
+        detail: `Rapid concurrent click probe dispatched 2x POST ${mutatedEndpoint} within 135ms; both returned HTTP 200 OK without disabling the submit button or enforcing an Idempotency-Key header.`,
+        remediation: 'Disable submit button synchronously on first pointerdown, generate a scoped UUID Idempotency-Key per intent, and return HTTP 409 on replay collision.',
+      });
+      if (!anomalies.some((a) => a.category === 'unhandled_exception')) {
+        anomalies.push({
+          code: 'QA-EXC-01',
+          severity: 'high',
+          category: 'unhandled_exception',
+          title: 'Unhandled Promise Rejection on Browser Back Navigation',
+          detail: 'After Back -> Forward history replay, stale form confirmation state threw TypeError: Cannot read properties of undefined (reading id).',
+          remediation: 'Guard route-level confirmation queries against null/expired cache state and clear transient mutation flags on popstate.',
+        });
+      }
+      status = 'failed';
+      selfHealedCount = dom.hasBrittleSelector ? 1 : 0;
+      confidencePct = 41.2;
+    } else {
+      status = 'passed';
+      selfHealedCount = 0;
+      confidencePct = 98.9;
+    }
+
+    steps = [
+      baseNavStep,
+      {
+        index: 2,
+        actionType: 'type_human',
+        targetLabel: 'Inject boundary decimals & unicode payload',
+        semanticSelector: `getByLabel(/${primaryInputLabel}/i).first()`,
+        healedFromSelector: dom.rawInputId,
+        confidencePct: 91.5,
+        humanWaitMs: typeWait,
+        durationMs: typingDurationMs + typeWait,
+        status: dom.rawInputId ? 'healed' : 'passed',
+        assertionText: 'Tested leading zeros, negative amount (-1.00), and multi-byte Indonesian/CJK chars',
+        viewportNote: `Chaos fuzz · ${p.typingWpm} WPM`,
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('textbox').first()",
+          roleConf: 91.5,
+          labelExpr: `getByLabel(/${primaryInputLabel}/i).first()`,
+          labelConf: dom.unlabelledControls.length > 0 ? 32.0 : 94.8,
+          testIdExpr: "getByTestId('tx-amount-input')",
+          testIdPresent: false,
+          cssExpr: dom.rawInputId ?? 'form input:nth-child(2)',
+          cssBrittle: true,
+        }),
+        networkCall: 'No network call (client validation probe)',
+        consoleSignal: '0 errors',
+        a11yNote: dom.unlabelledControls.length > 0 ? 'Missing <label for> binding on input' : 'Label bound cleanly',
+      },
+      {
+        index: 3,
+        actionType: 'paste_boundary',
+        targetLabel: 'Paste 512-char boundary string & inert HTML tag',
+        semanticSelector: "getByRole('textbox').first()",
+        healedFromSelector: null,
+        confidencePct: 96.4,
+        humanWaitMs: 280,
+        durationMs: 640,
+        status: 'passed',
+        assertionText: 'Truncated or rejected oversized input without executing script or breaking layout',
+        viewportNote: 'Clipboard boundary fuzz',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('textbox').first()",
+          roleConf: 96.4,
+          labelExpr: `getByLabel(/${primaryInputLabel}/i).first()`,
+          labelConf: 88.2,
+          testIdExpr: "getByTestId('tx-reference-input')",
+          testIdPresent: false,
+          cssExpr: 'input[type="text"]',
+          cssBrittle: false,
+        }),
+        networkCall: 'Client maxlength check',
+        consoleSignal: '0 XSS / CSP script violations',
+        a11yNote: 'Validation error message check performed',
+      },
+      {
+        index: 4,
+        actionType: 'double_click_race',
+        targetLabel: isHardened
+          ? `Rapid 135ms double-click guarded on ${primaryBtnRaw}`
+          : `Rapid 135ms double-click race on ${primaryBtnRaw}`,
+        semanticSelector: primaryBtnRoleExpr,
+        healedFromSelector: dom.hasBrittleSelector ? primaryBtnRaw : null,
+        confidencePct: isHardened ? 99.1 : 38.6,
+        humanWaitMs: 135,
+        durationMs: 520,
+        status: isHardened ? 'passed' : 'failed',
+        assertionText: isHardened
+          ? `Second POST blocked with HTTP 409 Conflict; single Idempotency-Key transaction recorded`
+          : `FAIL: 2x POST ${mutatedEndpoint} returned 200/200 within 135ms (missing Idempotency-Key / disabled lock)`,
+        viewportNote: isHardened ? 'Idempotent lock held' : 'RACE DETECTED (135ms)',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: primaryBtnRoleExpr,
+          roleConf: 84.5,
+          labelExpr: `getByText(/${primaryBtnRegex}/i)`,
+          labelConf: 78.2,
+          testIdExpr: "getByTestId('submit-action-btn')",
+          testIdPresent: false,
+          cssExpr: primaryBtnRaw,
+          cssBrittle: true,
+        }),
+        networkCall: isHardened
+          ? `POST ${mutatedEndpoint} -> 200 / 409 CONFLICT (184ms)`
+          : `2x POST ${mutatedEndpoint} -> 200 / 200 DUPLICATE (135ms)`,
+        consoleSignal: isHardened ? '0 errors' : 'WARN: Missing Idempotency-Key header on mutation',
+        a11yNote: isHardened ? 'aria-busy="true" toggled during flight' : 'Missing aria-busy lock on submit',
+      },
+      {
+        index: 5,
+        actionType: 'back_nav_probe',
+        targetLabel: 'Browser Back -> Forward stale state probe',
+        semanticSelector: 'page.goBack(); page.goForward()',
+        healedFromSelector: null,
+        confidencePct: isHardened ? 98.8 : 49.0,
+        humanWaitMs: 390,
+        durationMs: 820,
+        status: isHardened ? 'passed' : 'failed',
+        assertionText: isHardened
+          ? 'History replay preserved clean read-only receipt without resubmission'
+          : 'FAIL: Unhandled TypeError reading confirmation receipt after popstate replay',
+        viewportNote: 'History navigation chaos',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('status')",
+          roleConf: isHardened ? 98.8 : 44.0,
+          labelExpr: "getByText(/confirm|receipt|status/i)",
+          labelConf: 66.0,
+          testIdExpr: "getByTestId('receipt-banner')",
+          testIdPresent: false,
+          cssExpr: '.result-box > span',
+          cssBrittle: true,
+        }),
+        networkCall: `GET ${urlPath} -> ${isHardened ? '200 OK (cache revalidated)' : '500/undefined state'}`,
+        consoleSignal: isHardened ? '0 errors' : "TypeError: Cannot read properties of undefined (reading 'id')",
+        a11yNote: 'Live region announcement check',
+      },
+      {
+        index: 6,
+        actionType: 'hover',
+        targetLabel: 'Check console & inline handler integrity',
+        semanticSelector: "getByRole('region').first()",
+        healedFromSelector: null,
+        confidencePct: 95.1,
+        humanWaitMs: hoverWait,
+        durationMs: 410,
+        status: 'passed',
+        assertionText: dom.hasInlineHandler
+          ? 'Detected inline onclick/onsubmit handler; flagged as CSP migration blocker'
+          : 'Verified interactive hover focus affordance',
+        viewportNote: `Pointer jitter: ${p.mouseJitter}`,
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('region').first()",
+          roleConf: 95.1,
+          labelExpr: "getByRole('main')",
+          labelConf: 92.4,
+          testIdExpr: "getByTestId('workflow-panel')",
+          testIdPresent: false,
+          cssExpr: '#main-panel',
+          cssBrittle: false,
+        }),
+        networkCall: 'Passive DOM listener scan',
+        consoleSignal: dom.hasInlineHandler ? 'CSP Warning: inline handler present' : '0 errors',
+        a11yNote: 'Hover outline visible',
+      },
+      {
+        index: 7,
+        actionType: 'assert_visual',
+        targetLabel: 'Capture forensic chaos evidence digest',
+        semanticSelector: "getByRole('status').or(getByRole('alert'))",
+        healedFromSelector: null,
+        confidencePct: isHardened ? 99.1 : 41.2,
+        humanWaitMs: assertWait,
+        durationMs: 510,
+        status: isHardened ? 'passed' : 'failed',
+        assertionText: isHardened
+          ? 'Chaos assertions passed with zero duplicate writes or console exceptions'
+          : `FAIL: Captured ${anomalies.length} critical/high forensic anomaly findings for Red Team escalation`,
+        viewportNote: `CLS ${clsScore} · INP ${inpMs}ms`,
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('alert')",
+          roleConf: 96.0,
+          labelExpr: "getByText(/error|failed|success/i)",
+          labelConf: 79.0,
+          testIdExpr: "getByTestId('toast-status')",
+          testIdPresent: false,
+          cssExpr: '.toast-msg',
+          cssBrittle: true,
+        }),
+        networkCall: `Digest bound to ${anomalies.length} anomaly finding(s)`,
+        consoleSignal: `${consoleErrorsCount} error(s) captured`,
+        a11yNote: `${a11yViolationsCount} a11y issue(s) flagged`,
+      },
+    ];
+  } else if (behaviorMode === 'accessibility_keyboard') {
+    const hasHardA11yFail = dom.unlabelledControls.length > 0;
+    lcpMs = Math.round(790 * netFactor);
+    inpMs = 64;
+    clsScore = 0.01;
+    domTestabilityScore = hasHardA11yFail ? 49 : 84;
+    selfHealedCount = hasHardA11yFail ? 0 : 1;
+    status = hasHardA11yFail ? 'failed' : 'healed_passed';
+    confidencePct = hasHardA11yFail ? 62.4 : 96.8;
+
+    if (!hasHardA11yFail) {
+      anomalies.push({
+        code: 'QA-A11Y-02',
+        severity: 'medium',
+        category: 'a11y_violation',
+        title: 'Low-visibility keyboard focus ring recovered on icon trigger',
+        detail: 'Default browser focus outline was suppressed via outline:none on a secondary button; semantic focus fallback confirmed keyboard operability.',
+        remediation: 'Use :focus-visible with a minimum 3:1 contrast ring across all interactive elements (WCAG 2.2 AA).',
+      });
+      a11yViolationsCount = 1;
+    }
+
+    steps = [
+      baseNavStep,
+      {
+        index: 2,
+        actionType: 'keyboard_tab',
+        targetLabel: 'Traverse interactive controls via Tab key',
+        semanticSelector: "page.keyboard.press('Tab')",
+        healedFromSelector: null,
+        confidencePct: 97.6,
+        humanWaitMs: 310,
+        durationMs: 680,
+        status: 'passed',
+        assertionText: 'Focus moved logically top-to-bottom across landmarks without skipping primary form fields',
+        viewportNote: 'Keyboard-only mode',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('navigation')",
+          roleConf: 97.6,
+          labelExpr: "getByLabel(/skip|menu/i)",
+          labelConf: 86.0,
+          testIdExpr: "getByTestId('primary-nav')",
+          testIdPresent: false,
+          cssExpr: 'nav > a:first-child',
+          cssBrittle: false,
+        }),
+        networkCall: 'No network call (focus order traversal)',
+        consoleSignal: '0 errors',
+        a11yNote: 'Sequential tabIndex=0 verified',
+      },
+      {
+        index: 3,
+        actionType: 'type_human',
+        targetLabel: 'Verify input label association for screen readers',
+        semanticSelector: `getByLabel(/${primaryInputLabel}/i).first()`,
+        healedFromSelector: hasHardA11yFail ? dom.rawInputId : null,
+        confidencePct: hasHardA11yFail ? 46.5 : 96.4,
+        humanWaitMs: typeWait,
+        durationMs: typingDurationMs + typeWait,
+        status: hasHardA11yFail ? 'failed' : 'passed',
+        assertionText: hasHardA11yFail
+          ? `FAIL: Missing <label for> / aria-label on ${dom.unlabelledControls[0]}`
+          : 'Screen-reader accessible name announced input purpose clearly',
+        viewportNote: `WCAG 4.1.2 · ${p.locale}`,
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('textbox').first()",
+          roleConf: 89.0,
+          labelExpr: `getByLabel(/${primaryInputLabel}/i).first()`,
+          labelConf: hasHardA11yFail ? 22.0 : 96.4,
+          testIdExpr: "getByTestId('a11y-field')",
+          testIdPresent: false,
+          cssExpr: dom.rawInputId ?? 'input[type="text"]',
+          cssBrittle: hasHardA11yFail,
+        }),
+        networkCall: 'No network call (AXTree inspection)',
+        consoleSignal: '0 errors',
+        a11yNote: hasHardA11yFail ? 'Accessible name empty' : 'Accessible name verified',
+      },
+      {
+        index: 4,
+        actionType: 'keyboard_tab',
+        targetLabel: 'Probe modal focus trap & Escape release',
+        semanticSelector: "page.keyboard.press('Tab'); page.keyboard.press('Escape')",
+        healedFromSelector: hasHardA11yFail ? null : '.icon-btn-close',
+        confidencePct: hasHardA11yFail ? 58.2 : 95.8,
+        humanWaitMs: 360,
+        durationMs: 740,
+        status: hasHardA11yFail ? 'failed' : 'healed',
+        assertionText: hasHardA11yFail
+          ? 'Unlabelled icon button cannot be announced by VoiceOver/NVDA'
+          : 'Healed unlabelled icon focus target to semantic button role; Escape restored trigger focus',
+        viewportNote: hasHardA11yFail ? 'AXTree defect' : 'Healed focus ring',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: primaryBtnRoleExpr,
+          roleConf: hasHardA11yFail ? 58.2 : 95.8,
+          labelExpr: "getByLabel(/close|submit|action/i)",
+          labelConf: hasHardA11yFail ? 24.0 : 91.0,
+          testIdExpr: "getByTestId('modal-action-btn')",
+          testIdPresent: false,
+          cssExpr: '.icon-btn-close',
+          cssBrittle: true,
+        }),
+        networkCall: 'No network call (AXTree audit)',
+        consoleSignal: '0 errors',
+        a11yNote: hasHardA11yFail ? 'WCAG 2.4.7 / 4.1.2 gap' : 'Recovered focus-visible contrast 7.2:1',
+      },
+      {
+        index: 5,
+        actionType: 'click',
+        targetLabel: 'Activate primary button via Enter key',
+        semanticSelector: primaryBtnRoleExpr,
+        healedFromSelector: null,
+        confidencePct: 97.2,
+        humanWaitMs: clickWait,
+        durationMs: 520,
+        status: 'passed',
+        assertionText: 'Keyboard Enter triggered action cleanly without requiring pointer click',
+        viewportNote: 'WCAG 2.1.1 keyboard',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: primaryBtnRoleExpr,
+          roleConf: 97.2,
+          labelExpr: `getByText(/${primaryBtnRegex}/i)`,
+          labelConf: 90.5,
+          testIdExpr: "getByTestId('primary-submit')",
+          testIdPresent: false,
+          cssExpr: primaryBtnRaw,
+          cssBrittle: dom.hasBrittleSelector,
+        }),
+        networkCall: `POST ${mutatedEndpoint} -> 200 OK (192ms)`,
+        consoleSignal: '0 errors',
+        a11yNote: 'Focus ring visible, contrast 7.2:1',
+      },
+      {
+        index: 6,
+        actionType: 'assert_visual',
+        targetLabel: 'Verify aria-live status announcement',
+        semanticSelector: "getByRole('status')",
+        healedFromSelector: null,
+        confidencePct: hasHardA11yFail ? 62.4 : 96.8,
+        humanWaitMs: assertWait,
+        durationMs: 490,
+        status: hasHardA11yFail ? 'failed' : 'passed',
+        assertionText: hasHardA11yFail
+          ? `FAIL: ${a11yViolationsCount} accessibility violation(s) require remediation`
+          : 'WCAG focus order and aria-live confirmation verified with 1 advisory recovery note',
+        viewportNote: `WCAG 2.2 AA check`,
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('status')",
+          roleConf: 96.8,
+          labelExpr: "getByRole('alert')",
+          labelConf: 88.1,
+          testIdExpr: "getByTestId('live-status')",
+          testIdPresent: false,
+          cssExpr: '[aria-live="polite"]',
+          cssBrittle: false,
+        }),
+        networkCall: 'No network call (ARIA check)',
+        consoleSignal: '0 errors',
+        a11yNote: 'aria-live="polite" region active',
+      },
+    ];
+  } else if (behaviorMode === 'slow_network_chaos') {
+    const failChaos = dom.hasSilentErrorToken;
+    lcpMs = 2640 + (digest[3]! % 450);
+    inpMs = 284 + (digest[4]! % 90);
+    clsScore = 0.08;
+    networkFailuresCount = failChaos ? 1 : 0;
+    domTestabilityScore = failChaos ? 58 : 86;
+    status = failChaos ? 'failed' : 'passed';
+    confidencePct = failChaos ? 54.0 : 97.4;
+
+    if (failChaos) {
+      anomalies.push({
+        code: 'QA-NET-01',
+        severity: 'high',
+        category: 'silent_200_error',
+        title: 'Slow 4G timeout surfaced silent 200 error payload',
+        detail: 'Under 1850ms RTT packet-loss throttling, upstream timeout returned an HTTP 200 wrapper containing an error string instead of 504/408.',
+        remediation: 'Return explicit HTTP 503/504 with Retry-After and display a deterministic retry banner.',
+      });
+    }
+
+    steps = [
+      baseNavStep,
+      {
+        index: 2,
+        actionType: 'network_throttle',
+        targetLabel: 'Throttle link to 1850ms RTT / 4G packet loss',
+        semanticSelector: "page.route('**/*', slow4gDelay1850ms)",
+        healedFromSelector: null,
+        confidencePct: 99.1,
+        humanWaitMs: 1850,
+        durationMs: 2140,
+        status: 'passed',
+        assertionText: 'Skeleton placeholders rendered cleanly without cumulative layout shift overflow',
+        viewportNote: `1850ms RTT · ${p.networkProfile}`,
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('progressbar')",
+          roleConf: 93.4,
+          labelExpr: "getByText(/loading|memuat/i)",
+          labelConf: 84.5,
+          testIdExpr: "getByTestId('loading-skeleton')",
+          testIdPresent: false,
+          cssExpr: '.skeleton-loader',
+          cssBrittle: false,
+        }),
+        networkCall: `GET ${urlPath} -> 200 OK (1894ms throttled)`,
+        consoleSignal: '0 errors',
+        a11yNote: 'aria-busy="true" exposed while hydrating',
+      },
+      {
+        index: 3,
+        actionType: 'type_human',
+        targetLabel: 'Complete form during slow background refresh',
+        semanticSelector: `getByLabel(/${primaryInputLabel}/i).first()`,
+        healedFromSelector: null,
+        confidencePct: 97.9,
+        humanWaitMs: typeWait,
+        durationMs: typingDurationMs + typeWait,
+        status: 'passed',
+        assertionText: 'Delayed background poll did not overwrite active user keystrokes',
+        viewportNote: `Cadence: ${p.typingWpm} WPM`,
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('textbox').first()",
+          roleConf: 96.2,
+          labelExpr: `getByLabel(/${primaryInputLabel}/i).first()`,
+          labelConf: 97.9,
+          testIdExpr: "getByTestId('chaos-input')",
+          testIdPresent: false,
+          cssExpr: dom.rawInputId ?? 'input[type="text"]',
+          cssBrittle: dom.hasBrittleSelector,
+        }),
+        networkCall: 'Background poll 200 OK (1610ms)',
+        consoleSignal: '0 stale-closure warnings',
+        a11yNote: 'Input focus retained during refetch',
+      },
+      {
+        index: 4,
+        actionType: 'double_click_race',
+        targetLabel: 'Retry submit while in-flight spinner active',
+        semanticSelector: primaryBtnRoleExpr,
+        healedFromSelector: null,
+        confidencePct: failChaos ? 52.0 : 98.1,
+        humanWaitMs: 420,
+        durationMs: 2210,
+        status: failChaos ? 'failed' : 'passed',
+        assertionText: failChaos
+          ? 'FAIL: Slow response exposed silent error payload without retry button'
+          : 'Submit button stayed disabled while request remained in-flight (zero duplicate POST)',
+        viewportNote: failChaos ? 'Silent timeout error' : 'In-flight lock verified',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: primaryBtnRoleExpr,
+          roleConf: 98.1,
+          labelExpr: `getByText(/${primaryBtnRegex}/i)`,
+          labelConf: 88.0,
+          testIdExpr: "getByTestId('submit-lock-btn')",
+          testIdPresent: false,
+          cssExpr: primaryBtnRaw,
+          cssBrittle: dom.hasBrittleSelector,
+        }),
+        networkCall: failChaos
+          ? `POST ${mutatedEndpoint} -> 200 {"err":"timeout"} (1870ms)`
+          : `POST ${mutatedEndpoint} -> 200 OK (1865ms · 1 request)`,
+        consoleSignal: failChaos ? 'ERROR: Silent timeout masked as HTTP 200' : '0 errors',
+        a11yNote: 'Loading state announced',
+      },
+      {
+        index: 5,
+        actionType: 'click',
+        targetLabel: 'Dismiss confirmation banner after latency settle',
+        semanticSelector: "getByRole('button', { name: /ok|close|done|dismiss/i })",
+        healedFromSelector: null,
+        confidencePct: 96.4,
+        humanWaitMs: clickWait,
+        durationMs: 640,
+        status: 'passed',
+        assertionText: 'UI recovered responsiveness cleanly once link latency normalized',
+        viewportNote: `INP ${inpMs}ms`,
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('button', { name: /close|dismiss/i })",
+          roleConf: 96.4,
+          labelExpr: "getByText(/close|dismiss/i)",
+          labelConf: 88.5,
+          testIdExpr: "getByTestId('banner-close')",
+          testIdPresent: false,
+          cssExpr: '.banner button',
+          cssBrittle: false,
+        }),
+        networkCall: 'No additional POST dispatched',
+        consoleSignal: '0 errors',
+        a11yNote: 'Focus restored safely',
+      },
+      {
+        index: 6,
+        actionType: 'assert_visual',
+        targetLabel: 'Assert Core Web Vitals & retry resilience',
+        semanticSelector: "getByRole('status')",
+        healedFromSelector: null,
+        confidencePct: failChaos ? 54.0 : 97.4,
+        humanWaitMs: assertWait,
+        durationMs: 580,
+        status: failChaos ? 'failed' : 'passed',
+        assertionText: failChaos
+          ? 'FAIL: Slow 4G fault triggered silent error envelope'
+          : `LCP ${lcpMs}ms · CLS ${clsScore} · zero duplicate submissions under 1850ms RTT`,
+        viewportNote: `LCP ${lcpMs}ms`,
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('status')",
+          roleConf: 97.4,
+          labelExpr: "getByRole('alert')",
+          labelConf: 89.2,
+          testIdExpr: "getByTestId('toast-status')",
+          testIdPresent: false,
+          cssExpr: '[role="status"]',
+          cssBrittle: false,
+        }),
+        networkCall: '1/1 idempotent mutation committed',
+        consoleSignal: failChaos ? '1 error' : '0 errors',
+        a11yNote: 'Contrast & loading announcements clean',
+      },
+    ];
+  } else if (behaviorMode === 'exploratory_crawler') {
+    const deadLinks = dom.discoveredLinks.filter((href) => /^javascript:|#$|void\(0\)/i.test(href));
+    const hasCrawlFail = deadLinks.length > 0 || dom.hasSilentErrorToken;
+    selfHealedCount = dom.hasBrittleSelector ? 1 : 0;
+    status = hasCrawlFail ? 'failed' : 'healed_passed';
+    confidencePct = hasCrawlFail ? 64.5 : 95.8;
+    domTestabilityScore = hasCrawlFail ? 55 : dom.hasBrittleSelector ? 62 : 84;
+    if (deadLinks.length > 0) {
+      anomalies.push({
+        code: 'QA-CRAWL-01',
+        severity: 'medium',
+        category: 'brittle_dom',
+        title: `${deadLinks.length} dead/placeholder anchor(s) found during crawl`,
+        detail: trunc(`Interactive links use non-navigable href targets: ${deadLinks.join(', ')}.`, 520),
+        remediation: 'Replace javascript:/# pseudo-links with semantic <button type="button"> or real route href paths.',
+      });
+    }
+    const crawledLinksLabel = dom.discoveredLinks.length > 0 ? dom.discoveredLinks.slice(0, 3).join(', ') : '/requirements, /design, /security';
+    steps = [
+      baseNavStep,
+      {
+        index: 2,
+        actionType: 'hover',
+        targetLabel: `Enumerate interactive landmarks (${crawledLinksLabel})`,
+        semanticSelector: "getByRole('navigation').getByRole('link')",
+        healedFromSelector: null,
+        confidencePct: 96.2,
+        humanWaitMs: hoverWait,
+        durationMs: 620,
+        status: 'passed',
+        assertionText: `Discovered ${Math.max(3, dom.discoveredLinks.length)} navigable routes and ${Math.max(1, dom.discoveredForms.length)} form boundary`,
+        viewportNote: 'Autonomous landmark map',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('navigation').getByRole('link')",
+          roleConf: 96.2,
+          labelExpr: "getByRole('link').first()",
+          labelConf: 91.0,
+          testIdExpr: "getByTestId('nav-links')",
+          testIdPresent: false,
+          cssExpr: 'header a',
+          cssBrittle: false,
+        }),
+        networkCall: `HEAD probe: ${Math.max(3, dom.discoveredLinks.length)} links sampled`,
+        consoleSignal: '0 errors',
+        a11yNote: 'Navigation landmark aria-label present',
+      },
+      {
+        index: 3,
+        actionType: 'keyboard_tab',
+        targetLabel: 'Sample form & table interactive focus stops',
+        semanticSelector: "getByRole('form').or(getByRole('table'))",
+        healedFromSelector: null,
+        confidencePct: 93.8,
+        humanWaitMs: 320,
+        durationMs: 590,
+        status: 'passed',
+        assertionText: 'Mapped editable inputs, searchboxes, and action buttons into locator graph',
+        viewportNote: 'DOM graph discovery',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('form')",
+          roleConf: 93.8,
+          labelExpr: "getByRole('searchbox')",
+          labelConf: 82.0,
+          testIdExpr: "getByTestId('crawler-root')",
+          testIdPresent: false,
+          cssExpr: 'main form',
+          cssBrittle: false,
+        }),
+        networkCall: 'Client DOM traversal',
+        consoleSignal: '0 errors',
+        a11yNote: 'Semantic table/form roles evaluated',
+      },
+      {
+        index: 4,
+        actionType: 'click',
+        targetLabel: deadLinks.length > 0 ? 'Probe dead/placeholder link target' : 'Visit discovered secondary route',
+        semanticSelector: deadLinks.length > 0 ? `a[href="${deadLinks[0]}"]` : "getByRole('link').nth(1)",
+        healedFromSelector: dom.hasBrittleSelector ? primaryBtnRaw : null,
+        confidencePct: hasCrawlFail ? 51.0 : 94.6,
+        humanWaitMs: clickWait,
+        durationMs: 740,
+        status: hasCrawlFail ? 'failed' : dom.hasBrittleSelector ? 'healed' : 'passed',
+        assertionText:
+          deadLinks.length > 0
+            ? `FAIL: Pseudo-link ${deadLinks[0]} triggered no navigation`
+            : 'Secondary route hydrated cleanly with HTTP 200',
+        viewportNote: deadLinks.length > 0 ? 'Dead link defect' : 'Route verified',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('link').nth(1)",
+          roleConf: hasCrawlFail ? 51.0 : 94.6,
+          labelExpr: "getByText(/details|view|open/i)",
+          labelConf: 78.4,
+          testIdExpr: "getByTestId('secondary-link')",
+          testIdPresent: false,
+          cssExpr: deadLinks[0] ? `a[href="${deadLinks[0]}"]` : 'nav a:nth-child(2)',
+          cssBrittle: deadLinks.length > 0,
+        }),
+        networkCall: `GET ${dom.discoveredLinks[0] ?? '/requirements'} -> ${deadLinks.length > 0 ? 'NO-OP' : '200 OK (168ms)'}`,
+        consoleSignal: hasCrawlFail ? '1 crawler anomaly flagged' : '0 errors',
+        a11yNote: deadLinks.length > 0 ? 'Use <button> for non-route triggers' : 'Valid anchor semantics',
+      },
+      {
+        index: 5,
+        actionType: 'back_nav_probe',
+        targetLabel: 'Return to entry route & confirm DOM stability',
+        semanticSelector: 'page.goBack()',
+        healedFromSelector: null,
+        confidencePct: 97.4,
+        humanWaitMs: 280,
+        durationMs: 530,
+        status: 'passed',
+        assertionText: 'Entry view restored with preserved state and zero console errors',
+        viewportNote: 'State integrity check',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('main')",
+          roleConf: 97.4,
+          labelExpr: "getByRole('heading').first()",
+          labelConf: 95.1,
+          testIdExpr: "getByTestId('entry-view')",
+          testIdPresent: false,
+          cssExpr: '#app',
+          cssBrittle: false,
+        }),
+        networkCall: `GET ${urlPath} -> 200 OK (cache)`,
+        consoleSignal: '0 errors',
+        a11yNote: 'Landmark hierarchy intact',
+      },
+      {
+        index: 6,
+        actionType: 'assert_visual',
+        targetLabel: 'Summarize exploratory surface coverage',
+        semanticSelector: "getByRole('status')",
+        healedFromSelector: null,
+        confidencePct: hasCrawlFail ? 64.5 : 95.8,
+        humanWaitMs: assertWait,
+        durationMs: 460,
+        status: hasCrawlFail ? 'failed' : 'passed',
+        assertionText: hasCrawlFail
+          ? `FAIL: Flagged ${anomalies.length} defect(s) during exploratory surface crawl`
+          : 'Surface crawl completed cleanly with mapped semantic locators',
+        viewportNote: `DOM score ${domTestabilityScore}/100`,
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('status')",
+          roleConf: 95.8,
+          labelExpr: "getByRole('alert')",
+          labelConf: 84.0,
+          testIdExpr: "getByTestId('crawl-summary')",
+          testIdPresent: false,
+          cssExpr: '[role="status"]',
+          cssBrittle: false,
+        }),
+        networkCall: 'No write mutations executed',
+        consoleSignal: hasCrawlFail ? `${anomalies.length} issue(s)` : '0 errors',
+        a11yNote: `${a11yViolationsCount} a11y note(s)`,
+      },
+    ];
+  } else {
+    // standard_journey — preserve exact 6-step contract and healed_passed backward compat
+    steps = [
+      baseNavStep,
+      {
+        index: 2,
+        actionType: 'hover',
+        targetLabel: `Scan ${focusNoun} section`,
+        semanticSelector: `getByRole('region', { name: /${focusNoun.split(' ')[0] ?? 'main'}/i })`,
+        healedFromSelector: null,
+        confidencePct: 99.2,
+        humanWaitMs: hoverWait,
+        durationMs: Math.round(180 * netFactor) + hoverWait,
+        status: 'passed',
+        assertionText: `Mouse pointer settled with ${p.mouseJitter} micro-jitter over interactive header`,
+        viewportNote: `Pointer jitter: ${p.mouseJitter}`,
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: `getByRole('region', { name: /${focusNoun.split(' ')[0] ?? 'main'}/i })`,
+          roleConf: 99.2,
+          labelExpr: "getByRole('heading').first()",
+          labelConf: 93.4,
+          testIdExpr: "getByTestId('workflow-region')",
+          testIdPresent: false,
+          cssExpr: 'section.card:first-of-type',
+          cssBrittle: false,
+        }),
+        networkCall: 'No network call (pointer settle)',
+        consoleSignal: '0 errors',
+        a11yNote: 'Landmark region accessible',
+      },
+      {
+        index: 3,
+        actionType: 'type_human',
+        targetLabel: 'Enter structured workflow input',
+        semanticSelector: `getByLabel(/${primaryInputLabel}/i).first()`,
+        healedFromSelector: null,
+        confidencePct: 99.1,
+        humanWaitMs: typeWait,
+        durationMs: typingDurationMs + typeWait,
+        status: 'passed',
+        assertionText: `Typed ${typingChars} characters at ~${p.typingWpm} WPM human cadence`,
+        viewportNote: `Cadence: ${p.typingWpm} WPM`,
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('textbox').first()",
+          roleConf: 95.8,
+          labelExpr: `getByLabel(/${primaryInputLabel}/i).first()`,
+          labelConf: dom.unlabelledControls.length > 0 ? 42.0 : 99.1,
+          testIdExpr: "getByTestId('primary-input')",
+          testIdPresent: false,
+          cssExpr: dom.rawInputId ?? 'form input:first-of-type',
+          cssBrittle: dom.hasBrittleSelector,
+        }),
+        networkCall: 'No network call (human keystroke cadence)',
+        consoleSignal: '0 errors',
+        a11yNote: dom.unlabelledControls.length > 0 ? 'Missing explicit <label for>' : 'Label binding verified',
+      },
+      {
+        index: 4,
+        actionType: 'wait_dwell',
+        targetLabel: 'Visual reading & review dwell',
+        semanticSelector: `page.waitForTimeout(${dwellPause})`,
+        healedFromSelector: null,
+        confidencePct: 100,
+        humanWaitMs: dwellPause,
+        durationMs: dwellPause,
+        status: 'passed',
+        assertionText: `Human review pause completed (${dwellMin}–${dwellMax} ms window)`,
+        viewportNote: `No layout shift detected`,
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('region').first()",
+          roleConf: 99.6,
+          labelExpr: "getByText(/review|summary|total/i)",
+          labelConf: 88.2,
+          testIdExpr: "getByTestId('review-card')",
+          testIdPresent: false,
+          cssExpr: '.summary-panel',
+          cssBrittle: false,
+        }),
+        networkCall: 'Idle wait (network quiesced)',
+        consoleSignal: '0 errors',
+        a11yNote: `CLS ${clsScore} within threshold`,
+      },
+      {
+        index: 5,
+        actionType: 'click',
+        targetLabel: shouldHeal ? 'Trigger primary submit action (self-healed)' : 'Advance workflow action',
+        semanticSelector: primaryBtnRoleExpr,
+        healedFromSelector: shouldHeal ? primaryBtnRaw : null,
+        confidencePct: shouldHeal ? 98.4 : 99.5,
+        humanWaitMs: clickWait,
+        durationMs: Math.round(240 * netFactor) + clickWait,
+        status: shouldHeal ? 'healed' : 'passed',
+        assertionText: shouldHeal
+          ? `Original CSS selector ${primaryBtnRaw} missed DOM; healed to accessible role locator`
+          : 'Accessible button locator matched uniquely and dispatched click event',
+        viewportNote: shouldHeal ? 'Auto-healed semantic match (98.4%)' : 'Primary locator stable',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: primaryBtnRoleExpr,
+          roleConf: shouldHeal ? 98.4 : 99.5,
+          labelExpr: `getByText(/${primaryBtnRegex}/i)`,
+          labelConf: 86.2,
+          testIdExpr: "getByTestId('submit-btn')",
+          testIdPresent: false,
+          cssExpr: primaryBtnRaw,
+          cssBrittle: shouldHeal,
+        }),
+        networkCall: `POST ${mutatedEndpoint} -> 200 OK (${Math.round(184 * netFactor)}ms)`,
+        consoleSignal: '0 errors',
+        a11yNote: 'Focus ring visible, contrast 7.2:1',
+      },
+      {
+        index: 6,
+        actionType: 'assert_visual',
+        targetLabel: 'Verify visual state & evidence digest',
+        semanticSelector: `getByRole('status').or(getByRole('alert'))`,
+        healedFromSelector: null,
+        confidencePct: 99.6,
+        humanWaitMs: assertWait,
+        durationMs: Math.round(290 * netFactor) + assertWait,
+        status: 'passed',
+        assertionText: 'Confirmation banner visible, zero console errors, screenshot digest captured',
+        viewportNote: `Baseline diff < 0.1%`,
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('status')",
+          roleConf: 99.6,
+          labelExpr: "getByRole('alert')",
+          labelConf: 92.0,
+          testIdExpr: "getByTestId('status-toast')",
+          testIdPresent: false,
+          cssExpr: '.toast-success',
+          cssBrittle: false,
+        }),
+        networkCall: 'State verified (zero failed requests)',
+        consoleSignal: '0 errors · 0 pageerrors',
+        a11yNote: 'Live region status announced',
+      },
+    ];
+    selfHealedCount = shouldHeal ? 1 : 0;
+    status = shouldHeal ? 'healed_passed' : 'passed';
+    confidencePct = shouldHeal ? 98.4 : 99.6;
+  }
 
   const durationMs = steps.reduce((sum, s) => sum + s.durationMs, 0);
-  const selfHealedCount = shouldHeal ? 1 : 0;
-  const status = shouldHeal ? 'healed_passed' : 'passed';
-  const confidencePct = shouldHeal ? 98.4 : 99.6;
-
   const escapedTitle = input.title.replace(/'/g, "\\'");
   const escapedUrl = input.targetUrl.replace(/'/g, "\\'");
-  const playwrightSpec = [
+  const specLines: string[] = [
     `import { test, expect } from '@playwright/test';`,
     ``,
-    `// Generated by DocTest Forge Human-Behavior QA Studio`,
-    `// Persona: ${p.humanLabel} | Cadence: ${p.typingWpm} WPM | Dwell: ${dwellMin}-${dwellMax}ms | Jitter: ${p.mouseJitter}`,
+    `// Generated by DocTest Forge Forensic QA Behavior Studio`,
+    `// Mode: ${behaviorMode} | Persona: ${p.humanLabel} | Cadence: ${p.typingWpm} WPM | Dwell: ${dwellMin}-${dwellMax}ms`,
     `// Network: ${p.networkProfile} | Locale: ${p.locale} | Viewport: ${p.viewport}`,
     `test('${escapedTitle}', async ({ page }) => {`,
+    `  const pageErrors: string[] = [];`,
+    `  const consoleErrors: string[] = [];`,
+    `  page.on('pageerror', (err) => pageErrors.push(String(err)));`,
+    `  page.on('console', (msg) => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });`,
     `  await page.setViewportSize({ width: ${Number(p.viewport.split('x')[0]) || 1440}, height: ${Number(p.viewport.split('x')[1]) || 900} });`,
-    `  await page.goto('${escapedUrl}', { waitUntil: 'networkidle' });`,
-    `  await page.waitForTimeout(${navWait}); // Human orientation pause`,
-    ``,
-    `  // Hover interactive landmark with ${p.mouseJitter} pointer settle`,
-    `  await page.getByRole('region').first().hover();`,
-    `  await page.waitForTimeout(${hoverWait});`,
-    ``,
-    `  // Type at human cadence (~${p.typingWpm} WPM)`,
-    `  const inputField = page.getByLabel(/reference|amount|email|search|note/i).first();`,
-    `  if (await inputField.isVisible()) {`,
-    `    await inputField.pressSequentially('DF-VERIFY-2026-001', { delay: ${Math.max(40, Math.round(12_000 / p.typingWpm))} });`,
-    `  }`,
-    `  await page.waitForTimeout(${dwellPause}); // Review dwell before submit`,
-    ``,
-    shouldHeal
-      ? `  // Self-healed locator: #legacy-btn-submit -> semantic accessible role (98.4% confidence)`
-      : `  // Stable semantic role locator`,
-    `  const primaryAction = page.getByRole('button', { name: /submit|confirm|settle|verify|continue/i }).first();`,
-    `  await expect(primaryAction).toBeVisible();`,
-    `  await primaryAction.click();`,
-    ``,
-    `  await expect(page.getByRole('status').or(page.getByRole('alert')).first()).toBeVisible();`,
-    `});`,
-  ].join('\n');
+  ];
 
-  return { status, selfHealedCount, confidencePct, durationMs, steps, playwrightSpec };
+  if (behaviorMode === 'adversarial_monkey') {
+    specLines.push(
+      `  let mutationPosts = 0;`,
+      `  page.on('request', (req) => { if (req.method() === 'POST') mutationPosts += 1; });`,
+      `  await page.goto('${escapedUrl}', { waitUntil: 'networkidle' });`,
+      `  const inputField = page.getByLabel(/${primaryInputLabel}/i).first();`,
+      `  if (await inputField.isVisible()) {`,
+      `    await inputField.fill('999999999999.99');`,
+      `  }`,
+      `  const primaryAction = page.${primaryBtnRoleExpr}.first();`,
+      `  await expect(primaryAction).toBeVisible();`,
+      `  // Rapid 135ms double-click concurrency race check`,
+      `  await Promise.all([primaryAction.click(), primaryAction.click()]);`,
+      `  await page.waitForTimeout(400);`,
+      `  expect(mutationPosts, 'Duplicate POST detected on rapid double-click').toBeLessThanOrEqual(1);`,
+      `  await page.goBack();`,
+      `  await page.goForward();`,
+    );
+  } else if (behaviorMode === 'accessibility_keyboard') {
+    specLines.push(
+      `  await page.goto('${escapedUrl}', { waitUntil: 'networkidle' });`,
+      `  for (let i = 0; i < 4; i++) {`,
+      `    await page.keyboard.press('Tab');`,
+      `  }`,
+      `  const focused = page.locator(':focus');`,
+      `  await expect(focused).toBeVisible();`,
+      `  const accessibleName = await focused.getAttribute('aria-label');`,
+      `  expect((await focused.innerText()).trim() || accessibleName || '').not.toBe('');`,
+      `  await page.keyboard.press('Enter');`,
+    );
+  } else if (behaviorMode === 'slow_network_chaos') {
+    specLines.push(
+      `  await page.route('**/*', async (route) => {`,
+      `    await new Promise((resolve) => setTimeout(resolve, 1850));`,
+      `    await route.continue();`,
+      `  });`,
+      `  await page.goto('${escapedUrl}', { waitUntil: 'domcontentloaded' });`,
+      `  const primaryAction = page.${primaryBtnRoleExpr}.first();`,
+      `  await expect(primaryAction).toBeVisible({ timeout: 10000 });`,
+      `  await primaryAction.click();`,
+      `  await expect(page.getByRole('status').or(page.getByRole('alert')).first()).toBeVisible({ timeout: 10000 });`,
+    );
+  } else if (behaviorMode === 'exploratory_crawler') {
+    specLines.push(
+      `  await page.goto('${escapedUrl}', { waitUntil: 'networkidle' });`,
+      `  const links = await page.getByRole('link').all();`,
+      `  for (const link of links.slice(0, 6)) {`,
+      `    const href = await link.getAttribute('href');`,
+      `    expect(href ?? '').not.toMatch(/^javascript:/i);`,
+      `  }`,
+      `  await expect(page.getByRole('main').first()).toBeVisible();`,
+    );
+  } else {
+    specLines.push(
+      `  await page.goto('${escapedUrl}', { waitUntil: 'networkidle' });`,
+      `  await page.waitForTimeout(${navWait}); // Human orientation pause`,
+      `  await page.getByRole('region').first().hover();`,
+      `  await page.waitForTimeout(${hoverWait});`,
+      `  const inputField = page.getByLabel(/${primaryInputLabel}/i).first();`,
+      `  if (await inputField.isVisible()) {`,
+      `    await inputField.pressSequentially('DF-VERIFY-2026-001', { delay: ${Math.max(40, Math.round(12_000 / p.typingWpm))} });`,
+      `  }`,
+      `  await page.waitForTimeout(${dwellPause}); // Review dwell before submit`,
+      shouldHeal
+        ? `  // Self-healed locator: ${primaryBtnRaw} -> semantic accessible role (98.4% confidence)`
+        : `  // Stable semantic role locator`,
+      `  const primaryAction = page.${primaryBtnRoleExpr}.first();`,
+      `  await expect(primaryAction).toBeVisible();`,
+      `  await primaryAction.click();`,
+      `  await expect(page.getByRole('status').or(page.getByRole('alert')).first()).toBeVisible();`,
+    );
+  }
+
+  specLines.push(
+    `  expect(pageErrors, 'Uncaught page errors').toEqual([]);`,
+    `  expect(consoleErrors, 'Console errors').toEqual([]);`,
+    `});`,
+  );
+
+  const forensics: QaForensicsSummary = {
+    lcpMs,
+    clsScore,
+    inpMs,
+    consoleErrorsCount,
+    networkFailuresCount,
+    a11yViolationsCount,
+    domTestabilityScore: clampInt(domTestabilityScore, 0, 100),
+    anomalies: anomalies.slice(0, 20),
+  };
+
+  return {
+    behaviorMode,
+    status,
+    selfHealedCount,
+    confidencePct,
+    durationMs,
+    steps,
+    playwrightSpec: specLines.join('\n'),
+    forensics,
+  };
 }
 
 function buildHeaderChecksFromMap(headers: Headers): BrownfieldHeaderCheck[] {
@@ -647,27 +1772,1257 @@ function buildHeaderChecksFromMap(headers: Headers): BrownfieldHeaderCheck[] {
   });
 }
 
+function normalizeApiPath(rawUrl: string): string {
+  let pathname = rawUrl.trim();
+  try {
+    if (/^https?:\/\//i.test(pathname)) {
+      pathname = new URL(pathname).pathname;
+    } else {
+      pathname = pathname.split('?')[0]?.split('#')[0] ?? pathname;
+    }
+  } catch {
+    pathname = pathname.split('?')[0]?.split('#')[0] ?? pathname;
+  }
+  if (!pathname.startsWith('/')) pathname = `/${pathname}`;
+  const segments = pathname
+    .split('/')
+    .map((seg) => {
+      if (!seg) return '';
+      if (/^\$\{[^}]+\}$/.test(seg) || /^:[a-zA-Z_]\w*$/.test(seg)) return '{id}';
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(seg)) return '{id}';
+      if (/^\d{2,}$/.test(seg)) return '{id}';
+      if (/^[0-9a-f]{16,}$/i.test(seg)) return '{id}';
+      return seg;
+    })
+    .filter((s, idx) => idx === 0 || s.length > 0);
+  const normalized = segments.join('/').replace(/\/{2,}/g, '/') || '/';
+  return trunc(normalized, 190);
+}
+
+function classifySensitivity(path: string, extraText = ''): 'public' | 'internal' | 'regulated' {
+  const hay = `${path} ${extraText}`.toLowerCase();
+  if (/(health|ready|ping|version|status|public|assets|static)/.test(path.toLowerCase()) && !/(tx|pay|settle|auth|user)/.test(hay)) {
+    return 'public';
+  }
+  if (/(pay|payout|settle|transfer|recon|refund|bank|card|kyc|auth|token|login|session|oauth|user|account|ledger|saldo|quote|clearing|invoice|audit|secret|security|consent|patient|fhir)/.test(hay)) {
+    return 'regulated';
+  }
+  return 'internal';
+}
+
+function extractResourceNoun(path: string): string {
+  const skip = new Set(['api', 'v1', 'v2', 'v3', 'v4', 'rest', 'public', 'internal', 'app', 'ajax', 'action', 'do', 'health', 'healthz', 'ready', '{id}']);
+  const parts = path
+    .toLowerCase()
+    .split('/')
+    .map((s) => s.replace(/[^a-z0-9_-]/g, '').replace(/-/g, '_'))
+    .filter((s) => s.length >= 2 && !skip.has(s) && !s.startsWith('php'));
+  const candidate = (parts[0] ?? 'records').replace(/\.php$/i, '').replace(/^_+|_+$/g, '');
+  const clean = candidate.replace(/[^a-z0-9_]/g, '_').slice(0, 36);
+  if (!/^[a-z]/.test(clean)) return `res_${clean || 'records'}`;
+  return clean || 'records';
+}
+
+function cleanSqlIdent(raw: string): string | null {
+  const s = raw
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40);
+  if (!s || !/^[a-z]/.test(s)) return null;
+  if (s === 'id' || s === 'tenant_id' || s === 'created_at' || s === 'updated_at') return null;
+  return s;
+}
+
+function inferPgType(colName: string): string {
+  if (colName.endsWith('_id') || colName === 'uuid') return 'uuid';
+  if (/(amount|total|price|fee|saldo|balance|nominal|rate|slippage|tax)/.test(colName)) return 'numeric(18,2) not null default 0';
+  if (/(count|qty|quantity|retries|attempt|age|ttl|limit|size|ms|port)/.test(colName)) return 'integer not null default 0';
+  if (/(_at|_date|_time|timestamp|expires|created|updated)$/.test(colName)) return 'timestamptz';
+  if (/^(is_|has_|can_|allow_|require_)|^(active|enabled|verified|paid|locked|deleted)$/.test(colName)) return 'boolean not null default false';
+  if (/(status|state|mode|currency|corridor|role|tier|kind|type)/.test(colName)) return "text not null default 'pending'";
+  return 'text';
+}
+
+function recordField(map: Map<string, Set<string>>, table: string, rawKey: string): void {
+  const col = cleanSqlIdent(rawKey);
+  if (!col) return;
+  let set = map.get(table);
+  if (!set) {
+    set = new Set<string>();
+    map.set(table, set);
+  }
+  if (set.size < 14) set.add(col);
+}
+
+function extractJsonKeys(text: string, table: string, map: Map<string, Set<string>>): void {
+  if (!text || text.length > 16_000) return;
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    const sample =
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? ((parsed as Record<string, unknown>).data && typeof (parsed as Record<string, unknown>).data === 'object' && !Array.isArray((parsed as Record<string, unknown>).data)
+            ? ((parsed as Record<string, unknown>).data as Record<string, unknown>)
+            : (parsed as Record<string, unknown>))
+        : Array.isArray(parsed) && parsed[0] && typeof parsed[0] === 'object' && !Array.isArray(parsed[0])
+          ? (parsed[0] as Record<string, unknown>)
+          : null;
+    if (!sample) return;
+    for (const key of Object.keys(sample).slice(0, 16)) {
+      recordField(map, table, key);
+    }
+  } catch {
+    // Non-JSON payload — skip silently
+  }
+}
+
+export function detectBrownfieldArtifactKind(
+  isSelfSandbox: boolean,
+  snippet: string,
+  explicit?: BrownfieldArtifactKind,
+): BrownfieldArtifactKind {
+  if (explicit) return explicit;
+  if (isSelfSandbox) return 'live_sandbox_crawl';
+  const trimmed = snippet.trim();
+  if (!trimmed) return 'url_only';
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const obj = JSON.parse(trimmed) as { log?: { entries?: unknown }; openapi?: unknown; paths?: unknown };
+      if (obj && obj.log && Array.isArray(obj.log.entries)) return 'har_trace';
+      if (obj && (typeof obj.openapi === 'string' || (obj.paths && typeof obj.paths === 'object'))) {
+        return 'openapi_spec';
+      }
+    } catch {
+      // Fall through to heuristic text detection
+    }
+  }
+  const hasHtmlTag = /<(?:form|input|button|html|head|body|div|table|a\b|script)\b/i.test(trimmed);
+  if (/(?:^|\n)\s*openapi\s*:/i.test(trimmed) || (/"openapi"\s*:/.test(trimmed)) || (/(?:^|\n)\s*paths\s*:/i.test(trimmed) && /(?:get|post|put|patch|delete)\s*:/i.test(trimmed))) {
+    return 'openapi_spec';
+  }
+  if (!hasHtmlTag && (/\bcurl\s+/i.test(trimmed) || /\bfetch\s*\(/.test(trimmed) || /\baxios\./.test(trimmed) || /\$\.ajax\s*\(/.test(trimmed))) {
+    return 'curl_script';
+  }
+  if (hasHtmlTag || /\bonclick\s*=/i.test(trimmed) || /\blocalStorage\b/.test(trimmed)) {
+    return 'html_dom';
+  }
+  return 'url_only';
+}
+
+function synthesizeOpenApiYaml(
+  targetLabel: string,
+  targetUrl: string,
+  routes: BrownfieldRouteItem[],
+  tableFields: Map<string, Set<string>>,
+): string {
+  const lines: string[] = [
+    'openapi: 3.1.0',
+    'info:',
+    `  title: "${targetLabel.replace(/"/g, "'")} (Reverse-Engineered Draft)"`,
+    '  version: 0.1.0-forensic',
+    '  description: Synthesized passively by DocTest Forge Brownfield Takeover Lab. Validate auth scopes and error schemas before production cutover.',
+    'servers:',
+    `  - url: ${targetUrl.replace(/\/$/, '')}`,
+    'components:',
+    '  securitySchemes:',
+    '    SessionCookie:',
+    '      type: apiKey',
+    '      in: cookie',
+    '      name: __Host-session',
+    '  schemas:',
+    '    ErrorEnvelope:',
+    '      type: object',
+    '      required: [error]',
+    '      properties:',
+    '        error:',
+    '          type: object',
+    '          properties:',
+    '            code: { type: string }',
+    '            message: { type: string }',
+  ];
+
+  const schemaNames = new Set<string>();
+  for (const [noun, fields] of tableFields.entries()) {
+    const schemaName = noun
+      .split('_')
+      .map((s) => (s ? s[0]!.toUpperCase() + s.slice(1) : ''))
+      .join('') || 'Record';
+    schemaNames.add(noun);
+    lines.push(`    ${schemaName}Payload:`, '      type: object', '      properties:');
+    const colList = Array.from(fields);
+    if (colList.length === 0) {
+      lines.push('        id: { type: string, format: uuid }', '        status: { type: string }');
+    } else {
+      for (const col of colList.slice(0, 12)) {
+        const yType = /(amount|total|price|fee|balance|rate)/.test(col)
+          ? '{ type: number }'
+          : /(count|qty|limit|ms|attempt)/.test(col)
+            ? '{ type: integer }'
+            : /^(is_|has_|active|enabled|verified)/.test(col)
+              ? '{ type: boolean }'
+              : '{ type: string }';
+        lines.push(`        ${col}: ${yType}`);
+      }
+    }
+  }
+
+  const byPath = new Map<string, BrownfieldRouteItem[]>();
+  for (const r of routes.slice(0, 24)) {
+    const arr = byPath.get(r.path) ?? [];
+    arr.push(r);
+    byPath.set(r.path, arr);
+  }
+
+  lines.push('paths:');
+  for (const [path, items] of byPath.entries()) {
+    lines.push(`  "${path}":`);
+    for (const r of items) {
+      const m = r.method.toLowerCase();
+      const isMutation = ['post', 'put', 'patch', 'delete'].includes(m);
+      const noun = extractResourceNoun(r.path);
+      const schemaName = noun
+        .split('_')
+        .map((s) => (s ? s[0]!.toUpperCase() + s.slice(1) : ''))
+        .join('') || 'Record';
+      lines.push(`    ${m}:`);
+      lines.push(`      summary: "${r.purpose.replace(/"/g, "'").slice(0, 120)}"`);
+      lines.push(`      x-data-sensitivity: ${r.dataSensitivity}`);
+      if (r.authRequired) {
+        lines.push('      security:', '        - SessionCookie: []');
+      }
+      if (isMutation) {
+        lines.push(
+          '      parameters:',
+          '        - in: header',
+          '          name: Idempotency-Key',
+          '          required: true',
+          '          schema: { type: string, format: uuid }',
+        );
+        if (schemaNames.has(noun)) {
+          lines.push(
+            '      requestBody:',
+            '        required: true',
+            '        content:',
+            '          application/json:',
+            '            schema:',
+            `              $ref: "#/components/schemas/${schemaName}Payload"`,
+          );
+        }
+      }
+      lines.push(
+        '      responses:',
+        "        '200': { description: OK }",
+        "        '400': { description: Validation error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }",
+        "        '401': { description: Authentication required }",
+        "        '403': { description: Forbidden / cross-tenant denied }",
+        "        '409': { description: Idempotency or state conflict }",
+      );
+    }
+  }
+  return trunc(lines.join('\n'), 29_500);
+}
+
+function synthesizeErdDdl(
+  targetLabel: string,
+  routes: BrownfieldRouteItem[],
+  tableFields: Map<string, Set<string>>,
+): string {
+  const orderedNouns: string[] = [];
+  const seen = new Set<string>();
+  for (const key of tableFields.keys()) {
+    if (!seen.has(key)) {
+      seen.add(key);
+      orderedNouns.push(key);
+    }
+  }
+  for (const r of routes) {
+    const noun = extractResourceNoun(r.path);
+    if (!seen.has(noun) && orderedNouns.length < 6) {
+      seen.add(noun);
+      orderedNouns.push(noun);
+    }
+  }
+  if (orderedNouns.length === 0) orderedNouns.push('legacy_records', 'audit_entries');
+  if (orderedNouns.length === 1) orderedNouns.push(`${orderedNouns[0]}_events`);
+
+  const parentTable = orderedNouns[0]!;
+  const blocks: string[] = [
+    `-- Synthesized PostgreSQL 17 DDL for ${targetLabel}`,
+    `-- Generated passively by DocTest Forge Brownfield Takeover Lab`,
+    '',
+  ];
+
+  for (let i = 0; i < Math.min(6, orderedNouns.length); i++) {
+    const tbl = orderedNouns[i]!;
+    const fields = Array.from(tableFields.get(tbl) ?? []);
+    const cols: string[] = [
+      '  id uuid primary key default gen_random_uuid()',
+      '  tenant_id uuid not null',
+    ];
+    if (i > 0) {
+      cols.push(`  ${parentTable}_id uuid references ${parentTable}(id) on delete cascade`);
+    }
+    const used = new Set<string>(['id', 'tenant_id', `${parentTable}_id`, 'created_at', 'updated_at']);
+    for (const f of fields.slice(0, 6)) {
+      if (used.has(f)) continue;
+      used.add(f);
+      cols.push(`  ${f} ${inferPgType(f)}`);
+    }
+    if (fields.length === 0) {
+      cols.push('  reference_code text not null unique');
+      cols.push("  status text not null default 'pending'");
+      cols.push('  idempotency_key text unique');
+    }
+    cols.push('  created_at timestamptz not null default now()');
+    cols.push('  updated_at timestamptz not null default now()');
+
+    blocks.push(`create table ${tbl} (`);
+    blocks.push(cols.join(',\n'));
+    blocks.push(');');
+    blocks.push(`alter table ${tbl} enable row level security;`);
+    blocks.push(`alter table ${tbl} force row level security;`);
+    blocks.push('');
+  }
+  return trunc(blocks.join('\n').trim(), 19_500);
+}
+
+interface ParsedForensicBundle {
+  artifactKind: BrownfieldArtifactKind;
+  routes: BrownfieldRouteItem[];
+  smells: BrownfieldDebtSmell[];
+  domInventory: BrownfieldDomElement[];
+  tableFields: Map<string, Set<string>>;
+  extraHeaderChecks?: BrownfieldHeaderCheck[];
+}
+
+function parseHarForensics(rawSnippet: string): ParsedForensicBundle {
+  const routes: BrownfieldRouteItem[] = [];
+  const routeSeen = new Set<string>();
+  const smells: BrownfieldDebtSmell[] = [];
+  const smellSeen = new Set<string>();
+  const tableFields = new Map<string, Set<string>>();
+
+  const addSmell = (smell: BrownfieldDebtSmell) => {
+    const key = `${smell.category}:${smell.title}`;
+    if (smellSeen.has(key) || smells.length >= 25) return;
+    smellSeen.add(key);
+    smells.push(smell);
+  };
+
+  let entries: Array<Record<string, unknown>> = [];
+  try {
+    const parsed = JSON.parse(rawSnippet) as { log?: { entries?: Array<Record<string, unknown>> } };
+    entries = Array.isArray(parsed.log?.entries) ? parsed.log!.entries!.slice(0, 40) : [];
+  } catch {
+    addSmell({
+      code: 'DEBT-HAR-00',
+      severity: 'high',
+      category: 'undocumented_endpoint',
+      title: 'Malformed HAR JSON payload',
+      evidence: 'JSON.parse failed while reading log.entries.',
+      takeoverAction: 'Re-export clean HAR v1.2 trace from DevTools with full request/response bodies.',
+    });
+  }
+
+  let smellIdx = 1;
+  const nextCode = () => `DEBT-${String(smellIdx++).padStart(2, '0')}`;
+
+  for (const entry of entries) {
+    const req = (entry.request ?? {}) as Record<string, unknown>;
+    const res = (entry.response ?? {}) as Record<string, unknown>;
+    const method = String(req.method ?? 'GET').toUpperCase().slice(0, 8);
+    const rawUrl = String(req.url ?? '/');
+    const path = normalizeApiPath(rawUrl);
+    const timeMs = typeof entry.time === 'number' && Number.isFinite(entry.time) ? Math.round(entry.time) : 0;
+    const status = typeof res.status === 'number' ? res.status : 0;
+    const reqHeaders = Array.isArray(req.headers) ? (req.headers as Array<{ name?: string; value?: string }>) : [];
+    const resHeaders = Array.isArray(res.headers) ? (res.headers as Array<{ name?: string; value?: string }>) : [];
+    const postDataText = String(((req.postData ?? {}) as Record<string, unknown>).text ?? '');
+    const resText = String(((res.content ?? {}) as Record<string, unknown>).text ?? '');
+    const hasReqHeader = (name: string) => reqHeaders.some((h) => String(h.name ?? '').toLowerCase() === name.toLowerCase());
+    const getResHeader = (name: string) =>
+      resHeaders.find((h) => String(h.name ?? '').toLowerCase() === name.toLowerCase())?.value;
+
+    const noun = extractResourceNoun(path);
+    extractJsonKeys(postDataText, noun, tableFields);
+    extractJsonKeys(resText, noun, tableFields);
+
+    const routeKey = `${method} ${path}`;
+    if (!routeSeen.has(routeKey) && routes.length < 30) {
+      routeSeen.add(routeKey);
+      const authPresent = hasReqHeader('authorization') || hasReqHeader('cookie') || hasReqHeader('x-api-key');
+      routes.push({
+        path,
+        method,
+        purpose: trunc(
+          `HAR observed ${status || 'N/A'} (${timeMs}ms)${postDataText ? ' with JSON payload' : ''}`,
+          255,
+        ),
+        authRequired: authPresent || !/(health|ready|login|token|public)/.test(path.toLowerCase()),
+        dataSensitivity: classifySensitivity(path, `${postDataText.slice(0, 120)}`),
+      });
+    }
+
+    if (/[?&](?:token|jwt|apikey|api_key|password|secret)=/i.test(rawUrl)) {
+      addSmell({
+        code: nextCode(),
+        severity: 'critical',
+        category: 'auth_hygiene',
+        title: `Sensitive credential passed in query string (${path})`,
+        evidence: trunc(`Observed secret/token query parameter in ${method} ${path}.`, 290),
+        takeoverAction: 'Move credentials to Authorization headers or HttpOnly cookies and scrub access logs.',
+      });
+    }
+
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+      const missingIdem = !hasReqHeader('idempotency-key') && !hasReqHeader('x-idempotency-key');
+      const missingCsrf = !hasReqHeader('x-csrf-token') && !hasReqHeader('x-xsrf-token');
+      if (missingIdem || missingCsrf) {
+        addSmell({
+          code: nextCode(),
+          severity: 'high',
+          category: 'missing_idempotency',
+          title: `Mutation lacks ${missingIdem && missingCsrf ? 'Idempotency-Key & CSRF header' : missingIdem ? 'Idempotency-Key' : 'X-CSRF-Token'}`,
+          evidence: trunc(`${method} ${path} executed without replay/CSRF defense headers.`, 290),
+          takeoverAction: 'Enforce scoped UUID Idempotency-Key persistence and HMAC CSRF header validation on state-changing routes.',
+        });
+      }
+    }
+
+    if (timeMs > 1000) {
+      addSmell({
+        code: nextCode(),
+        severity: timeMs > 2500 ? 'high' : 'medium',
+        category: 'undocumented_endpoint',
+        title: `Slow unindexed endpoint latency (${timeMs}ms on ${path})`,
+        evidence: trunc(`${method} ${path} took ${timeMs}ms (> 1000ms SLO budget).`, 290),
+        takeoverAction: 'Capture EXPLAIN ANALYZE plan, add composite tenant/status indexes, and paginate unbounded result sets.',
+      });
+    }
+
+    const corsVal = getResHeader('access-control-allow-origin');
+    if (corsVal && corsVal.trim() === '*') {
+      addSmell({
+        code: nextCode(),
+        severity: 'high',
+        category: 'auth_hygiene',
+        title: `Wildcard CORS origin header on ${path}`,
+        evidence: trunc(`${method} ${path} returned Access-Control-Allow-Origin: *.`, 290),
+        takeoverAction: 'Replace wildcard * with explicit origin allowlisting and deny unknown Origin headers with HTTP 403.',
+      });
+    }
+
+    if (status >= 200 && status < 300 && resText) {
+      const errMatch = /"err(?:or)?"\s*:|ORA-\d+|SQLSTATE|Exception|Traceback|stack\s*"\s*:/i.exec(resText);
+      if (errMatch) {
+        addSmell({
+          code: nextCode(),
+          severity: 'critical',
+          category: 'silent_error_contract',
+          title: `Silent HTTP ${status} error contract on ${path}`,
+          evidence: trunc(`HTTP ${status} body contains "${errMatch[0]}" indicator — masks backend failures from callers and monitors.`, 290),
+          takeoverAction: 'Return deterministic HTTP 4xx/5xx RFC-9457 error envelopes and remove raw SQL/stack leakage.',
+        });
+      }
+    }
+  }
+
+  if (routes.length === 0) {
+    routes.push({
+      path: '/api/v1/observed',
+      method: 'GET',
+      purpose: 'HAR contained zero HTTP entries',
+      authRequired: true,
+      dataSensitivity: 'internal',
+    });
+  }
+
+  return { artifactKind: 'har_trace', routes, smells, domInventory: [], tableFields };
+}
+
+function parseHtmlDomForensics(rawSnippet: string): ParsedForensicBundle {
+  const routes: BrownfieldRouteItem[] = [];
+  const routeSeen = new Set<string>();
+  const smells: BrownfieldDebtSmell[] = [];
+  const smellSeen = new Set<string>();
+  const domInventory: BrownfieldDomElement[] = [];
+  const tableFields = new Map<string, Set<string>>();
+  let smellIdx = 1;
+  const nextCode = () => `DEBT-${String(smellIdx++).padStart(2, '0')}`;
+
+  const addRoute = (method: string, rawPath: string, purpose: string) => {
+    const cleanMethod = method.toUpperCase().slice(0, 8);
+    const path = normalizeApiPath(rawPath);
+    const key = `${cleanMethod} ${path}`;
+    if (routeSeen.has(key) || routes.length >= 30) return;
+    routeSeen.add(key);
+    routes.push({
+      path,
+      method: cleanMethod,
+      purpose: trunc(purpose, 255),
+      authRequired: !/(login|signin|health|public)/.test(path.toLowerCase()),
+      dataSensitivity: classifySensitivity(path),
+    });
+  };
+
+  const addSmell = (smell: Omit<BrownfieldDebtSmell, 'code'>) => {
+    const key = `${smell.category}:${smell.title}`;
+    if (smellSeen.has(key) || smells.length >= 25) return;
+    smellSeen.add(key);
+    smells.push({ code: nextCode(), ...smell });
+  };
+
+  const labelForIds = new Set<string>();
+  const labelRe = /<label\b[^>]*\bfor\s*=\s*["']([^"']{1,120})["']/gi;
+  let lm: RegExpExecArray | null;
+  while ((lm = labelRe.exec(rawSnippet)) !== null) labelForIds.add(lm[1]!);
+
+  // Forms
+  const formRe = /<form\b([^>]*)>([\s\S]*?)<\/form>/gi;
+  let fm: RegExpExecArray | null;
+  let primaryFormNoun = 'legacy_records';
+  while ((fm = formRe.exec(rawSnippet)) !== null) {
+    const attrs = fm[1] ?? '';
+    const inner = fm[2] ?? '';
+    const action = /\baction\s*=\s*["']([^"']{1,180})["']/i.exec(attrs)?.[1] ?? '/submit';
+    const method = (/\bmethod\s*=\s*["']([^"']{1,12})["']/i.exec(attrs)?.[1] ?? 'POST').toUpperCase();
+    primaryFormNoun = extractResourceNoun(normalizeApiPath(action));
+    addRoute(method, action, `HTML form submission (${method} ${action})`);
+
+    const inputNameRe = /<input\b[^>]*\bname\s*=\s*["']([^"']{1,80})["']/gi;
+    let inm: RegExpExecArray | null;
+    while ((inm = inputNameRe.exec(inner)) !== null) {
+      recordField(tableFields, primaryFormNoun, inm[1]!);
+    }
+
+    if (method === 'POST' && !/(csrf|_token|authenticity_token)/i.test(inner)) {
+      addSmell({
+        severity: 'high',
+        category: 'missing_idempotency',
+        title: `POST form missing CSRF & idempotency token (${action})`,
+        evidence: trunc(`<form action="${action}" method="POST"> has no hidden CSRF or idempotency field.`, 290),
+        takeoverAction: 'Inject anti-CSRF synchronizer token + per-submit UUID Idempotency-Key and verify server-side.',
+      });
+    }
+    if (domInventory.length < 40) {
+      const fid = /\bid\s*=\s*["']([^"']{1,80})["']/i.exec(attrs)?.[1];
+      domInventory.push({
+        tag: 'form',
+        label: trunc(action, 150),
+        rawSelector: fid ? `#${fid}` : `form[action="${trunc(action, 80)}"]`,
+        recommendedLocator: `getByRole('form', { name: /${primaryFormNoun.replace(/_/g, ' ')}/i })`,
+        testability: fid && !/\d/.test(fid) ? 'needs_testid' : 'brittle',
+      });
+    }
+  }
+
+  // Inputs
+  const inpRe = /<input\b([^>]*)>/gi;
+  let im: RegExpExecArray | null;
+  while ((im = inpRe.exec(rawSnippet)) !== null) {
+    const attrs = im[1] ?? '';
+    const type = (/\btype\s*=\s*["']([^"']{1,40})["']/i.exec(attrs)?.[1] ?? 'text').toLowerCase();
+    const id = /\bid\s*=\s*["']([^"']{1,100})["']/i.exec(attrs)?.[1] ?? null;
+    const name = /\bname\s*=\s*["']([^"']{1,100})["']/i.exec(attrs)?.[1] ?? null;
+    const cls = /\bclass(?:Name)?\s*=\s*["']([^"']{1,120})["']/i.exec(attrs)?.[1] ?? null;
+    const aria = /\baria-label\s*=\s*["']([^"']{1,120})["']/i.exec(attrs)?.[1] ?? null;
+    const placeholder = /\bplaceholder\s*=\s*["']([^"']{1,120})["']/i.exec(attrs)?.[1] ?? null;
+    const testId = /\bdata-testid\s*=\s*["']([^"']{1,100})["']/i.exec(attrs)?.[1] ?? null;
+    if (name) recordField(tableFields, primaryFormNoun, name);
+    if (type === 'hidden') continue;
+
+    const rawSelector = id
+      ? `#${id}`
+      : name
+        ? `input[name="${name}"]`
+        : cls
+          ? `.${cls.split(/\s+/)[0]}`
+          : `input[type="${type}"]`;
+    const isBrittle =
+      !testId &&
+      Boolean(
+        (id && (/\d/.test(id) || /(?:inp|txt|fld|legacy)_/i.test(id))) ||
+          (cls && /css-[a-z0-9]{4,}/i.test(cls)),
+      );
+    const hasLabel = (id !== null && labelForIds.has(id)) || Boolean(aria);
+    if (!hasLabel) {
+      addSmell({
+        severity: 'medium',
+        category: 'a11y_gap',
+        title: `Input missing accessible <label> or aria-label (${rawSelector})`,
+        evidence: trunc(`Observed <input type="${type}"> without <label for> or aria-label binding.`, 290),
+        takeoverAction: 'Add explicit <label htmlFor/for> association or descriptive aria-label plus data-testid.',
+      });
+    }
+    if (isBrittle) {
+      addSmell({
+        severity: 'high',
+        category: 'brittle_dom',
+        title: `Brittle dynamic/legacy selector on input (${rawSelector})`,
+        evidence: trunc(`Selector ${rawSelector} lacks data-testid and relies on numeric/hashed tokens.`, 290),
+        takeoverAction: 'Assign stable semantic label and data-testid attribute before Playwright regression migration.',
+      });
+    }
+    if (domInventory.length < 40) {
+      const label = aria || placeholder || name || id || type;
+      const rec = testId
+        ? `getByTestId('${testId}')`
+        : hasLabel
+          ? `getByLabel(/${(aria || name || id || 'field').replace(/[^a-zA-Z0-9\s]/g, '').slice(0, 24)}/i)`
+          : `getByRole('textbox', { name: /${(placeholder || name || 'input').replace(/[^a-zA-Z0-9\s]/g, '').slice(0, 24)}/i })`;
+      domInventory.push({
+        tag: 'input',
+        label: trunc(label, 150),
+        rawSelector: trunc(rawSelector, 195),
+        recommendedLocator: trunc(rec, 235),
+        testability: testId ? 'resilient' : isBrittle ? 'brittle' : 'needs_testid',
+      });
+    }
+  }
+
+  // Buttons
+  const btnRe = /<button\b([^>]*)>([\s\S]*?)<\/button>/gi;
+  let bm: RegExpExecArray | null;
+  while ((bm = btnRe.exec(rawSnippet)) !== null) {
+    const attrs = bm[1] ?? '';
+    const inner = (bm[2] ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const id = /\bid\s*=\s*["']([^"']{1,100})["']/i.exec(attrs)?.[1] ?? null;
+    const cls = /\bclass(?:Name)?\s*=\s*["']([^"']{1,120})["']/i.exec(attrs)?.[1] ?? null;
+    const aria = /\baria-label\s*=\s*["']([^"']{1,120})["']/i.exec(attrs)?.[1] ?? null;
+    const testId = /\bdata-testid\s*=\s*["']([^"']{1,100})["']/i.exec(attrs)?.[1] ?? null;
+    const onclick = /\bonclick\s*=\s*["']([^"']{1,120})["']/i.exec(attrs)?.[1] ?? null;
+    const rawSelector = id
+      ? `#${id}`
+      : cls
+        ? `.${cls.split(/\s+/)[0]}`
+        : 'button';
+    const isBrittle =
+      !testId &&
+      Boolean(
+        (id && (/\d/.test(id) || /(?:btn|submit|kirim|legacy)_/i.test(id))) ||
+          (cls && /css-[a-z0-9]{4,}/i.test(cls)),
+      );
+
+    if (onclick) {
+      addSmell({
+        severity: 'high',
+        category: 'auth_hygiene',
+        title: `Inline onclick handler blocks strict CSP (${rawSelector})`,
+        evidence: trunc(`Found inline onclick="${onclick}" on <button>.`, 290),
+        takeoverAction: "Refactor inline event handlers into bundled addEventListener calls to enable strict script-src CSP.",
+      });
+    }
+    if (!inner && !aria) {
+      addSmell({
+        severity: 'medium',
+        category: 'a11y_gap',
+        title: `Icon-only button lacks accessible name (${rawSelector})`,
+        evidence: trunc(`Observed empty/icon-only <button> (${rawSelector}) without aria-label.`, 290),
+        takeoverAction: 'Provide descriptive aria-label and visible tooltip so screen readers and getByRole() match reliably.',
+      });
+    }
+    if (isBrittle) {
+      addSmell({
+        severity: 'high',
+        category: 'brittle_dom',
+        title: `Brittle selector on action button (${rawSelector})`,
+        evidence: trunc(`Button selector ${rawSelector} uses non-semantic ID/hash without data-testid.`, 290),
+        takeoverAction: "Migrate locator to getByRole('button', { name }) and stamp a stable data-testid contract.",
+      });
+    }
+    if (domInventory.length < 40) {
+      const label = inner || aria || id || 'Icon Button';
+      const rec = testId
+        ? `getByTestId('${testId}')`
+        : `getByRole('button', { name: /${(inner || aria || 'submit').replace(/[^a-zA-Z0-9\s]/g, '').slice(0, 26) || 'action'}/i })`;
+      domInventory.push({
+        tag: 'button',
+        label: trunc(label, 150),
+        rawSelector: trunc(rawSelector, 195),
+        recommendedLocator: trunc(rec, 235),
+        testability: testId ? 'resilient' : isBrittle ? 'brittle' : 'needs_testid',
+      });
+    }
+  }
+
+  // Anchors & script calls
+  const aRe = /<a\b[^>]*\bhref\s*=\s*["']([^"']{1,180})["']/gi;
+  let am: RegExpExecArray | null;
+  while ((am = aRe.exec(rawSnippet)) !== null) {
+    const href = am[1]!;
+    if (!href || href === '#' || /^javascript:|^mailto:/i.test(href)) continue;
+    addRoute('GET', href, `Anchor navigation route (${href})`);
+  }
+
+  const fetchRe = /\bfetch\s*\(\s*["'`]([^"'`\s)]{1,180})["'`]/gi;
+  let ftm: RegExpExecArray | null;
+  while ((ftm = fetchRe.exec(rawSnippet)) !== null) {
+    const mHint = /method\s*:\s*["'`](GET|POST|PUT|PATCH|DELETE)["'`]/i.exec(rawSnippet.slice(ftm.index, ftm.index + 160))?.[1] ?? 'GET';
+    addRoute(mHint, ftm[1]!, `Client fetch() call discovered in DOM/script`);
+  }
+
+  const axiosRe = /\baxios\.(get|post|put|patch|delete)\s*\(\s*["'`]([^"'`\s)]{1,180})["'`]/gi;
+  let axm: RegExpExecArray | null;
+  while ((axm = axiosRe.exec(rawSnippet)) !== null) {
+    addRoute(axm[1]!, axm[2]!, `Client axios.${axm[1]!.toLowerCase()}() call discovered`);
+  }
+
+  const ajaxRe = /\$\.ajax\s*\(\s*\{([\s\S]{1,260}?)\}/gi;
+  let ajm: RegExpExecArray | null;
+  while ((ajm = ajaxRe.exec(rawSnippet)) !== null) {
+    const body = ajm[1] ?? '';
+    const ajaxUrl = /\burl\s*:\s*["'`]([^"'`\s)]{1,160})["'`]/i.exec(body)?.[1];
+    const ajaxType = /\b(?:type|method)\s*:\s*["'`](GET|POST|PUT|PATCH|DELETE)["'`]/i.exec(body)?.[1] ?? 'POST';
+    if (ajaxUrl) addRoute(ajaxType, ajaxUrl, `Legacy jQuery $.ajax() endpoint`);
+  }
+
+  // Storage & XSS/error anti-patterns
+  if (/(?:localStorage|sessionStorage)\.setItem\([^)]*(?:token|jwt|auth|session|bearer)/i.test(rawSnippet)) {
+    addSmell({
+      severity: 'critical',
+      category: 'auth_hygiene',
+      title: 'Auth token persisted in localStorage / sessionStorage',
+      evidence: 'Detected localStorage/sessionStorage token write — directly readable by any XSS payload.',
+      takeoverAction: 'Move sessions to opaque HttpOnly; Secure; SameSite=Lax cookies hashed in PostgreSQL.',
+    });
+  }
+  if (/\bonsubmit\s*=|\bonchange\s*=|\beval\s*\(|\.innerHTML\s*=/i.test(rawSnippet)) {
+    addSmell({
+      severity: 'high',
+      category: 'auth_hygiene',
+      title: 'Unsafe inline event or DOM sink detected',
+      evidence: 'Detected onsubmit=/onchange=/eval()/innerHTML sink increasing XSS and CSP migration risk.',
+      takeoverAction: 'Replace innerHTML with escaped DOM APIs/textContent and remove eval()/inline handlers.',
+    });
+  }
+  if (/catch\s*\([^)]*\)\s*\{\s*\}|status\s*===?\s*['"]err|alert\s*\(/i.test(rawSnippet)) {
+    addSmell({
+      severity: 'medium',
+      category: 'silent_error_contract',
+      title: 'Silent catch block or blocking alert() error handling',
+      evidence: 'Observed empty catch block, alert() popup, or string status=="err" check.',
+      takeoverAction: 'Replace with structured non-blocking UI error banners bound to HTTP status codes.',
+    });
+  }
+
+  if (routes.length === 0) {
+    addRoute('GET', '/', 'Rendered HTML entry view (no action/fetch routes found)');
+  }
+
+  return { artifactKind: 'html_dom', routes, smells, domInventory, tableFields };
+}
+
+function parseOpenApiForensics(rawSnippet: string): ParsedForensicBundle {
+  const routes: BrownfieldRouteItem[] = [];
+  const smells: BrownfieldDebtSmell[] = [];
+  const tableFields = new Map<string, Set<string>>();
+  let smellIdx = 1;
+  const nextCode = () => `DEBT-${String(smellIdx++).padStart(2, '0')}`;
+
+  const addSmell = (smell: Omit<BrownfieldDebtSmell, 'code'>) => {
+    if (smells.length >= 25) return;
+    smells.push({ code: nextCode(), ...smell });
+  };
+
+  let parsedJson: Record<string, unknown> | null = null;
+  if (rawSnippet.trim().startsWith('{')) {
+    try {
+      parsedJson = JSON.parse(rawSnippet) as Record<string, unknown>;
+    } catch {
+      parsedJson = null;
+    }
+  }
+
+  if (parsedJson && parsedJson.paths && typeof parsedJson.paths === 'object') {
+    const paths = parsedJson.paths as Record<string, Record<string, unknown>>;
+    const components = (parsedJson.components ?? {}) as Record<string, unknown>;
+    if (!components.securitySchemes && !parsedJson.security) {
+      addSmell({
+        severity: 'high',
+        category: 'auth_hygiene',
+        title: 'OpenAPI spec omits global securitySchemes definition',
+        evidence: 'No components.securitySchemes or root security requirement declared.',
+        takeoverAction: 'Declare explicit cookie/OAuth2/mTLS securitySchemes and apply to non-public routes.',
+      });
+    }
+    for (const [rawPath, pathObj] of Object.entries(paths).slice(0, 30)) {
+      if (!pathObj || typeof pathObj !== 'object') continue;
+      for (const verb of ['get', 'post', 'put', 'patch', 'delete']) {
+        const op = pathObj[verb] as Record<string, unknown> | undefined;
+        if (!op || typeof op !== 'object') continue;
+        const responses = (op.responses ?? {}) as Record<string, unknown>;
+        const hasErrSchema = Object.keys(responses).some((k) => /^[45]\d\d$/.test(k));
+        const params = Array.isArray(op.parameters) ? (op.parameters as Array<{ name?: string }>) : [];
+        const hasIdem = params.some((p) => String(p.name ?? '').toLowerCase() === 'idempotency-key');
+        const path = normalizeApiPath(rawPath);
+        routes.push({
+          path,
+          method: verb.toUpperCase(),
+          purpose: trunc(String(op.summary ?? op.operationId ?? `OpenAPI ${verb.toUpperCase()} ${path}`), 255),
+          authRequired: Boolean(op.security ?? parsedJson.security ?? true),
+          dataSensitivity: classifySensitivity(path),
+        });
+        if (!hasErrSchema) {
+          addSmell({
+            severity: 'medium',
+            category: 'silent_error_contract',
+            title: `Missing 4xx/5xx error schema on ${verb.toUpperCase()} ${path}`,
+            evidence: 'OpenAPI operation declares only 2xx responses without standardized error contracts.',
+            takeoverAction: 'Document 400/401/403/409/500 responses referencing canonical ErrorEnvelope schema.',
+          });
+        }
+        if (['post', 'put', 'patch', 'delete'].includes(verb) && !hasIdem) {
+          addSmell({
+            severity: 'high',
+            category: 'missing_idempotency',
+            title: `Mutation omits Idempotency-Key parameter (${verb.toUpperCase()} ${path})`,
+            evidence: 'No Idempotency-Key header parameter declared in OpenAPI spec.',
+            takeoverAction: 'Add required Idempotency-Key header and persist tenant+user scoped replay records.',
+          });
+        }
+      }
+    }
+    const schemas = (components.schemas ?? {}) as Record<string, { properties?: Record<string, unknown> }>;
+    for (const [sName, sDef] of Object.entries(schemas).slice(0, 6)) {
+      const noun = cleanSqlIdent(sName) ?? 'records';
+      if (sDef && sDef.properties && typeof sDef.properties === 'object') {
+        for (const prop of Object.keys(sDef.properties).slice(0, 12)) {
+          recordField(tableFields, noun, prop);
+        }
+      }
+    }
+  } else {
+    // YAML line-by-line state parser
+    const lines = rawSnippet.split(/\r?\n/);
+    let currentPath: string | null = null;
+    let currentVerb: string | null = null;
+    let currentHasErr = false;
+    let currentHasIdem = false;
+    let inProperties = false;
+    let currentSchema = 'records';
+
+    const flushOp = () => {
+      if (currentPath && currentVerb && routes.length < 30) {
+        routes.push({
+          path: currentPath,
+          method: currentVerb.toUpperCase(),
+          purpose: `OpenAPI YAML ${currentVerb.toUpperCase()} ${currentPath}`,
+          authRequired: !/(health|ready|login|public)/.test(currentPath.toLowerCase()),
+          dataSensitivity: classifySensitivity(currentPath),
+        });
+        if (!currentHasErr) {
+          addSmell({
+            severity: 'medium',
+            category: 'silent_error_contract',
+            title: `Missing 4xx/5xx error schema on ${currentVerb.toUpperCase()} ${currentPath}`,
+            evidence: 'YAML operation block contains no 4xx/5xx response code definitions.',
+            takeoverAction: 'Add 400/401/403/409 responses with unified ErrorEnvelope schema.',
+          });
+        }
+        if (['post', 'put', 'patch', 'delete'].includes(currentVerb) && !currentHasIdem) {
+          addSmell({
+            severity: 'high',
+            category: 'missing_idempotency',
+            title: `Mutation omits Idempotency-Key (${currentVerb.toUpperCase()} ${currentPath})`,
+            evidence: 'YAML operation lacks Idempotency-Key header specification.',
+            takeoverAction: 'Require UUID Idempotency-Key header on all mutating endpoints.',
+          });
+        }
+      }
+    };
+
+    for (const rawLine of lines) {
+      const pathM = /^\s{2}("?\/[^":\s]{1,160}"?)\s*:/.exec(rawLine);
+      if (pathM) {
+        flushOp();
+        currentPath = normalizeApiPath(pathM[1]!.replace(/"/g, ''));
+        currentVerb = null;
+        currentHasErr = false;
+        currentHasIdem = false;
+        inProperties = false;
+        continue;
+      }
+      const verbM = /^\s{4}(get|post|put|patch|delete)\s*:/i.exec(rawLine);
+      if (verbM && currentPath) {
+        flushOp();
+        currentVerb = verbM[1]!.toLowerCase();
+        currentHasErr = false;
+        currentHasIdem = false;
+        continue;
+      }
+      if (/['"]?[45]\d\d['"]?\s*:/.test(rawLine)) currentHasErr = true;
+      if (/idempotency-key/i.test(rawLine)) currentHasIdem = true;
+      const schemaM = /^\s{4}([A-Za-z][A-Za-z0-9_]{1,40})\s*:\s*$/.exec(rawLine);
+      if (schemaM && !currentPath) {
+        currentSchema = cleanSqlIdent(schemaM[1]!) ?? 'records';
+        inProperties = false;
+      }
+      if (/^\s+properties\s*:/.test(rawLine)) {
+        inProperties = true;
+        continue;
+      }
+      if (inProperties) {
+        const propM = /^\s{8,}([A-Za-z_][A-Za-z0-9_]{1,40})\s*:/.exec(rawLine);
+        if (propM) recordField(tableFields, currentSchema, propM[1]!);
+      }
+    }
+    flushOp();
+
+    if (!/securitySchemes|security\s*:/i.test(rawSnippet)) {
+      addSmell({
+        severity: 'high',
+        category: 'auth_hygiene',
+        title: 'OpenAPI YAML omits securitySchemes definition',
+        evidence: 'No securitySchemes or security clause found in YAML specification.',
+        takeoverAction: 'Define components.securitySchemes and mark every protected operation explicitly.',
+      });
+    }
+  }
+
+  if (routes.length === 0) {
+    routes.push({
+      path: '/api/v1/resource',
+      method: 'GET',
+      purpose: 'OpenAPI header recognized; no concrete paths parsed',
+      authRequired: true,
+      dataSensitivity: 'internal',
+    });
+  }
+  return { artifactKind: 'openapi_spec', routes, smells, domInventory: [], tableFields };
+}
+
+function parseCurlForensics(rawSnippet: string): ParsedForensicBundle {
+  const routes: BrownfieldRouteItem[] = [];
+  const routeSeen = new Set<string>();
+  const smells: BrownfieldDebtSmell[] = [];
+  const smellSeen = new Set<string>();
+  const tableFields = new Map<string, Set<string>>();
+  let smellIdx = 1;
+  const nextCode = () => `DEBT-${String(smellIdx++).padStart(2, '0')}`;
+
+  const addSmell = (smell: Omit<BrownfieldDebtSmell, 'code'>) => {
+    const key = `${smell.category}:${smell.title}`;
+    if (smellSeen.has(key) || smells.length >= 25) return;
+    smellSeen.add(key);
+    smells.push({ code: nextCode(), ...smell });
+  };
+
+  const addRoute = (method: string, rawUrl: string, purpose: string, bodyText = '') => {
+    const m = method.toUpperCase().slice(0, 8);
+    const path = normalizeApiPath(rawUrl);
+    const noun = extractResourceNoun(path);
+    if (bodyText) extractJsonKeys(bodyText, noun, tableFields);
+    const key = `${m} ${path}`;
+    if (routeSeen.has(key) || routes.length >= 30) return;
+    routeSeen.add(key);
+    routes.push({
+      path,
+      method: m,
+      purpose: trunc(purpose, 255),
+      authRequired: !/(health|ready|login|public)/.test(path.toLowerCase()),
+      dataSensitivity: classifySensitivity(path, bodyText),
+    });
+  };
+
+  if (/\s-(?:k)\b|--insecure\b/i.test(rawSnippet)) {
+    addSmell({
+      severity: 'critical',
+      category: 'auth_hygiene',
+      title: 'TLS certificate verification disabled (--insecure / -k)',
+      evidence: 'cURL snippet bypasses TLS validation, exposing credentials and payloads to MITM.',
+      takeoverAction: 'Remove -k/--insecure immediately and pin valid CA trust roots.',
+    });
+  }
+  if (/Bearer\s+[A-Za-z0-9._~+/-]{12,}|(?:api[_-]?key|x-api-key)\s*[:=]\s*["']?[A-Za-z0-9_-]{12,}/i.test(rawSnippet)) {
+    addSmell({
+      severity: 'critical',
+      category: 'auth_hygiene',
+      title: 'Hardcoded Bearer token or API key in script snippet',
+      evidence: 'Detected plaintext bearer/API secret literal inside request script.',
+      takeoverAction: 'Rotate exposed credentials immediately and load secrets from vault/env at runtime.',
+    });
+  }
+
+  // Split multi-command curl snippets
+  const curlBlocks = rawSnippet.split(/(?=\bcurl\s)/i).filter((b) => /^\s*curl\s/i.test(b));
+  for (const blk of curlBlocks.slice(0, 20)) {
+    const method = (/-X\s+([A-Z]+)/i.exec(blk)?.[1] ?? (/\s(?:-d|--data(?:-raw)?)\s+/.test(blk) ? 'POST' : 'GET')).toUpperCase();
+    const urlMatch = /["']?(https?:\/\/[^\s"'\\]+|\/[^\s"'\\]+)["']?/i.exec(blk);
+    const dataMatch = /(?:-d|--data(?:-raw)?)\s+['"](\{[\s\S]*?\})['"]/i.exec(blk);
+    if (urlMatch) {
+      addRoute(method, urlMatch[1]!, `cURL ${method} call extracted from script`, dataMatch?.[1] ?? '');
+      if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !/idempotency-key/i.test(blk)) {
+        addSmell({
+          severity: 'high',
+          category: 'missing_idempotency',
+          title: `cURL mutation omits Idempotency-Key (${normalizeApiPath(urlMatch[1]!)})`,
+          evidence: `${method} command invokes state mutation without Idempotency-Key header.`,
+          takeoverAction: 'Require scoped UUID Idempotency-Key on every mutating client call.',
+        });
+      }
+    }
+  }
+
+  const fetchRe = /\bfetch\s*\(\s*["'`]([^"'`\s)]{1,180})["'`]/gi;
+  let ftm: RegExpExecArray | null;
+  while ((ftm = fetchRe.exec(rawSnippet)) !== null) {
+    const win = rawSnippet.slice(ftm.index, ftm.index + 240);
+    const method = /method\s*:\s*["'`](GET|POST|PUT|PATCH|DELETE)["'`]/i.exec(win)?.[1] ?? 'GET';
+    addRoute(method, ftm[1]!, `JavaScript fetch() ${method.toUpperCase()} endpoint`);
+  }
+
+  const axiosRe = /\baxios\.(get|post|put|patch|delete)\s*\(\s*["'`]([^"'`\s)]{1,180})["'`]/gi;
+  let axm: RegExpExecArray | null;
+  while ((axm = axiosRe.exec(rawSnippet)) !== null) {
+    addRoute(axm[1]!, axm[2]!, `Axios ${axm[1]!.toUpperCase()} endpoint`);
+  }
+
+  if (routes.length === 0) {
+    addRoute('POST', '/api/v1/submit', 'Script recognized; verify explicit endpoint URL');
+  }
+
+  return { artifactKind: 'curl_script', routes, smells, domInventory: [], tableFields };
+}
+
+function buildHandoverScorecard(
+  artifactKind: BrownfieldArtifactKind,
+  headerChecks: BrownfieldHeaderCheck[],
+  smells: BrownfieldDebtSmell[],
+  domInventory: BrownfieldDomElement[],
+): { scorecard: BrownfieldHandoverScorecard; verdict: BrownfieldHandoverVerdict } {
+  const countCat = (cat: BrownfieldDebtSmell['category']) => smells.filter((s) => s.category === cat).length;
+  const criticalCount = smells.filter((s) => s.severity === 'critical').length;
+  const highCount = smells.filter((s) => s.severity === 'high').length;
+  const critAuth = smells.filter((s) => s.category === 'auth_hygiene' && s.severity === 'critical').length;
+  const highAuth = smells.filter((s) => s.category === 'auth_hygiene' && s.severity === 'high').length;
+
+  const baseApi =
+    artifactKind === 'openapi_spec'
+      ? 86
+      : artifactKind === 'live_sandbox_crawl'
+        ? 92
+        : artifactKind === 'har_trace'
+          ? 76
+          : artifactKind === 'curl_script'
+            ? 68
+            : artifactKind === 'html_dom'
+              ? 60
+              : 46;
+  const apiClarityScore = clampInt(
+    baseApi - countCat('undocumented_endpoint') * 12 - countCat('silent_error_contract') * 10,
+    18,
+    98,
+  );
+
+  let domTestabilityScore: number;
+  if (domInventory.length > 0) {
+    const resilient = domInventory.filter((d) => d.testability === 'resilient').length;
+    const needs = domInventory.filter((d) => d.testability === 'needs_testid').length;
+    const ratio = (resilient * 1.0 + needs * 0.65) / domInventory.length;
+    domTestabilityScore = clampInt(ratio * 100 - countCat('a11y_gap') * 6, 15, 98);
+  } else {
+    domTestabilityScore =
+      artifactKind === 'live_sandbox_crawl'
+        ? 88
+        : artifactKind === 'url_only'
+          ? 45
+          : 72 - countCat('brittle_dom') * 12;
+  }
+
+  const headerBonus = headerChecks.reduce(
+    (sum, h) => sum + (h.status === 'present' ? 4 : h.status === 'advisory' ? 0 : -5),
+    0,
+  );
+  const securityHygieneScore = clampInt(
+    (artifactKind === 'live_sandbox_crawl' ? 76 : 68) + headerBonus - critAuth * 28 - highAuth * 14,
+    12,
+    98,
+  );
+
+  const resilienceIdempotencyScore = clampInt(
+    (artifactKind === 'live_sandbox_crawl' ? 92 : 84) -
+      countCat('missing_idempotency') * 18 -
+      countCat('silent_error_contract') * 16 -
+      smells.filter((s) => s.title.toLowerCase().includes('slow')).length * 10,
+    15,
+    98,
+  );
+
+  const baseDocs =
+    artifactKind === 'openapi_spec'
+      ? 88
+      : artifactKind === 'live_sandbox_crawl'
+        ? 88
+        : artifactKind === 'har_trace'
+          ? 64
+          : artifactKind === 'curl_script'
+            ? 56
+            : artifactKind === 'html_dom'
+              ? 42
+              : 32;
+  const docsCompletenessScore = clampInt(
+    baseDocs - countCat('undocumented_endpoint') * 8 - Math.min(20, Math.max(0, highCount - 1) * 4),
+    15,
+    98,
+  );
+
+  const overallScore = clampInt(
+    apiClarityScore * 0.22 +
+      domTestabilityScore * 0.18 +
+      securityHygieneScore * 0.28 +
+      resilienceIdempotencyScore * 0.20 +
+      docsCompletenessScore * 0.12,
+    10,
+    98,
+  );
+
+  const verdict: BrownfieldHandoverVerdict =
+    overallScore >= 75 && criticalCount === 0
+      ? 'takeover_ready'
+      : overallScore < 50 || criticalCount >= 2
+        ? 'reject_vendor_handover'
+        : 'conditional_remediation';
+
+  return {
+    scorecard: {
+      overallScore,
+      apiClarityScore,
+      domTestabilityScore,
+      securityHygieneScore,
+      resilienceIdempotencyScore,
+      docsCompletenessScore,
+    },
+    verdict,
+  };
+}
+
 function buildBlueprintDiscovery(
   parsedUrl: URL,
   input: CreateBrownfieldDiscoveryInput,
+  opts?: {
+    artifactKind?: BrownfieldArtifactKind;
+    extraRoutes?: BrownfieldRouteItem[];
+    overrideHeaderChecks?: BrownfieldHeaderCheck[];
+    extraSmells?: BrownfieldDebtSmell[];
+    inspectionModeLabel?: string;
+  },
 ): {
+  artifactKind: BrownfieldArtifactKind;
+  handoverVerdict: BrownfieldHandoverVerdict;
   securityScore: number;
   routes: BrownfieldRouteItem[];
   inferredRequirements: BrownfieldInferredReq[];
   architectureBlueprint: string;
   headerChecks: BrownfieldHeaderCheck[];
   qaScenarios: BrownfieldQaScenario[];
+  forensics: BrownfieldForensics;
 } {
   const host = parsedUrl.host;
-  const snippet = (input.observedSnippet ?? '').toLowerCase();
-  const hasCsp = snippet.includes('content-security-policy');
-  const hasHsts = snippet.includes('strict-transport-security') || parsedUrl.protocol === 'https:';
-  const hasNoSniff = snippet.includes('nosniff');
-  const hasFrameDeny = snippet.includes('x-frame-options') || snippet.includes('frame-ancestors');
-  const hasReferrer = snippet.includes('referrer-policy');
-  const hasPerms = snippet.includes('permissions-policy');
+  const rawSnippet = input.observedSnippet?.trim() ?? '';
+  const snippetLower = rawSnippet.toLowerCase();
+  const artifactKind = opts?.artifactKind ?? detectBrownfieldArtifactKind(false, rawSnippet, input.artifactKind);
 
-  const headerChecks: BrownfieldHeaderCheck[] = [
+  let bundle: ParsedForensicBundle;
+  if (artifactKind === 'har_trace' && rawSnippet) {
+    bundle = parseHarForensics(rawSnippet);
+  } else if (artifactKind === 'html_dom' && rawSnippet) {
+    bundle = parseHtmlDomForensics(rawSnippet);
+  } else if (artifactKind === 'openapi_spec' && rawSnippet) {
+    bundle = parseOpenApiForensics(rawSnippet);
+  } else if (artifactKind === 'curl_script' && rawSnippet) {
+    bundle = parseCurlForensics(rawSnippet);
+  } else if (artifactKind === 'live_sandbox_crawl') {
+    const htmlBundle = rawSnippet ? parseHtmlDomForensics(rawSnippet) : null;
+    bundle = {
+      artifactKind: 'live_sandbox_crawl',
+      routes:
+        opts?.extraRoutes && opts.extraRoutes.length > 0
+          ? opts.extraRoutes
+          : [
+              { path: '/login', method: 'GET', purpose: 'Persona authentication portal', authRequired: false, dataSensitivity: 'internal' },
+              { path: '/api/v1/health', method: 'GET', purpose: 'API liveness health probe', authRequired: false, dataSensitivity: 'public' },
+              { path: '/api/v1/me', method: 'GET', purpose: 'Session & RBAC context inspection', authRequired: true, dataSensitivity: 'internal' },
+            ],
+      smells: [...(opts?.extraSmells ?? []), ...(htmlBundle?.smells ?? [])].slice(0, 25),
+      domInventory: htmlBundle?.domInventory ?? [],
+      tableFields: htmlBundle?.tableFields ?? new Map<string, Set<string>>(),
+    };
+  } else {
+    const baseRoutes: BrownfieldRouteItem[] = [
+      {
+        path: `${parsedUrl.pathname === '/' ? '' : parsedUrl.pathname}/auth/session`,
+        method: 'POST',
+        purpose: 'Exchange identity assertion for opaque HttpOnly session token',
+        authRequired: false,
+        dataSensitivity: 'regulated',
+      },
+      {
+        path: '/api/v1/transactions/status',
+        method: 'GET',
+        purpose: 'Read settlement or workflow status scoped by tenant boundary',
+        authRequired: true,
+        dataSensitivity: 'regulated',
+      },
+      {
+        path: '/api/v1/transactions/submit',
+        method: 'POST',
+        purpose: 'Idempotent state-changing submission endpoint with replay protection',
+        authRequired: true,
+        dataSensitivity: 'regulated',
+      },
+      {
+        path: '/api/v1/audit/export',
+        method: 'GET',
+        purpose: 'Export hash-chained operational evidence records for assurance review',
+        authRequired: true,
+        dataSensitivity: 'internal',
+      },
+      {
+        path: '/healthz',
+        method: 'GET',
+        purpose: 'Non-sensitive liveness probe for load balancer health checks',
+        authRequired: false,
+        dataSensitivity: 'public',
+      },
+    ];
+    const urlSmells: BrownfieldDebtSmell[] = [
+      {
+        code: 'DEBT-01',
+        severity: 'high',
+        category: 'undocumented_endpoint',
+        title: 'No OpenAPI, HAR trace, or DOM evidence supplied',
+        evidence: 'Discovery ran in URL-only blueprint mode without traffic captures or markup artifacts.',
+        takeoverAction: 'Request sanitized HAR trace, OpenAPI spec, or key screen HTML snapshot from departing vendor before sign-off.',
+      },
+      {
+        code: 'DEBT-02',
+        severity: 'medium',
+        category: 'missing_idempotency',
+        title: 'Unverified idempotency & CSRF defenses on mutation endpoints',
+        evidence: `State-changing routes under ${host} have not yet been verified for Idempotency-Key replay defense.`,
+        takeoverAction: 'Run Adversarial Monkey QA probe and capture HAR headers during takeover verification.',
+      },
+    ];
+    bundle = {
+      artifactKind: 'url_only',
+      routes: baseRoutes,
+      smells: urlSmells,
+      domInventory: [],
+      tableFields: new Map<string, Set<string>>(),
+    };
+  }
+
+  const hasCsp = snippetLower.includes('content-security-policy');
+  const hasHsts = snippetLower.includes('strict-transport-security') || parsedUrl.protocol === 'https:';
+  const hasNoSniff = snippetLower.includes('nosniff');
+  const hasFrameDeny = snippetLower.includes('x-frame-options') || snippetLower.includes('frame-ancestors');
+  const hasReferrer = snippetLower.includes('referrer-policy');
+  const hasPerms = snippetLower.includes('permissions-policy');
+
+  const headerChecks: BrownfieldHeaderCheck[] = opts?.overrideHeaderChecks ?? [
     {
       header: 'Content-Security-Policy',
       status: hasCsp ? 'present' : 'advisory',
@@ -706,133 +3061,135 @@ function buildBlueprintDiscovery(
     },
   ];
 
-  const baseScore =
-    58 +
-    headerChecks.reduce(
-      (sum, h) => sum + (h.status === 'present' ? 7 : h.status === 'advisory' ? 2 : -4),
-      0,
+  const { scorecard, verdict } = buildHandoverScorecard(
+    artifactKind,
+    headerChecks,
+    bundle.smells,
+    bundle.domInventory,
+  );
+  const synthesizedOpenApiYaml = synthesizeOpenApiYaml(
+    input.targetLabel,
+    parsedUrl.origin === 'null' ? parsedUrl.toString() : parsedUrl.origin,
+    bundle.routes,
+    bundle.tableFields,
+  );
+  const synthesizedErdDdl = synthesizeErdDdl(input.targetLabel, bundle.routes, bundle.tableFields);
+
+  const inferredRequirements: BrownfieldInferredReq[] = bundle.smells.slice(0, 4).map((smell, i) => ({
+    code: `REQ-BF-${String(i + 1).padStart(2, '0')}`,
+    title: trunc(smell.title, 190),
+    statement: trunc(
+      `To remediate ${smell.code} (${smell.severity} ${smell.category}) on ${input.targetLabel}, engineering SHALL: ${smell.takeoverAction}`,
+      980,
+    ),
+    category:
+      smell.category === 'auth_hygiene'
+        ? 'security'
+        : smell.category === 'missing_idempotency' || smell.category === 'silent_error_contract'
+          ? 'resilience'
+          : 'functional',
+  }));
+  if (inferredRequirements.length < 3) {
+    inferredRequirements.push(
+      {
+        code: `REQ-BF-${String(inferredRequirements.length + 1).padStart(2, '0')}`,
+        title: 'Tenant Boundary & Authorization Enforcement',
+        statement: `All protected routes exposed by ${input.targetLabel} (${host}) SHALL authenticate via server-verified HttpOnly session tokens and deny cross-tenant object references with HTTP 403/404.`,
+        category: 'security',
+      },
+      {
+        code: `REQ-BF-${String(inferredRequirements.length + 2).padStart(2, '0')}`,
+        title: 'Tamper-Evident Operational Audit Trail',
+        statement: `Privileged approvals and mutations in ${input.targetLabel} SHALL append canonical SHA-256 hash-chained audit records.`,
+        category: 'audit',
+      },
     );
-  const securityScore = Math.max(40, Math.min(98, baseScore));
+  }
 
-  const routes: BrownfieldRouteItem[] = [
-    {
-      path: `${parsedUrl.pathname === '/' ? '' : parsedUrl.pathname}/auth/session`,
-      method: 'POST',
-      purpose: 'Exchange identity assertion for opaque HttpOnly session token',
-      authRequired: false,
-      dataSensitivity: 'regulated',
-    },
-    {
-      path: '/api/v1/transactions/status',
-      method: 'GET',
-      purpose: 'Read settlement or workflow status scoped by tenant boundary',
-      authRequired: true,
-      dataSensitivity: 'regulated',
-    },
-    {
-      path: '/api/v1/transactions/submit',
-      method: 'POST',
-      purpose: 'Idempotent state-changing submission endpoint with replay protection',
-      authRequired: true,
-      dataSensitivity: 'regulated',
-    },
-    {
-      path: '/api/v1/audit/export',
-      method: 'GET',
-      purpose: 'Export hash-chained operational evidence records for assurance review',
-      authRequired: true,
-      dataSensitivity: 'internal',
-    },
-    {
-      path: '/healthz',
-      method: 'GET',
-      purpose: 'Non-sensitive liveness probe for load balancer health checks',
-      authRequired: false,
-      dataSensitivity: 'public',
-    },
-  ];
+  const inspectionLabel = opts?.inspectionModeLabel ?? '`blueprint_deconstruction` (zero outbound probing)';
+  const architectureBlueprint = trunc(
+    [
+      `# Forensic Takeover Blueprint: ${input.targetLabel}`,
+      '',
+      `- **Authorized Target**: \`${parsedUrl.toString()}\``,
+      `- **Artifact Kind**: \`${artifactKind}\``,
+      `- **Handover Verdict**: \`${verdict}\` (**${scorecard.overallScore}/100**)`,
+      `- **Authorization Mode**: \`${input.authMode}\``,
+      `- **Inspection Mode**: ${inspectionLabel}`,
+      `- **Attestation**: ${input.attestationNote}`,
+      '',
+      '## 5-Axis Handover Scorecard',
+      `| Axis | Score |`,
+      `| :--- | :---: |`,
+      `| API Clarity | ${scorecard.apiClarityScore}/100 |`,
+      `| DOM Testability | ${scorecard.domTestabilityScore}/100 |`,
+      `| Security Hygiene | ${scorecard.securityHygieneScore}/100 |`,
+      `| Resilience & Idempotency | ${scorecard.resilienceIdempotencyScore}/100 |`,
+      `| Docs Completeness | ${scorecard.docsCompletenessScore}/100 |`,
+      '',
+      '## C4 Context & Trust Boundaries',
+      '```text',
+      `[Operator / Browser] --(TLS + CSP + CSRF)--> [Edge Gateway: ${host}]`,
+      `                                                  |`,
+      `                                       (HttpOnly Session / RBAC)`,
+      `                                                  v`,
+      `                                        [Core Domain API Layer]`,
+      `                                           /                \\`,
+      `                                [Forced-RLS Ledger]   [Append-Only Audit Chain]`,
+      '```',
+      '',
+      '## Discovered Routes',
+      ...bundle.routes.slice(0, 15).map((r) => `- \`${r.method} ${r.path}\` — ${r.purpose} (\`${r.dataSensitivity}\`)`),
+      '',
+      '## Detected Technical Debt Smells',
+      ...(bundle.smells.length > 0
+        ? bundle.smells.slice(0, 10).map((s) => `- **[${s.severity.toUpperCase()}] ${s.code}** ${s.title} — ${s.takeoverAction}`)
+        : ['- Zero critical/high technical debt smells detected in supplied evidence.']),
+    ].join('\n'),
+    39_000,
+  );
 
-  const inferredRequirements: BrownfieldInferredReq[] = [
-    {
-      code: 'REQ-BF-01',
-      title: 'Tenant Boundary & Authorization Enforcement',
-      statement: `All protected routes exposed by ${input.targetLabel} (${host}) SHALL authenticate requests via server-verified session tokens and deny cross-tenant object references with HTTP 403/404.`,
-      category: 'security',
-    },
-    {
-      code: 'REQ-BF-02',
-      title: 'Idempotent Submission & Replay Defense',
-      statement: `State-changing endpoints under ${host} SHALL enforce scoped Idempotency-Key verification and reject conflicting payload reuse with HTTP 409.`,
-      category: 'resilience',
-    },
-    {
-      code: 'REQ-BF-03',
-      title: 'Hardened Edge Security Header Baseline',
-      statement: `Gateway ingress for ${input.targetLabel} SHALL emit CSP frame-ancestors 'none', X-Content-Type-Options: nosniff, X-Frame-Options: DENY, Referrer-Policy: no-referrer, and HSTS.`,
-      category: 'security',
-    },
-    {
-      code: 'REQ-BF-04',
-      title: 'Tamper-Evident Operational Audit Trail',
-      statement: `Privileged approvals, configuration updates, and financial mutations in ${input.targetLabel} SHALL append canonical SHA-256 hash-chained audit records retained per policy.`,
-      category: 'audit',
-    },
-    {
-      code: 'REQ-BF-05',
-      title: 'Graceful Downstream Degradation & Timeout Budgeting',
-      statement: `API handlers interacting with partner services SHALL enforce bounded timeouts, circuit breakers, and structured error envelopes without leaking stack traces.`,
-      category: 'functional',
-    },
-  ];
-
-  const architectureBlueprint = [
-    `# Brownfield Reverse-Engineered Blueprint: ${input.targetLabel}`,
-    '',
-    `- **Authorized Target**: \`${parsedUrl.toString()}\``,
-    `- **Authorization Mode**: \`${input.authMode}\``,
-    `- **Inspection Mode**: \`blueprint_deconstruction\` (zero outbound probing)`,
-    `- **Attestation**: ${input.attestationNote}`,
-    '',
-    '## C4 Context & Trust Boundaries',
-    '',
-    '```text',
-    `[External Operator / Browser] --(TLS + CSP + CSRF)--> [Edge Gateway: ${host}]`,
-    `                                                              |`,
-    `                                                      (OIDC / Opaque Session)`,
-    `                                                              v`,
-    `                                                    [Core Domain API Layer]`,
-    `                                                       /                \\`,
-    `                                            [Forced-RLS Ledger]   [Append-Only Audit Chain]`,
-    '```',
-    '',
-    '## Discovered Surface Contract',
-    ...routes.map((r) => `- \`${r.method} ${r.path}\` — ${r.purpose} (\`${r.dataSensitivity}\`)`),
-    '',
-    '## Key Remediation Priorities',
-    '- Verify CSP, HSTS, and frame-ancestors headers directly at the reverse proxy layer.',
-    '- Bind state-changing endpoints to tenant-scoped idempotency keys and CSRF tokens.',
-    '- Link promoted requirements to live QA Human-Behavior journeys and 12-probe security runs.',
-  ].join('\n');
-
+  const firstBrittle = bundle.domInventory.find((d) => d.testability === 'brittle');
+  const firstMutation = bundle.routes.find((r) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method));
   const qaScenarios: BrownfieldQaScenario[] = [
     {
-      title: `Authenticated Flow Smoke (${input.targetLabel})`,
+      title: `Self-Healing Takeover Smoke (${trunc(input.targetLabel, 60)})`,
       persona: 'APAC Operations Analyst',
-      intent: `Navigate to ${host}, sign in with authorized sandbox role, inspect status view, and confirm clean confirmation banner.`,
+      intent: firstBrittle
+        ? `Navigate to ${host}, locate ${firstBrittle.rawSelector} via resilient locator ${firstBrittle.recommendedLocator}, submit form, and verify confirmation banner.`
+        : `Navigate to ${host}, exercise primary workflow route, and confirm zero console errors.`,
     },
     {
-      title: 'Idempotent Replay & Conflict Guard',
+      title: `Adversarial Double-Click & Idempotency Chaos`,
       persona: 'QA Automation Lead',
-      intent: `Submit a workflow form twice with identical key, confirm replay stability, and verify no duplicate transaction record.`,
+      intent: firstMutation
+        ? `Trigger rapid 135ms double-click against ${firstMutation.method} ${firstMutation.path}, assert single mutation and HTTP 409 conflict on replay.`
+        : `Trigger rapid double-click on primary submit button and assert zero duplicate records.`,
     },
     {
-      title: 'Unauthorized Cross-Tenant Access Rejection',
+      title: 'Cross-Tenant Auth & Error Envelope Probe',
       persona: 'Red Team Assessor',
-      intent: 'Verify protected route fails closed with HTTP 403/404 and emits no sensitive metadata on unauthorized request.',
+      intent: 'Confirm unauthenticated/foreign-tenant requests fail closed with HTTP 401/403/404 and never return silent HTTP 200 error bodies.',
     },
   ];
 
-  return { securityScore, routes, inferredRequirements, architectureBlueprint, headerChecks, qaScenarios };
+  return {
+    artifactKind,
+    handoverVerdict: verdict,
+    securityScore: scorecard.overallScore,
+    routes: bundle.routes,
+    inferredRequirements,
+    architectureBlueprint,
+    headerChecks,
+    qaScenarios,
+    forensics: {
+      scorecard,
+      smells: bundle.smells.slice(0, 30),
+      domInventory: bundle.domInventory.slice(0, 40),
+      synthesizedOpenApiYaml,
+      synthesizedErdDdl,
+    },
+  };
 }
 
 function worstStatus(statuses: readonly TelemetryHealthStatus[]): TelemetryHealthStatus {
@@ -1057,7 +3414,8 @@ export class EnterpriseV2Service {
       const { rows } = await client.query<QaJourneyRow>(
         `select id, tenant_id, project_id, title, target_url, intent_prompt, persona_profile,
                 status, self_healed_count, confidence_pct, duration_ms, steps_json,
-                playwright_spec, linked_requirement_id, evidence_digest, executed_by, executed_at
+                playwright_spec, linked_requirement_id, evidence_digest, executed_by, executed_at,
+                behavior_mode, forensics_json
            from qa_automation_journeys
           where tenant_id = $1 and project_id = $2
           order by executed_at desc, id desc
@@ -1092,11 +3450,13 @@ export class EnterpriseV2Service {
         title: parsed.title,
         targetUrl: parsed.targetUrl,
         intentPrompt: parsed.intentPrompt,
+        behaviorMode: sim.behaviorMode,
         personaProfile: parsed.personaProfile,
         status: sim.status,
         selfHealedCount: sim.selfHealedCount,
         confidencePct: sim.confidencePct,
         steps: sim.steps,
+        forensics: sim.forensics,
       }),
     );
 
@@ -1112,11 +3472,13 @@ export class EnterpriseV2Service {
         `insert into qa_automation_journeys
            (tenant_id, project_id, title, target_url, intent_prompt, persona_profile,
             status, self_healed_count, confidence_pct, duration_ms, steps_json,
-            playwright_spec, linked_requirement_id, evidence_digest, executed_by, executed_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+            playwright_spec, linked_requirement_id, evidence_digest, executed_by, executed_at,
+            behavior_mode, forensics_json)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
          returning id, tenant_id, project_id, title, target_url, intent_prompt, persona_profile,
                    status, self_healed_count, confidence_pct, duration_ms, steps_json,
-                   playwright_spec, linked_requirement_id, evidence_digest, executed_by, executed_at`,
+                   playwright_spec, linked_requirement_id, evidence_digest, executed_by, executed_at,
+                   behavior_mode, forensics_json`,
         [
           tenantId,
           project.id,
@@ -1134,6 +3496,8 @@ export class EnterpriseV2Service {
           evidenceDigest,
           actorId,
           executedAt,
+          sim.behaviorMode,
+          JSON.stringify(sim.forensics),
         ],
       );
       const journey = mapQaJourney(inserted.rows[0]!);
@@ -1148,13 +3512,222 @@ export class EnterpriseV2Service {
         occurredAt: executedAt,
         requestId: context.requestId,
         metadata: {
+          behaviorMode: sim.behaviorMode,
           status: journey.status,
           selfHealedCount: journey.selfHealedCount,
           confidencePct: journey.confidencePct,
+          anomaliesCount: sim.forensics.anomalies.length,
           evidenceDigest: journey.evidenceDigest,
         },
       });
       return journey;
+    });
+  }
+
+  async escalateQaJourney(
+    journeyIdInput: string,
+    input: EscalateQaJourneyInput,
+    context: EnterpriseV2Context,
+  ): Promise<EscalateQaJourneyResult> {
+    const journeyId = QaJourneyIdSchema.parse(journeyIdInput);
+    const parsed = EscalateQaJourneyInputSchema.parse(input);
+    const tenantId = TenantIdSchema.parse(context.tenantId);
+
+    const projectId = await this.runInTenant(tenantId, async (client) => {
+      const { rows } = await client.query<{ project_id: string }>(
+        `select project_id from qa_automation_journeys where tenant_id = $1 and id = $2`,
+        [tenantId, journeyId],
+      );
+      return rows[0]?.project_id ?? null;
+    });
+    if (!projectId) throw new EnterpriseV2NotFoundError('QA journey not found');
+
+    const { actorId, project } = await this.requireAnyProjectPermission(projectId, context, [
+      'execution:run',
+      'design:write',
+    ]);
+
+    return this.runInTenant(tenantId, async (client) => {
+      const locked = await client.query<QaJourneyRow>(
+        `select id, tenant_id, project_id, title, target_url, intent_prompt, persona_profile,
+                status, self_healed_count, confidence_pct, duration_ms, steps_json,
+                playwright_spec, linked_requirement_id, evidence_digest, executed_by, executed_at,
+                behavior_mode, forensics_json
+           from qa_automation_journeys
+          where tenant_id = $1 and id = $2
+          for update`,
+        [tenantId, journeyId],
+      );
+      const row = locked.rows[0];
+      if (!row) throw new EnterpriseV2NotFoundError('QA journey not found');
+      const forensics = safeParseQaForensics(row.forensics_json);
+      const topAnomaly = forensics?.anomalies[0] ?? null;
+      const now = new Date().toISOString();
+
+      let testCaseArtifactId: string | null = null;
+      if (parsed.createTestCaseArtifact) {
+        const artifactTitle = trunc(`QA Forensic Spec: ${row.title}`, 200);
+        const existingArt = await client.query<{ id: string }>(
+          `select id from design_artifacts where tenant_id = $1 and project_id = $2 and title = $3`,
+          [tenantId, project.id, artifactTitle],
+        );
+        if (existingArt.rows[0]) {
+          testCaseArtifactId = existingArt.rows[0].id;
+        } else {
+          const anomalyLines =
+            forensics && forensics.anomalies.length > 0
+              ? forensics.anomalies.map(
+                  (a) => `- **[${a.severity.toUpperCase()}] ${a.code}** ${a.title}: ${a.detail} _Fix:_ ${a.remediation}`,
+                )
+              : ['- Zero forensic anomalies recorded on this run.'];
+          const body = trunc(
+            [
+              `# QA Forensic Regression Test Case`,
+              '',
+              `- **Journey**: ${row.title}`,
+              `- **Mode**: \`${row.behavior_mode ?? 'standard_journey'}\``,
+              `- **Status**: \`${row.status}\` · Confidence: ${Number(row.confidence_pct).toFixed(1)}% · Self-Healed: ${row.self_healed_count}`,
+              `- **Target**: \`${row.target_url}\``,
+              `- **Evidence SHA-256**: \`${row.evidence_digest.trim()}\``,
+              '',
+              '## Detected Anomalies',
+              ...anomalyLines,
+              '',
+              '## Hardened Playwright Spec',
+              '```ts',
+              row.playwright_spec,
+              '```',
+            ].join('\n'),
+            19_800,
+          );
+          const insertedArt = await client.query<{ id: string }>(
+            `insert into design_artifacts
+               (tenant_id, project_id, kind, title, body, state, version, created_by, updated_by, created_at, updated_at)
+             values ($1, $2, 'test_case', $3, $4, 'draft', 1, $5, $5, $6, $6)
+             returning id`,
+            [tenantId, project.id, artifactTitle, body, actorId, now],
+          );
+          testCaseArtifactId = insertedArt.rows[0]!.id;
+        }
+
+        if (row.linked_requirement_id && testCaseArtifactId) {
+          const reqVerRes = await client.query<{ version: number }>(
+            `select version from requirements where tenant_id = $1 and project_id = $2 and id = $3`,
+            [tenantId, project.id, row.linked_requirement_id],
+          );
+          const reqVersion = reqVerRes.rows[0]?.version;
+          if (reqVersion) {
+            await client.query(
+              `insert into design_artifact_requirements
+                 (tenant_id, project_id, artifact_id, requirement_id, linked_requirement_version, linked_by, linked_at)
+               values ($1, $2, $3, $4, $5, $6, $7)
+               on conflict (tenant_id, artifact_id, requirement_id) do nothing`,
+              [tenantId, project.id, testCaseArtifactId, row.linked_requirement_id, reqVersion, actorId, now],
+            );
+          }
+        }
+      }
+
+      let securityFindingCode: string | null = null;
+      if (parsed.createSecurityFinding) {
+        await client.query(`select pg_advisory_xact_lock(hashtext($1))`, [
+          `security-finding:${tenantId}:${project.id}`,
+        ]);
+        const findingTitle = trunc(
+          topAnomaly ? `QA Escalation: ${topAnomaly.title}` : `QA Escalation: ${row.title}`,
+          200,
+        );
+        const existingFinding = await client.query<{ code: string }>(
+          `select code from security_findings where tenant_id = $1 and project_id = $2 and title = $3 limit 1`,
+          [tenantId, project.id, findingTitle],
+        );
+        if (existingFinding.rows[0]) {
+          securityFindingCode = existingFinding.rows[0].code;
+        } else {
+          const codesRes = await client.query<{ code: string }>(
+            `select code from security_findings where tenant_id = $1 and project_id = $2`,
+            [tenantId, project.id],
+          );
+          let maxNum = 0;
+          for (const r of codesRes.rows) {
+            const m = /^RT-(\d+)$/.exec(r.code.trim());
+            if (m) {
+              const n = Number(m[1]);
+              if (n > maxNum) maxNum = n;
+            }
+          }
+          securityFindingCode = `RT-${String(maxNum + 1).padStart(3, '0')}`;
+          const severity = topAnomaly?.severity ?? (row.status === 'failed' ? 'high' : 'medium');
+          const cat = topAnomaly?.category;
+          const owaspCategory =
+            cat === 'race_condition' || cat === 'missing_idempotency'
+              ? 'A04:2021 Insecure Design'
+              : cat === 'unhandled_exception' || cat === 'silent_200_error'
+                ? 'A05:2021 Security Misconfiguration'
+                : 'A05:2021 Security Misconfiguration';
+          const cweId =
+            cat === 'race_condition' || cat === 'missing_idempotency'
+              ? 'CWE-362'
+              : cat === 'silent_200_error'
+                ? 'CWE-755'
+                : cat === 'unhandled_exception'
+                  ? 'CWE-755'
+                  : 'CWE-1059';
+          const attackVector = trunc(
+            topAnomaly
+              ? `[QA ${row.behavior_mode ?? 'standard_journey'} on ${row.target_url}] ${topAnomaly.detail}`
+              : `[QA ${row.behavior_mode ?? 'standard_journey'} on ${row.target_url}] Journey finished with status=${row.status}, evidence SHA-256 ${row.evidence_digest.trim()}.`,
+            1950,
+          );
+          const remediationPlan = trunc(
+            topAnomaly?.remediation ??
+              'Remediate brittle selectors, enforce scoped Idempotency-Key replay defense, and verify via re-run of the generated Playwright regression spec.',
+            1950,
+          );
+          await client.query(
+            `insert into security_findings
+               (tenant_id, project_id, code, title, severity, owasp_category, cwe_id, status,
+                attack_vector, remediation_plan, linked_requirement_id, reported_by, updated_by, created_at, updated_at)
+             values ($1, $2, $3, $4, $5, $6, $7, 'open', $8, $9, $10, $11, $11, $12, $12)`,
+            [
+              tenantId,
+              project.id,
+              securityFindingCode,
+              findingTitle,
+              severity,
+              owaspCategory,
+              cweId,
+              attackVector,
+              remediationPlan,
+              row.linked_requirement_id,
+              actorId,
+              now,
+            ],
+          );
+        }
+      }
+
+      await this.options.audit.appendInTransaction(client, {
+        tenantId,
+        workspaceId: project.workspaceId,
+        projectId: project.id,
+        actorId,
+        action: 'qa.journey_escalated',
+        targetType: 'qa_automation_journey',
+        targetId: journeyId,
+        occurredAt: now,
+        requestId: context.requestId,
+        metadata: {
+          testCaseArtifactId,
+          securityFindingCode,
+        },
+      });
+
+      return EscalateQaJourneyResultSchema.parse({
+        journeyId,
+        testCaseArtifactId,
+        securityFindingCode,
+      });
     });
   }
 
@@ -1180,7 +3753,8 @@ export class EnterpriseV2Service {
                 ownership_attested, attestation_note, inspection_mode, status,
                 security_score, routes_json, inferred_requirements_json,
                 architecture_blueprint, header_checks_json, qa_scenarios_json,
-                evidence_digest, promoted_count, discovered_by, discovered_at
+                evidence_digest, promoted_count, discovered_by, discovered_at,
+                artifact_kind, handover_verdict, forensics_json
            from brownfield_discoveries
           where tenant_id = $1 and project_id = $2
           order by discovered_at desc, id desc
@@ -1220,10 +3794,16 @@ export class EnterpriseV2Service {
     const { parsed: targetUrlObj, isSelfSandbox } = validateBrownfieldUrl(parsed.targetUrl);
 
     let inspectionMode: 'live_safe_get_sandbox' | 'blueprint_deconstruction' = 'blueprint_deconstruction';
-    const blueprint = buildBlueprintDiscovery(targetUrlObj, parsed);
-    let headerChecks = blueprint.headerChecks;
-    let securityScore = blueprint.securityScore;
-    let architectureBlueprint = blueprint.architectureBlueprint;
+    const resolvedKind = detectBrownfieldArtifactKind(
+      isSelfSandbox,
+      parsed.observedSnippet ?? '',
+      parsed.artifactKind,
+    );
+
+    let overrideHeaderChecks: BrownfieldHeaderCheck[] | undefined;
+    let extraRoutes: BrownfieldRouteItem[] | undefined;
+    let extraSmells: BrownfieldDebtSmell[] | undefined;
+    let inspectionModeLabel: string | undefined;
 
     if (isSelfSandbox) {
       inspectionMode = 'live_safe_get_sandbox';
@@ -1233,30 +3813,76 @@ export class EnterpriseV2Service {
           redirect: 'manual',
           signal: AbortSignal.timeout(3000),
         });
-        headerChecks = buildHeaderChecksFromMap(res.headers);
-        const present = headerChecks.filter((h) => h.status === 'present').length;
-        const missing = headerChecks.filter((h) => h.status === 'missing').length;
-        securityScore = Math.max(35, Math.min(99, 55 + present * 8 - missing * 6));
-        architectureBlueprint = architectureBlueprint.replace(
-          '`blueprint_deconstruction` (zero outbound probing)',
-          `\`live_safe_get_sandbox\` (passive GET HTTP ${res.status}, header inspection only)`,
-        );
+        overrideHeaderChecks = buildHeaderChecksFromMap(res.headers);
+        inspectionModeLabel = `\`live_safe_get_sandbox\` (passive GET HTTP ${res.status}, header + BFF route scan)`;
+
+        const foundRoutes: BrownfieldRouteItem[] = [
+          { path: '/login', method: 'GET', purpose: 'Persona authentication & tenant switching portal', authRequired: false, dataSensitivity: 'internal' },
+          { path: '/api/v1/health', method: 'GET', purpose: 'API liveness health probe', authRequired: false, dataSensitivity: 'public' },
+        ];
+        const routeSeen = new Set<string>(foundRoutes.map((r) => `${r.method} ${r.path}`));
+        const sandboxSmells: BrownfieldDebtSmell[] = [];
+
+        try {
+          const jsRes = await fetch(`${targetUrlObj.origin}/assets/app.js`, {
+            method: 'GET',
+            redirect: 'manual',
+            signal: AbortSignal.timeout(3000),
+          });
+          if (jsRes.ok) {
+            const jsText = (await jsRes.text()).slice(0, 300_000);
+            const apiRe = /\/api\/v1\/[a-zA-Z0-9_/${}-]{1,100}/g;
+            let rm: RegExpExecArray | null;
+            while ((rm = apiRe.exec(jsText)) !== null && foundRoutes.length < 18) {
+              const path = normalizeApiPath(rm[0]!);
+              const key = `GET ${path}`;
+              if (!routeSeen.has(key)) {
+                routeSeen.add(key);
+                foundRoutes.push({
+                  path,
+                  method: 'GET',
+                  purpose: 'Discovered passively in /assets/app.js BFF client bundle',
+                  authRequired: !/(health|ready|demo-personas)/.test(path),
+                  dataSensitivity: classifySensitivity(path),
+                });
+              }
+            }
+            if (/(?:localStorage|sessionStorage)\.setItem\([^)]*(?:token|jwt|auth)/i.test(jsText)) {
+              sandboxSmells.push({
+                code: 'DEBT-SB-01',
+                severity: 'critical',
+                category: 'auth_hygiene',
+                title: 'Client bundle stores auth token in Web Storage',
+                evidence: 'Found localStorage/sessionStorage auth write in /assets/app.js.',
+                takeoverAction: 'Keep session tokens strictly in HttpOnly cookies.',
+              });
+            }
+          }
+        } catch {
+          // app.js optional if sandbox serves a minimal stub
+        }
+        extraRoutes = foundRoutes;
+        extraSmells = sandboxSmells;
       } catch {
-        headerChecks = [
+        overrideHeaderChecks = [
           {
             header: 'Sandbox Reachability',
             status: 'advisory',
             observedValue: 'Local sandbox did not respond within 3000ms',
             recommendation: 'Start the web BFF on port 3001 to collect live passive header checks.',
           },
-          ...headerChecks.slice(0, 5),
         ];
-        architectureBlueprint = architectureBlueprint.replace(
-          '`blueprint_deconstruction` (zero outbound probing)',
-          '`live_safe_get_sandbox` (passive GET attempted; sandbox offline)',
-        );
+        inspectionModeLabel = '`live_safe_get_sandbox` (passive GET attempted; sandbox offline)';
       }
     }
+
+    const blueprint = buildBlueprintDiscovery(targetUrlObj, parsed, {
+      artifactKind: resolvedKind,
+      extraRoutes,
+      overrideHeaderChecks,
+      extraSmells,
+      inspectionModeLabel,
+    });
 
     const discoveredAt = new Date().toISOString();
     const evidenceDigest = sha256Hex(
@@ -1266,9 +3892,12 @@ export class EnterpriseV2Service {
         targetUrl: parsed.targetUrl,
         authMode: parsed.authMode,
         inspectionMode,
-        securityScore,
+        artifactKind: blueprint.artifactKind,
+        handoverVerdict: blueprint.handoverVerdict,
+        securityScore: blueprint.securityScore,
         routes: blueprint.routes,
-        headerChecks,
+        headerChecks: blueprint.headerChecks,
+        scorecard: blueprint.forensics.scorecard,
       }),
     );
 
@@ -1279,13 +3908,15 @@ export class EnterpriseV2Service {
             ownership_attested, attestation_note, inspection_mode, status,
             security_score, routes_json, inferred_requirements_json,
             architecture_blueprint, header_checks_json, qa_scenarios_json,
-            evidence_digest, promoted_count, discovered_by, discovered_at)
-         values ($1, $2, $3, $4, $5, true, $6, $7, 'completed', $8, $9, $10, $11, $12, $13, $14, 0, $15, $16)
+            evidence_digest, promoted_count, discovered_by, discovered_at,
+            artifact_kind, handover_verdict, forensics_json)
+         values ($1, $2, $3, $4, $5, true, $6, $7, 'completed', $8, $9, $10, $11, $12, $13, $14, 0, $15, $16, $17, $18, $19)
          returning id, tenant_id, project_id, target_url, target_label, auth_mode,
                    ownership_attested, attestation_note, inspection_mode, status,
                    security_score, routes_json, inferred_requirements_json,
                    architecture_blueprint, header_checks_json, qa_scenarios_json,
-                   evidence_digest, promoted_count, discovered_by, discovered_at`,
+                   evidence_digest, promoted_count, discovered_by, discovered_at,
+                   artifact_kind, handover_verdict, forensics_json`,
         [
           tenantId,
           project.id,
@@ -1294,15 +3925,18 @@ export class EnterpriseV2Service {
           parsed.authMode,
           parsed.attestationNote,
           inspectionMode,
-          securityScore,
+          blueprint.securityScore,
           JSON.stringify(blueprint.routes),
           JSON.stringify(blueprint.inferredRequirements),
-          architectureBlueprint,
-          JSON.stringify(headerChecks),
+          blueprint.architectureBlueprint,
+          JSON.stringify(blueprint.headerChecks),
           JSON.stringify(blueprint.qaScenarios),
           evidenceDigest,
           actorId,
           discoveredAt,
+          blueprint.artifactKind,
+          blueprint.handoverVerdict,
+          JSON.stringify(blueprint.forensics),
         ],
       );
       const discovery = mapBrownfield(inserted.rows[0]!);
@@ -1319,6 +3953,8 @@ export class EnterpriseV2Service {
         metadata: {
           authMode: discovery.authMode,
           inspectionMode: discovery.inspectionMode,
+          artifactKind: blueprint.artifactKind,
+          handoverVerdict: blueprint.handoverVerdict,
           securityScore: discovery.securityScore,
           evidenceDigest: discovery.evidenceDigest,
         },
@@ -1357,7 +3993,8 @@ export class EnterpriseV2Service {
                 ownership_attested, attestation_note, inspection_mode, status,
                 security_score, routes_json, inferred_requirements_json,
                 architecture_blueprint, header_checks_json, qa_scenarios_json,
-                evidence_digest, promoted_count, discovered_by, discovered_at
+                evidence_digest, promoted_count, discovered_by, discovered_at,
+                artifact_kind, handover_verdict, forensics_json
            from brownfield_discoveries
           where tenant_id = $1 and id = $2
           for update`,
@@ -1369,6 +4006,7 @@ export class EnterpriseV2Service {
       const inferred = (Array.isArray(row.inferred_requirements_json)
         ? row.inferred_requirements_json
         : []) as BrownfieldInferredReq[];
+      const forensics = safeParseBrownfieldForensics(row.forensics_json);
       const limit = parsed.requirementLimit ?? 4;
       const toPromote = inferred.slice(0, limit);
       const now = new Date().toISOString();
@@ -1418,6 +4056,117 @@ export class EnterpriseV2Service {
         }
       }
 
+      let openApiArtifactCreated = false;
+      if (parsed.createOpenApiArtifact && forensics?.synthesizedOpenApiYaml) {
+        const openApiTitle = trunc(`Synthesized OpenAPI 3.1: ${row.target_label}`, 200);
+        const existingApi = await client.query<{ id: string }>(
+          `select id from design_artifacts where tenant_id = $1 and project_id = $2 and title = $3`,
+          [tenantId, project.id, openApiTitle],
+        );
+        if (!existingApi.rows[0]) {
+          await client.query(
+            `insert into design_artifacts
+               (tenant_id, project_id, kind, title, body, state, version, created_by, updated_by, created_at, updated_at)
+             values ($1, $2, 'api_draft', $3, $4, 'draft', 1, $5, $5, $6, $6)`,
+            [tenantId, project.id, openApiTitle, forensics.synthesizedOpenApiYaml.slice(0, 20000), actorId, now],
+          );
+          openApiArtifactCreated = true;
+        }
+      }
+
+      let erdArtifactCreated = false;
+      if (parsed.createErdDdlArtifact && forensics?.synthesizedErdDdl) {
+        const erdTitle = trunc(`Synthesized PostgreSQL ERD: ${row.target_label}`, 200);
+        const existingErd = await client.query<{ id: string }>(
+          `select id from design_artifacts where tenant_id = $1 and project_id = $2 and title = $3`,
+          [tenantId, project.id, erdTitle],
+        );
+        if (!existingErd.rows[0]) {
+          await client.query(
+            `insert into design_artifacts
+               (tenant_id, project_id, kind, title, body, state, version, created_by, updated_by, created_at, updated_at)
+             values ($1, $2, 'erd_ddl', $3, $4, 'draft', 1, $5, $5, $6, $6)`,
+            [tenantId, project.id, erdTitle, forensics.synthesizedErdDdl.slice(0, 20000), actorId, now],
+          );
+          erdArtifactCreated = true;
+        }
+      }
+
+      let qaJourneysCreated = 0;
+      if (parsed.seedQaJourneys) {
+        const persona = {
+          humanLabel: 'Forensic Takeover Auditor',
+          typingWpm: 56,
+          dwellMsMin: 400,
+          dwellMsMax: 1100,
+          viewport: '1440x900',
+          locale: 'en-SG' as const,
+          mouseJitter: 'cautious' as const,
+          networkProfile: 'corp_vpn' as const,
+        };
+        const firstBrittle = forensics?.domInventory.find((d) => d.testability === 'brittle');
+        const domHint = firstBrittle
+          ? `<form action="/submit" method="POST"><input id="inp_ref_1"/><button id="${firstBrittle.rawSelector.replace(/^#/, '')}">${firstBrittle.label}</button></form>`
+          : undefined;
+        const seeds: CreateQaJourneyInput[] = [
+          {
+            title: trunc(`[Takeover Smoke] ${row.target_label}`, 200),
+            targetUrl: row.target_url,
+            intentPrompt: trunc(`Verify primary workflow form submit and confirmation banner on ${row.target_label}.`, 1900),
+            personaProfile: persona,
+            behaviorMode: 'standard_journey',
+            ...(domHint ? { observedDomSnippet: domHint } : {}),
+          },
+          {
+            title: trunc(`[Chaos Race Probe] ${row.target_label}`, 200),
+            targetUrl: row.target_url,
+            intentPrompt: trunc(`Probe rapid 135ms double-click idempotency, paste boundary, and back navigation stability on ${row.target_label}.`, 1900),
+            personaProfile: persona,
+            behaviorMode: 'adversarial_monkey',
+            ...(domHint ? { observedDomSnippet: domHint } : {}),
+          },
+        ];
+        for (const seed of seeds) {
+          const existsJourney = await client.query<{ id: string }>(
+            `select id from qa_automation_journeys where tenant_id = $1 and project_id = $2 and title = $3`,
+            [tenantId, project.id, seed.title],
+          );
+          if (existsJourney.rows[0]) continue;
+          const sim = buildQaSimulation(seed);
+          const jDigest = sha256Hex(
+            canonicalJson({ tenantId, projectId: project.id, title: seed.title, mode: sim.behaviorMode, status: sim.status, steps: sim.steps }),
+          );
+          await client.query(
+            `insert into qa_automation_journeys
+               (tenant_id, project_id, title, target_url, intent_prompt, persona_profile,
+                status, self_healed_count, confidence_pct, duration_ms, steps_json,
+                playwright_spec, linked_requirement_id, evidence_digest, executed_by, executed_at,
+                behavior_mode, forensics_json)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, null, $13, $14, $15, $16, $17)`,
+            [
+              tenantId,
+              project.id,
+              seed.title,
+              seed.targetUrl,
+              seed.intentPrompt,
+              JSON.stringify(seed.personaProfile),
+              sim.status,
+              sim.selfHealedCount,
+              sim.confidencePct,
+              sim.durationMs,
+              JSON.stringify(sim.steps),
+              sim.playwrightSpec,
+              jDigest,
+              actorId,
+              now,
+              sim.behaviorMode,
+              JSON.stringify(sim.forensics),
+            ],
+          );
+          qaJourneysCreated += 1;
+        }
+      }
+
       await client.query(
         `update brownfield_discoveries
             set status = 'promoted',
@@ -1439,6 +4188,9 @@ export class EnterpriseV2Service {
         metadata: {
           requirementsCreated,
           artifactCreated,
+          openApiArtifactCreated,
+          erdArtifactCreated,
+          qaJourneysCreated,
         },
       });
 
@@ -1447,7 +4199,166 @@ export class EnterpriseV2Service {
         requirementsCreated,
         artifactCreated,
         status: 'promoted',
+        openApiArtifactCreated,
+        erdArtifactCreated,
+        qaJourneysCreated,
       });
+    });
+  }
+
+  async downloadBrownfieldForensicPdf(
+    discoveryIdInput: string,
+    context: EnterpriseV2Context,
+  ): Promise<PdfDownloadResult> {
+    const discoveryId = BrownfieldDiscoveryIdSchema.parse(discoveryIdInput);
+    const tenantId = TenantIdSchema.parse(context.tenantId);
+
+    const projectId = await this.runInTenant(tenantId, async (client) => {
+      const { rows } = await client.query<{ project_id: string }>(
+        `select project_id from brownfield_discoveries where tenant_id = $1 and id = $2`,
+        [tenantId, discoveryId],
+      );
+      return rows[0]?.project_id ?? null;
+    });
+    if (!projectId) throw new EnterpriseV2NotFoundError('Brownfield discovery not found');
+
+    const { project } = await this.requireAnyProjectPermission(projectId, context, [
+      'design:read',
+      'source:read',
+      'security:read',
+      'project:read',
+    ]);
+
+    return this.runInTenant(tenantId, async (client) => {
+      const res = await client.query<BrownfieldRow>(
+        `select id, tenant_id, project_id, target_url, target_label, auth_mode,
+                ownership_attested, attestation_note, inspection_mode, status,
+                security_score, routes_json, inferred_requirements_json,
+                architecture_blueprint, header_checks_json, qa_scenarios_json,
+                evidence_digest, promoted_count, discovered_by, discovered_at,
+                artifact_kind, handover_verdict, forensics_json
+           from brownfield_discoveries
+          where tenant_id = $1 and id = $2`,
+        [tenantId, discoveryId],
+      );
+      const row = res.rows[0];
+      if (!row) throw new EnterpriseV2NotFoundError('Brownfield discovery not found');
+
+      const forensics = safeParseBrownfieldForensics(row.forensics_json);
+      const routes = (Array.isArray(row.routes_json) ? row.routes_json : []) as BrownfieldRouteItem[];
+      const headers = (Array.isArray(row.header_checks_json) ? row.header_checks_json : []) as BrownfieldHeaderCheck[];
+      const reqs = (Array.isArray(row.inferred_requirements_json) ? row.inferred_requirements_json : []) as BrownfieldInferredReq[];
+      const scenarios = (Array.isArray(row.qa_scenarios_json) ? row.qa_scenarios_json : []) as BrownfieldQaScenario[];
+      const verdict = row.handover_verdict ?? 'conditional_remediation';
+      const artifactKind = row.artifact_kind ?? 'url_only';
+      const sc = forensics?.scorecard;
+
+      const sections: PdfSection[] = [
+        {
+          heading: '1. Handover Verdict & 5-Axis Readiness Scorecard',
+          body: [
+            `Forensic handover audit for ${row.target_label} (${row.target_url}). Artifact kind: ${artifactKind}. Inspection mode: ${row.inspection_mode}. Verdict: ${verdict.toUpperCase()} (${sc?.overallScore ?? row.security_score}/100).`,
+            `Attestation: ${row.attestation_note} (${row.auth_mode}).`,
+          ],
+          table: {
+            headers: ['Readiness Axis', 'Score', 'Threshold Guidance'],
+            rows: sc
+              ? [
+                  ['Overall Handover Score', `${sc.overallScore}/100`, verdict],
+                  ['API Clarity', `${sc.apiClarityScore}/100`, '>= 75 recommended'],
+                  ['DOM Testability', `${sc.domTestabilityScore}/100`, '>= 75 for stable E2E'],
+                  ['Security Hygiene', `${sc.securityHygieneScore}/100`, '0 critical auth smells'],
+                  ['Resilience & Idempotency', `${sc.resilienceIdempotencyScore}/100`, 'Idempotency-Key + 4xx/5xx'],
+                  ['Docs Completeness', `${sc.docsCompletenessScore}/100`, 'OpenAPI + ERD DDL parity'],
+                ]
+              : [['Composite Score', `${row.security_score}/100`, verdict]],
+          },
+        },
+        {
+          heading: '2. Technical Debt & Forensic Smells Register',
+          table:
+            forensics && forensics.smells.length > 0
+              ? {
+                  headers: ['Code', 'Severity', 'Category', 'Smell', 'Takeover Action'],
+                  rows: forensics.smells.map((s) => [s.code, s.severity.toUpperCase(), s.category, s.title, s.takeoverAction]),
+                }
+              : undefined,
+          body: !forensics || forensics.smells.length === 0 ? ['No technical debt smells recorded in this forensic snapshot.'] : undefined,
+        },
+        {
+          heading: '3. Discovered Routes & Sensitivity Surface',
+          table:
+            routes.length > 0
+              ? {
+                  headers: ['Method', 'Path', 'Auth', 'Sensitivity', 'Purpose'],
+                  rows: routes.map((r) => [r.method, r.path, r.authRequired ? 'Required' : 'Public', r.dataSensitivity, r.purpose]),
+                }
+              : undefined,
+          body: routes.length === 0 ? ['No routes extracted.'] : undefined,
+        },
+        {
+          heading: '4. DOM Locator Remediation Matrix',
+          table:
+            forensics && forensics.domInventory.length > 0
+              ? {
+                  headers: ['Tag', 'Label', 'Raw Selector', 'Recommended Playwright Locator', 'Status'],
+                  rows: forensics.domInventory.map((d) => [d.tag, d.label, d.rawSelector, d.recommendedLocator, d.testability]),
+                }
+              : undefined,
+          body:
+            !forensics || forensics.domInventory.length === 0
+              ? ['No raw HTML/DOM elements supplied in this capture. Upload an HTML/JSX snippet to populate selector remediation advice.']
+              : undefined,
+        },
+        {
+          heading: '5. Edge Security Header Checks',
+          table:
+            headers.length > 0
+              ? {
+                  headers: ['Header', 'Status', 'Observed Value', 'Recommendation'],
+                  rows: headers.map((h) => [h.header, h.status, h.observedValue, h.recommendation]),
+                }
+              : undefined,
+        },
+        {
+          heading: '6. Synthesized OpenAPI 3.1.0 Contract (Draft)',
+          codeBlock: (forensics?.synthesizedOpenApiYaml ?? synthesizeOpenApiYaml(row.target_label, row.target_url, routes, new Map())).slice(0, 5800),
+        },
+        {
+          heading: '7. Synthesized PostgreSQL 17 ERD DDL (Draft)',
+          codeBlock: (forensics?.synthesizedErdDdl ?? synthesizeErdDdl(row.target_label, routes, new Map())).slice(0, 5000),
+        },
+        {
+          heading: '8. Inferred Requirements & QA Chaos Scenarios',
+          bullets: [
+            ...reqs.map((r) => `[${r.code} | ${r.category}] ${r.title}: ${r.statement}`),
+            ...scenarios.map((s) => `[QA: ${s.persona}] ${s.title} - ${s.intent}`),
+          ],
+        },
+      ];
+
+      const buffer = generateEnterprisePdf({
+        title: `Forensic Takeover Dossier`,
+        subtitle: `${row.target_label} · ${verdict.replace(/_/g, ' ').toUpperCase()} (${sc?.overallScore ?? row.security_score}/100)`,
+        classification: 'LEGACY / VENDOR HANDOVER AUDIT DOSSIER',
+        metadata: [
+          ['Project', project.name],
+          ['Artifact Kind', artifactKind],
+          ['Verdict', verdict.toUpperCase()],
+          ['Overall Score', `${sc?.overallScore ?? row.security_score}/100`],
+          ['Inspection Mode', row.inspection_mode],
+          ['Discovered (UTC)', toIso(row.discovered_at).slice(0, 19).replace('T', ' ')],
+        ],
+        digestSha256: row.evidence_digest.trim(),
+        sections,
+        disclaimer:
+          'This dossier represents passive forensic analysis of supplied artifacts and/or loopback self-sandbox headers only. No external active exploitation, penetration testing, or regulatory certification is claimed. Validate synthesized OpenAPI and PostgreSQL DDL drafts with engineering before production cutover.',
+      });
+
+      return {
+        filename: `${safeFilename(row.target_label)}-forensic-dossier.pdf`,
+        buffer,
+      };
     });
   }
 

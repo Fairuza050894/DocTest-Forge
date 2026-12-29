@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ProjectIdSchema, TenantIdSchema, UserIdSchema, WorkspaceIdSchema } from './ids.js';
 import { PageSchema } from './pagination.js';
 import { RequirementIdSchema } from './requirements.js';
+import { DesignArtifactIdSchema } from './traceability.js';
 
 const uuid = z.uuid();
 const sha256Hex = z.string().regex(/^[a-f0-9]{64}$/);
@@ -59,8 +60,94 @@ export const QaStepActionTypeSchema = z.enum([
   'type_human',
   'wait_dwell',
   'assert_visual',
+  'double_click_race',
+  'keyboard_tab',
+  'paste_boundary',
+  'back_nav_probe',
+  'network_throttle',
 ]);
 export type QaStepActionType = z.infer<typeof QaStepActionTypeSchema>;
+
+export const QaBehaviorModeSchema = z.enum([
+  'standard_journey',
+  'adversarial_monkey',
+  'accessibility_keyboard',
+  'slow_network_chaos',
+  'exploratory_crawler',
+]);
+export type QaBehaviorMode = z.infer<typeof QaBehaviorModeSchema>;
+
+export const QaLocatorStrategySchema = z.enum([
+  'aria_role',
+  'label_text',
+  'test_id',
+  'css_xpath',
+]);
+export type QaLocatorStrategy = z.infer<typeof QaLocatorStrategySchema>;
+
+export const QaLocatorStatusSchema = z.enum([
+  'selected',
+  'fallback_ready',
+  'missing_in_dom',
+  'brittle_broken',
+]);
+export type QaLocatorStatus = z.infer<typeof QaLocatorStatusSchema>;
+
+export const QaLocatorCandidateSchema = z.strictObject({
+  strategy: QaLocatorStrategySchema,
+  expression: z.string().min(1).max(240),
+  confidencePct: z.number().min(0).max(100),
+  status: QaLocatorStatusSchema,
+});
+export type QaLocatorCandidate = z.infer<typeof QaLocatorCandidateSchema>;
+
+export const QaAnomalyCategorySchema = z.enum([
+  'race_condition',
+  'missing_idempotency',
+  'unhandled_exception',
+  'a11y_violation',
+  'brittle_dom',
+  'silent_200_error',
+]);
+export type QaAnomalyCategory = z.infer<typeof QaAnomalyCategorySchema>;
+
+export const QaAnomalySeveritySchema = z.enum(['critical', 'high', 'medium', 'low']);
+export type QaAnomalySeverity = z.infer<typeof QaAnomalySeveritySchema>;
+
+export const QaAnomalyFindingSchema = z.strictObject({
+  code: z.string().min(1).max(40),
+  severity: QaAnomalySeveritySchema,
+  category: QaAnomalyCategorySchema,
+  title: z.string().min(1).max(200),
+  detail: z.string().min(1).max(600),
+  remediation: z.string().min(1).max(400),
+});
+export type QaAnomalyFinding = z.infer<typeof QaAnomalyFindingSchema>;
+
+export const QaForensicsSummarySchema = z.strictObject({
+  lcpMs: z.number().int().min(0),
+  clsScore: z.number().min(0).max(10),
+  inpMs: z.number().int().min(0),
+  consoleErrorsCount: z.number().int().min(0),
+  networkFailuresCount: z.number().int().min(0),
+  a11yViolationsCount: z.number().int().min(0),
+  domTestabilityScore: z.number().int().min(0).max(100),
+  anomalies: z.array(QaAnomalyFindingSchema).max(20),
+});
+export type QaForensicsSummary = z.infer<typeof QaForensicsSummarySchema>;
+
+export const EscalateQaJourneyInputSchema = z.strictObject({
+  createTestCaseArtifact: z.boolean(),
+  createSecurityFinding: z.boolean(),
+});
+export type EscalateQaJourneyInput = z.infer<typeof EscalateQaJourneyInputSchema>;
+
+export const EscalateQaJourneyResultSchema = z.strictObject({
+  journeyId: QaJourneyIdSchema,
+  testCaseArtifactId: DesignArtifactIdSchema.nullable(),
+  securityFindingCode: z.string().min(1).max(40).nullable(),
+});
+export type EscalateQaJourneyResult = z.infer<typeof EscalateQaJourneyResultSchema>;
 
 export const QaPersonaProfileSchema = z.strictObject({
   humanLabel: z.string().trim().min(1).max(100),
@@ -86,6 +173,10 @@ export const QaVisualStepSchema = z.strictObject({
   status: QaStepStatusSchema,
   assertionText: z.string().min(1).max(280),
   viewportNote: z.string().min(1).max(240),
+  locatorCandidates: z.array(QaLocatorCandidateSchema).max(6).optional(),
+  networkCall: z.string().min(1).max(240).optional(),
+  consoleSignal: z.string().min(1).max(240).optional(),
+  a11yNote: z.string().min(1).max(240).optional(),
 });
 export type QaVisualStep = z.infer<typeof QaVisualStepSchema>;
 
@@ -95,6 +186,8 @@ export const CreateQaJourneyInputSchema = z.strictObject({
   intentPrompt: z.string().trim().min(10).max(2000),
   personaProfile: QaPersonaProfileSchema,
   linkedRequirementId: RequirementIdSchema.optional(),
+  behaviorMode: QaBehaviorModeSchema.optional(),
+  observedDomSnippet: z.string().trim().max(12000).optional(),
 });
 export type CreateQaJourneyInput = z.infer<typeof CreateQaJourneyInputSchema>;
 
@@ -116,6 +209,8 @@ export const QaJourneySchema = z.strictObject({
   evidenceDigest: sha256Hex,
   executedBy: UserIdSchema,
   executedAt: z.iso.datetime(),
+  behaviorMode: QaBehaviorModeSchema.optional(),
+  forensics: QaForensicsSummarySchema.optional(),
 });
 export type QaJourney = z.infer<typeof QaJourneySchema>;
 
@@ -140,6 +235,77 @@ export type BrownfieldStatus = z.infer<typeof BrownfieldStatusSchema>;
 
 export const BrownfieldHeaderStatusSchema = z.enum(['present', 'missing', 'advisory']);
 export type BrownfieldHeaderStatus = z.infer<typeof BrownfieldHeaderStatusSchema>;
+
+export const BrownfieldArtifactKindSchema = z.enum([
+  'url_only',
+  'html_dom',
+  'har_trace',
+  'openapi_spec',
+  'curl_script',
+  'live_sandbox_crawl',
+]);
+export type BrownfieldArtifactKind = z.infer<typeof BrownfieldArtifactKindSchema>;
+
+export const BrownfieldHandoverVerdictSchema = z.enum([
+  'takeover_ready',
+  'conditional_remediation',
+  'reject_vendor_handover',
+]);
+export type BrownfieldHandoverVerdict = z.infer<typeof BrownfieldHandoverVerdictSchema>;
+
+export const BrownfieldDebtCategorySchema = z.enum([
+  'undocumented_endpoint',
+  'brittle_dom',
+  'auth_hygiene',
+  'missing_idempotency',
+  'silent_error_contract',
+  'a11y_gap',
+]);
+export type BrownfieldDebtCategory = z.infer<typeof BrownfieldDebtCategorySchema>;
+
+export const BrownfieldDebtSeveritySchema = z.enum(['critical', 'high', 'medium', 'low']);
+export type BrownfieldDebtSeverity = z.infer<typeof BrownfieldDebtSeveritySchema>;
+
+export const BrownfieldDebtSmellSchema = z.strictObject({
+  code: z.string().min(1).max(40),
+  severity: BrownfieldDebtSeveritySchema,
+  category: BrownfieldDebtCategorySchema,
+  title: z.string().min(1).max(200),
+  evidence: z.string().min(1).max(300),
+  takeoverAction: z.string().min(1).max(300),
+});
+export type BrownfieldDebtSmell = z.infer<typeof BrownfieldDebtSmellSchema>;
+
+export const BrownfieldDomTestabilitySchema = z.enum(['resilient', 'needs_testid', 'brittle']);
+export type BrownfieldDomTestability = z.infer<typeof BrownfieldDomTestabilitySchema>;
+
+export const BrownfieldDomElementSchema = z.strictObject({
+  tag: z.string().min(1).max(30),
+  label: z.string().min(1).max(160),
+  rawSelector: z.string().min(1).max(200),
+  recommendedLocator: z.string().min(1).max(240),
+  testability: BrownfieldDomTestabilitySchema,
+});
+export type BrownfieldDomElement = z.infer<typeof BrownfieldDomElementSchema>;
+
+export const BrownfieldHandoverScorecardSchema = z.strictObject({
+  overallScore: z.number().int().min(0).max(100),
+  apiClarityScore: z.number().int().min(0).max(100),
+  domTestabilityScore: z.number().int().min(0).max(100),
+  securityHygieneScore: z.number().int().min(0).max(100),
+  resilienceIdempotencyScore: z.number().int().min(0).max(100),
+  docsCompletenessScore: z.number().int().min(0).max(100),
+});
+export type BrownfieldHandoverScorecard = z.infer<typeof BrownfieldHandoverScorecardSchema>;
+
+export const BrownfieldForensicsSchema = z.strictObject({
+  scorecard: BrownfieldHandoverScorecardSchema,
+  smells: z.array(BrownfieldDebtSmellSchema).max(30),
+  domInventory: z.array(BrownfieldDomElementSchema).max(40),
+  synthesizedOpenApiYaml: z.string().min(1).max(30000),
+  synthesizedErdDdl: z.string().min(1).max(20000),
+});
+export type BrownfieldForensics = z.infer<typeof BrownfieldForensicsSchema>;
 
 export const BrownfieldRouteItemSchema = z.strictObject({
   path: z.string().min(1).max(200),
@@ -180,12 +346,16 @@ export const CreateBrownfieldDiscoveryInputSchema = z.strictObject({
   ownershipAttested: z.boolean(),
   attestationNote: z.string().trim().min(5).max(500),
   observedSnippet: z.string().trim().max(12000).optional(),
+  artifactKind: BrownfieldArtifactKindSchema.optional(),
 });
 export type CreateBrownfieldDiscoveryInput = z.infer<typeof CreateBrownfieldDiscoveryInputSchema>;
 
 export const PromoteBrownfieldInputSchema = z.strictObject({
   createArchitectureArtifact: z.boolean(),
   requirementLimit: z.number().int().min(1).max(10).optional(),
+  createOpenApiArtifact: z.boolean().optional(),
+  createErdDdlArtifact: z.boolean().optional(),
+  seedQaJourneys: z.boolean().optional(),
 });
 export type PromoteBrownfieldInput = z.infer<typeof PromoteBrownfieldInputSchema>;
 
@@ -194,6 +364,9 @@ export const PromoteBrownfieldResultSchema = z.strictObject({
   requirementsCreated: z.number().int().min(0),
   artifactCreated: z.boolean(),
   status: BrownfieldStatusSchema,
+  openApiArtifactCreated: z.boolean().optional(),
+  erdArtifactCreated: z.boolean().optional(),
+  qaJourneysCreated: z.number().int().min(0).optional(),
 });
 export type PromoteBrownfieldResult = z.infer<typeof PromoteBrownfieldResultSchema>;
 
@@ -218,6 +391,9 @@ export const BrownfieldDiscoverySchema = z.strictObject({
   promotedCount: z.number().int().min(0),
   discoveredBy: UserIdSchema,
   discoveredAt: z.iso.datetime(),
+  artifactKind: BrownfieldArtifactKindSchema.optional(),
+  handoverVerdict: BrownfieldHandoverVerdictSchema.optional(),
+  forensics: BrownfieldForensicsSchema.optional(),
 });
 export type BrownfieldDiscovery = z.infer<typeof BrownfieldDiscoverySchema>;
 

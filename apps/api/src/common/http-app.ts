@@ -242,6 +242,21 @@ export function createApiServer(options: ApiServerOptions): Server {
         return options.enterpriseV2Controller.listQaJourneys(projectId, input.query, context);
       }
     }
+    const qaEscalateMatch = /^\/api\/v1\/qa-journeys\/([^/]+)\/escalate$/.exec(input.pathname);
+    if (qaEscalateMatch && options.enterpriseV2Controller && input.method === 'POST') {
+      const context = await options.authController.authenticate(request);
+      options.authController.assertCsrf(request, context);
+      const journeyId = decodeURIComponent(qaEscalateMatch[1]!);
+      return runIdempotent(
+        {
+          ...input,
+          idempotencyKey: input.idempotencyKey
+            ? scopeIdempotencyKey(`${context.session.tenantId}:${context.session.userId}`, input.idempotencyKey)
+            : undefined,
+        },
+        () => options.enterpriseV2Controller!.escalateQaJourney(journeyId, input.body, context),
+      );
+    }
     const projectBrownfieldMatch = /^\/api\/v1\/projects\/([^/]+)\/brownfield-discoveries$/.exec(input.pathname);
     if (projectBrownfieldMatch && options.enterpriseV2Controller) {
       const context = await options.authController.authenticate(request);
@@ -276,6 +291,12 @@ export function createApiServer(options: ApiServerOptions): Server {
         },
         () => options.enterpriseV2Controller!.promoteBrownfieldDiscovery(discoveryId, input.body, context),
       );
+    }
+    const brownfieldPdfMatch = /^\/api\/v1\/brownfield-discoveries\/([^/]+)\/forensic-dossier\.pdf$/.exec(input.pathname);
+    if (brownfieldPdfMatch && options.enterpriseV2Controller && input.method === 'GET') {
+      const context = await options.authController.authenticate(request);
+      const discoveryId = decodeURIComponent(brownfieldPdfMatch[1]!);
+      return options.enterpriseV2Controller.downloadBrownfieldForensicPdf(discoveryId, context);
     }
     const projectMonitoringMatch = /^\/api\/v1\/projects\/([^/]+)\/monitoring$/.exec(input.pathname);
     if (projectMonitoringMatch && options.enterpriseV2Controller && input.method === 'GET') {

@@ -6,9 +6,11 @@ import {
   CreateTelemetryIncidentInputSchema,
   CreateTenantInputSchema,
   DocPublicationIdSchema,
+  EscalateQaJourneyInputSchema,
   ListPageQuerySchema,
   ProjectIdSchema,
   PromoteBrownfieldInputSchema,
+  QaJourneyIdSchema,
   TelemetryIncidentIdSchema,
   UpdateTelemetryIncidentInputSchema,
 } from '@doctest-forge/contracts';
@@ -77,6 +79,21 @@ export class EnterpriseV2Controller {
     }));
   }
 
+  async escalateQaJourney(
+    journeyId: string,
+    body: unknown,
+    context: AuthenticatedRequestContext,
+  ): Promise<EnterpriseV2Response> {
+    const parsedId = QaJourneyIdSchema.safeParse(journeyId);
+    if (!parsedId.success) throw new NotFoundError('QA journey not found');
+    const parsedBody = EscalateQaJourneyInputSchema.safeParse(body);
+    if (!parsedBody.success) throw new ApiError(400, 'VALIDATION_ERROR', 'Request validation failed');
+    return this.render(async () => ({
+      status: 200,
+      body: await this.options.enterpriseV2Service.escalateQaJourney(parsedId.data, parsedBody.data, toContext(context)),
+    }));
+  }
+
   async listBrownfieldDiscoveries(
     projectId: string,
     query: Record<string, string>,
@@ -129,6 +146,29 @@ export class EnterpriseV2Controller {
         toContext(context),
       ),
     }));
+  }
+
+  async downloadBrownfieldForensicPdf(
+    discoveryId: string,
+    context: AuthenticatedRequestContext,
+  ): Promise<EnterpriseV2Response> {
+    const parsedId = BrownfieldDiscoveryIdSchema.safeParse(discoveryId);
+    if (!parsedId.success) throw new NotFoundError('Brownfield discovery not found');
+    return this.render(async () => {
+      const { filename, buffer } = await this.options.enterpriseV2Service.downloadBrownfieldForensicPdf(
+        parsedId.data,
+        toContext(context),
+      );
+      return {
+        status: 200,
+        rawBody: buffer,
+        headers: {
+          'content-type': 'application/pdf',
+          'content-disposition': `attachment; filename="${filename}"`,
+          'content-length': String(buffer.length),
+        },
+      };
+    });
   }
 
   async getProjectMonitoring(

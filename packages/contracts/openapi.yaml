@@ -2046,6 +2046,75 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/qa-journeys/{journeyId}/escalate:
+    post:
+      operationId: escalateQaJourney
+      tags: [enterprise-v2]
+      summary: Escalate a QA journey defect or replay evidence into a design test case artifact and/or Red Team security finding
+      parameters:
+        - name: journeyId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/QaJourneyId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EscalateQaJourneyInput'
+      responses:
+        '200':
+          description: Escalation result linking created test case and/or security finding code.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscalateQaJourneyResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/brownfield-discoveries/{discoveryId}/forensic-dossier.pdf:
+    get:
+      operationId: downloadBrownfieldForensicPdf
+      tags: [enterprise-v2]
+      summary: Download a legacy/vendor brownfield forensic handover audit dossier as a native PDF 1.4 document
+      parameters:
+        - name: discoveryId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/BrownfieldDiscoveryId'
+      responses:
+        '200':
+          description: Native PDF 1.4 forensic takeover dossier binary.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   responses:
     BadRequest:
@@ -3897,7 +3966,123 @@ components:
       enum: [passed, healed, failed]
     QaStepActionType:
       type: string
-      enum: [navigate, hover, click, type_human, wait_dwell, assert_visual]
+      enum: [navigate, hover, click, type_human, wait_dwell, assert_visual, double_click_race, keyboard_tab, paste_boundary, back_nav_probe, network_throttle]
+    QaBehaviorMode:
+      type: string
+      enum: [standard_journey, adversarial_monkey, accessibility_keyboard, slow_network_chaos, exploratory_crawler]
+    QaLocatorStrategy:
+      type: string
+      enum: [aria_role, label_text, test_id, css_xpath]
+    QaLocatorStatus:
+      type: string
+      enum: [selected, fallback_ready, missing_in_dom, brittle_broken]
+    QaLocatorCandidate:
+      type: object
+      additionalProperties: false
+      required: [strategy, expression, confidencePct, status]
+      properties:
+        strategy:
+          $ref: '#/components/schemas/QaLocatorStrategy'
+        expression:
+          type: string
+          minLength: 1
+          maxLength: 240
+        confidencePct:
+          type: number
+          minimum: 0
+          maximum: 100
+        status:
+          $ref: '#/components/schemas/QaLocatorStatus'
+    QaAnomalyCategory:
+      type: string
+      enum: [race_condition, missing_idempotency, unhandled_exception, a11y_violation, brittle_dom, silent_200_error]
+    QaAnomalySeverity:
+      type: string
+      enum: [critical, high, medium, low]
+    QaAnomalyFinding:
+      type: object
+      additionalProperties: false
+      required: [code, severity, category, title, detail, remediation]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 40
+        severity:
+          $ref: '#/components/schemas/QaAnomalySeverity'
+        category:
+          $ref: '#/components/schemas/QaAnomalyCategory'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        detail:
+          type: string
+          minLength: 1
+          maxLength: 600
+        remediation:
+          type: string
+          minLength: 1
+          maxLength: 400
+    QaForensicsSummary:
+      type: object
+      additionalProperties: false
+      required: [lcpMs, clsScore, inpMs, consoleErrorsCount, networkFailuresCount, a11yViolationsCount, domTestabilityScore, anomalies]
+      properties:
+        lcpMs:
+          type: integer
+          minimum: 0
+        clsScore:
+          type: number
+          minimum: 0
+          maximum: 10
+        inpMs:
+          type: integer
+          minimum: 0
+        consoleErrorsCount:
+          type: integer
+          minimum: 0
+        networkFailuresCount:
+          type: integer
+          minimum: 0
+        a11yViolationsCount:
+          type: integer
+          minimum: 0
+        domTestabilityScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+        anomalies:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/QaAnomalyFinding'
+    EscalateQaJourneyInput:
+      type: object
+      additionalProperties: false
+      required: [createTestCaseArtifact, createSecurityFinding]
+      properties:
+        createTestCaseArtifact:
+          type: boolean
+        createSecurityFinding:
+          type: boolean
+    EscalateQaJourneyResult:
+      type: object
+      additionalProperties: false
+      required: [journeyId, testCaseArtifactId, securityFindingCode]
+      properties:
+        journeyId:
+          $ref: '#/components/schemas/QaJourneyId'
+        testCaseArtifactId:
+          anyOf:
+            - $ref: '#/components/schemas/DesignArtifactId'
+            - type: 'null'
+        securityFindingCode:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 40
+            - type: 'null'
     QaPersonaProfile:
       type: object
       additionalProperties: false
@@ -3976,6 +4161,23 @@ components:
           type: string
           minLength: 1
           maxLength: 240
+        locatorCandidates:
+          type: array
+          maxItems: 6
+          items:
+            $ref: '#/components/schemas/QaLocatorCandidate'
+        networkCall:
+          type: string
+          minLength: 1
+          maxLength: 240
+        consoleSignal:
+          type: string
+          minLength: 1
+          maxLength: 240
+        a11yNote:
+          type: string
+          minLength: 1
+          maxLength: 240
     CreateQaJourneyInput:
       type: object
       additionalProperties: false
@@ -3997,6 +4199,11 @@ components:
           $ref: '#/components/schemas/QaPersonaProfile'
         linkedRequirementId:
           $ref: '#/components/schemas/RequirementId'
+        behaviorMode:
+          $ref: '#/components/schemas/QaBehaviorMode'
+        observedDomSnippet:
+          type: string
+          maxLength: 12000
     QaJourney:
       type: object
       additionalProperties: false
@@ -4054,6 +4261,10 @@ components:
           $ref: '#/components/schemas/UserId'
         executedAt:
           $ref: '#/components/schemas/DateTime'
+        behaviorMode:
+          $ref: '#/components/schemas/QaBehaviorMode'
+        forensics:
+          $ref: '#/components/schemas/QaForensicsSummary'
     QaJourneyPage:
       type: object
       additionalProperties: false
@@ -4155,6 +4366,123 @@ components:
           type: string
           minLength: 1
           maxLength: 400
+    BrownfieldArtifactKind:
+      type: string
+      enum: [url_only, html_dom, har_trace, openapi_spec, curl_script, live_sandbox_crawl]
+    BrownfieldHandoverVerdict:
+      type: string
+      enum: [takeover_ready, conditional_remediation, reject_vendor_handover]
+    BrownfieldDebtCategory:
+      type: string
+      enum: [undocumented_endpoint, brittle_dom, auth_hygiene, missing_idempotency, silent_error_contract, a11y_gap]
+    BrownfieldDebtSeverity:
+      type: string
+      enum: [critical, high, medium, low]
+    BrownfieldDebtSmell:
+      type: object
+      additionalProperties: false
+      required: [code, severity, category, title, evidence, takeoverAction]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 40
+        severity:
+          $ref: '#/components/schemas/BrownfieldDebtSeverity'
+        category:
+          $ref: '#/components/schemas/BrownfieldDebtCategory'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        evidence:
+          type: string
+          minLength: 1
+          maxLength: 300
+        takeoverAction:
+          type: string
+          minLength: 1
+          maxLength: 300
+    BrownfieldDomTestability:
+      type: string
+      enum: [resilient, needs_testid, brittle]
+    BrownfieldDomElement:
+      type: object
+      additionalProperties: false
+      required: [tag, label, rawSelector, recommendedLocator, testability]
+      properties:
+        tag:
+          type: string
+          minLength: 1
+          maxLength: 30
+        label:
+          type: string
+          minLength: 1
+          maxLength: 160
+        rawSelector:
+          type: string
+          minLength: 1
+          maxLength: 200
+        recommendedLocator:
+          type: string
+          minLength: 1
+          maxLength: 240
+        testability:
+          $ref: '#/components/schemas/BrownfieldDomTestability'
+    BrownfieldHandoverScorecard:
+      type: object
+      additionalProperties: false
+      required: [overallScore, apiClarityScore, domTestabilityScore, securityHygieneScore, resilienceIdempotencyScore, docsCompletenessScore]
+      properties:
+        overallScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+        apiClarityScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+        domTestabilityScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+        securityHygieneScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+        resilienceIdempotencyScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+        docsCompletenessScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+    BrownfieldForensics:
+      type: object
+      additionalProperties: false
+      required: [scorecard, smells, domInventory, synthesizedOpenApiYaml, synthesizedErdDdl]
+      properties:
+        scorecard:
+          $ref: '#/components/schemas/BrownfieldHandoverScorecard'
+        smells:
+          type: array
+          maxItems: 30
+          items:
+            $ref: '#/components/schemas/BrownfieldDebtSmell'
+        domInventory:
+          type: array
+          maxItems: 40
+          items:
+            $ref: '#/components/schemas/BrownfieldDomElement'
+        synthesizedOpenApiYaml:
+          type: string
+          minLength: 1
+          maxLength: 30000
+        synthesizedErdDdl:
+          type: string
+          minLength: 1
+          maxLength: 20000
     CreateBrownfieldDiscoveryInput:
       type: object
       additionalProperties: false
@@ -4179,6 +4507,8 @@ components:
         observedSnippet:
           type: string
           maxLength: 12000
+        artifactKind:
+          $ref: '#/components/schemas/BrownfieldArtifactKind'
     PromoteBrownfieldInput:
       type: object
       additionalProperties: false
@@ -4190,6 +4520,12 @@ components:
           type: integer
           minimum: 1
           maximum: 10
+        createOpenApiArtifact:
+          type: boolean
+        createErdDdlArtifact:
+          type: boolean
+        seedQaJourneys:
+          type: boolean
     PromoteBrownfieldResult:
       type: object
       additionalProperties: false
@@ -4204,6 +4540,13 @@ components:
           type: boolean
         status:
           $ref: '#/components/schemas/BrownfieldStatus'
+        openApiArtifactCreated:
+          type: boolean
+        erdArtifactCreated:
+          type: boolean
+        qaJourneysCreated:
+          type: integer
+          minimum: 0
     BrownfieldDiscovery:
       type: object
       additionalProperties: false
@@ -4273,6 +4616,12 @@ components:
           $ref: '#/components/schemas/UserId'
         discoveredAt:
           $ref: '#/components/schemas/DateTime'
+        artifactKind:
+          $ref: '#/components/schemas/BrownfieldArtifactKind'
+        handoverVerdict:
+          $ref: '#/components/schemas/BrownfieldHandoverVerdict'
+        forensics:
+          $ref: '#/components/schemas/BrownfieldForensics'
     BrownfieldDiscoveryPage:
       type: object
       additionalProperties: false

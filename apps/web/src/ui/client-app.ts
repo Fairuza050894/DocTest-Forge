@@ -533,6 +533,8 @@ const state = {
   designTab: 'c4',
   designDdlSource: 'reference',
   designSelectedDdlId: null,
+  customErdDdl: null,
+  customErdTitle: null,
   rtmRows: [],
   rtmFilter: 'all',
   rtmSearch: '',
@@ -541,10 +543,14 @@ const state = {
   selectedQaJourneyId: null,
   selectedQaStepIndex: 0,
   qaRunning: false,
+  qaEscalating: false,
+  qaShowDomSnippet: false,
   qaDraft: {
     title: 'Verify QRIS Settlement Approval Flow',
     targetUrl: 'http://127.0.0.1:3001/#overview',
     intentPrompt: 'Navigate as an APAC banking officer, inspect live governance KPIs, open requirements drawer, verify SHA-256 citation pill, and assert clean visual state.',
+    behaviorMode: 'standard_journey',
+    observedDomSnippet: '',
     profilePreset: 'apac_officer',
     humanLabel: 'APAC Settlement Officer (Desktop)',
     typingWpm: 68,
@@ -565,6 +571,7 @@ const state = {
   bfDraft: {
     targetUrl: 'http://127.0.0.1:3001',
     targetLabel: 'DocTest Forge Self-Sandbox',
+    artifactKind: 'live_sandbox_crawl',
     authMode: 'self_sandbox_probe',
     ownershipAttested: false,
     attestationNote: 'SELF-SANDBOX-LOCAL-2026',
@@ -1229,10 +1236,13 @@ async function loadQaJourneys() {
     const items = Array.isArray(res && res.data) ? res.data : (Array.isArray(res) ? res : []);
     state.qaJourneys = items;
     if (!state.selectedQaJourneyId || !items.some(function (j) { return j.id === state.selectedQaJourneyId; })) {
-      const first = items[0] || null;
-      state.selectedQaJourneyId = first ? first.id : null;
-      const healedIdx = first && Array.isArray(first.steps) ? first.steps.findIndex(function (s) { return s.status === 'healed' || Boolean(s.healedFromSelector); }) : -1;
-      state.selectedQaStepIndex = healedIdx >= 0 ? healedIdx : 0;
+      const preferred =
+        items.find(function (j) { return j.status === 'failed' && j.forensics; }) ||
+        items.find(function (j) { return Boolean(j.forensics); }) ||
+        items[0] ||
+        null;
+      state.selectedQaJourneyId = preferred ? preferred.id : null;
+      state.selectedQaStepIndex = pickDefaultQaStepIndex(preferred);
     }
   } catch (err) {
     state.qaJourneys = [];
@@ -2049,11 +2059,16 @@ function renderDesign() {
 
   if (dTab === 'erd') {
     const ddlArts = (state.artifacts || []).filter(function (a) { return a.kind === 'erd_ddl'; });
-    const useLive = state.designDdlSource === 'live';
+    const hasCustomErd = Boolean(state.customErdDdl && String(state.customErdDdl).trim().length > 0);
+    const useLive = hasCustomErd || state.designDdlSource === 'live';
     const pickedDdl = ddlArts.find(function (a) { return a.id === state.designSelectedDdlId; }) || ddlArts[0] || null;
-    const ddlText = pickedDdl && pickedDdl.body ? pickedDdl.body : SAMPLE_LIVE_DDL;
-    const ddlTitle = pickedDdl ? pickedDdl.title : 'Sample Settlement Holds DDL';
-    const ddlSelectHtml = useLive
+    const ddlText = hasCustomErd
+      ? state.customErdDdl
+      : (pickedDdl && pickedDdl.body ? pickedDdl.body : SAMPLE_LIVE_DDL);
+    const ddlTitle = hasCustomErd
+      ? (state.customErdTitle || 'Synthesized Brownfield ERD')
+      : (pickedDdl ? pickedDdl.title : 'Sample Settlement Holds DDL');
+    const ddlSelectHtml = !hasCustomErd && useLive
       ? '<select id="design-ddl-select" class="selector-select compact-select" aria-label="Select DDL artifact">' +
           (ddlArts.length > 0
             ? ddlArts.map(function (a) { return '<option value="' + esc(a.id) + '"' + (pickedDdl && a.id === pickedDdl.id ? ' selected' : '') + '>' + esc(a.title) + '</option>'; }).join('')
@@ -2064,11 +2079,14 @@ function renderDesign() {
       '<div class="panel">' + tabsBar +
         '<div class="diagram-toolbar">' +
           '<div class="pill-group">' +
-            '<button type="button" class="pill' + (!useLive ? ' active' : '') + '" data-action="design-ddl-source" data-src="reference">PostgreSQL 17 Schema (15 Tables)</button>' +
-            '<button type="button" class="pill' + (useLive ? ' active' : '') + '" data-action="design-ddl-source" data-src="live">' + esc(t('design.liveDdlLabel')) + (ddlArts.length > 0 ? ' (' + ddlArts.length + ')' : '') + '</button>' +
-            ddlSelectHtml +
+            (hasCustomErd
+              ? '<span class="badge badge-gold">' + icon('radar', 11) + ' ' + esc(t('design.customErdBadge')) + '</span>' +
+                '<button type="button" class="btn btn-sm" data-action="design-clear-custom-erd">' + icon('chevronLeft', 12) + ' ' + esc(t('design.backToProjectSchema')) + '</button>'
+              : '<button type="button" class="pill' + (!useLive ? ' active' : '') + '" data-action="design-ddl-source" data-src="reference">PostgreSQL 17 Schema (15 Tables)</button>' +
+                '<button type="button" class="pill' + (useLive ? ' active' : '') + '" data-action="design-ddl-source" data-src="live">' + esc(t('design.liveDdlLabel')) + (ddlArts.length > 0 ? ' (' + ddlArts.length + ')' : '') + '</button>' +
+                ddlSelectHtml) +
           '</div>' +
-          '<span class="badge badge-gold">FORCE RLS</span>' +
+          '<span class="badge badge-gold">' + (hasCustomErd ? esc(ddlTitle) : 'FORCE RLS') + '</span>' +
         '</div>' +
         '<div id="design-diagram-box" class="diagram-canvas">' +
           (useLive ? renderDynamicErdSvg(ddlText, ddlTitle) : PG_ERD_SVG) +
@@ -3386,6 +3404,7 @@ function bindDynamicControls() {
   syncQaDraft('qa-title', 'title', false);
   syncQaDraft('qa-target-url', 'targetUrl', false);
   syncQaDraft('qa-intent', 'intentPrompt', false);
+  syncQaDraft('qa-dom-snippet', 'observedDomSnippet', false);
   syncQaDraft('qa-req-id', 'linkedRequirementId', false);
   syncQaDraft('qa-wpm', 'typingWpm', true);
   syncQaDraft('qa-dwell-min', 'dwellMsMin', true);
@@ -3404,6 +3423,7 @@ function bindDynamicControls() {
   };
   syncBfDraft('bf-url', 'targetUrl', false);
   syncBfDraft('bf-label', 'targetLabel', false);
+  syncBfDraft('bf-artifact-kind', 'artifactKind', false);
   syncBfDraft('bf-auth-mode', 'authMode', false);
   syncBfDraft('bf-note', 'attestationNote', false);
   syncBfDraft('bf-attested', 'ownershipAttested', true);
@@ -3590,6 +3610,8 @@ async function onRunQaJourney() {
   const targetUrl = document.getElementById('qa-target-url').value.trim();
   const intentPrompt = document.getElementById('qa-intent').value.trim();
   const linkedRequirementId = document.getElementById('qa-req-id').value;
+  const domEl = document.getElementById('qa-dom-snippet');
+  const observedDomSnippet = domEl ? domEl.value.trim() : String(d.observedDomSnippet || '').trim();
   const typingWpm = Number(document.getElementById('qa-wpm').value || d.typingWpm);
   const dwellMsMin = Number(document.getElementById('qa-dwell-min').value || d.dwellMsMin);
   const dwellMsMax = Math.max(dwellMsMin, Number(document.getElementById('qa-dwell-max').value || d.dwellMsMax));
@@ -3599,6 +3621,7 @@ async function onRunQaJourney() {
     title: title,
     targetUrl: targetUrl,
     intentPrompt: intentPrompt,
+    behaviorMode: d.behaviorMode || 'standard_journey',
     personaProfile: {
       humanLabel: d.humanLabel,
       typingWpm: typingWpm,
@@ -3610,6 +3633,7 @@ async function onRunQaJourney() {
       networkProfile: networkProfile,
     },
   };
+  if (observedDomSnippet) payload.observedDomSnippet = observedDomSnippet;
   if (linkedRequirementId) payload.linkedRequirementId = linkedRequirementId;
   state.qaRunning = true;
   render();
@@ -3620,7 +3644,7 @@ async function onRunQaJourney() {
     });
     state.qaRunning = false;
     state.selectedQaJourneyId = created.id;
-    state.selectedQaStepIndex = 0;
+    state.selectedQaStepIndex = pickDefaultQaStepIndex(created);
     pushToast('ok', 'QA Journey Complete', created.title + ' · ' + humanizeEnum(created.status) + ' (' + (created.selfHealedCount || 0) + ' healed)');
     await loadQaJourneys();
     render();
@@ -3635,6 +3659,8 @@ async function onRunBrownfield() {
   if (!state.activeProjectId || state.bfRunning) return;
   const targetUrl = document.getElementById('bf-url').value.trim();
   const targetLabel = document.getElementById('bf-label').value.trim();
+  const kindEl = document.getElementById('bf-artifact-kind');
+  const artifactKind = kindEl ? kindEl.value : String(state.bfDraft.artifactKind || '');
   const authMode = document.getElementById('bf-auth-mode').value;
   const ownershipAttested = Boolean(document.getElementById('bf-attested').checked);
   const attestationNote = document.getElementById('bf-note').value.trim();
@@ -3644,6 +3670,7 @@ async function onRunBrownfield() {
     return;
   }
   const payload = { targetUrl: targetUrl, targetLabel: targetLabel, authMode: authMode, ownershipAttested: ownershipAttested, attestationNote: attestationNote };
+  if (artifactKind) payload.artifactKind = artifactKind;
   if (observedSnippet) payload.observedSnippet = observedSnippet;
   state.bfRunning = true;
   render();
@@ -3654,8 +3681,8 @@ async function onRunBrownfield() {
     });
     state.bfRunning = false;
     state.selectedBfId = created.id;
-    state.bfTab = 'routes';
-    pushToast('ok', 'Discovery Completed', created.targetLabel + ' · Score ' + created.securityScore + '/100');
+    state.bfTab = created.forensics && Array.isArray(created.forensics.smells) && created.forensics.smells.length > 0 ? 'smells' : 'routes';
+    pushToast('ok', 'Forensic X-Ray Complete', created.targetLabel + ' · ' + humanizeEnum(created.handoverVerdict || created.status) + ' (' + created.securityScore + '/100)');
     await loadBrownfieldDiscoveries();
     render();
   } catch (err) {
@@ -4095,13 +4122,75 @@ async function handleAction(action, btn) {
     state.designTab = btn.getAttribute('data-tab') || 'library';
     render();
   } else if (action === 'design-ddl-source') {
+    state.customErdDdl = null;
+    state.customErdTitle = null;
     state.designDdlSource = btn.getAttribute('data-src') === 'live' ? 'live' : 'reference';
+    render();
+  } else if (action === 'design-clear-custom-erd') {
+    state.customErdDdl = null;
+    state.customErdTitle = null;
+    state.designDdlSource = 'reference';
     render();
   } else if (action === 'export-design-svg') {
     exportSvgFromContainer('design-diagram-box', 'doctest-forge-' + (state.designTab || 'diagram') + '.svg');
+  } else if (action === 'qa-select-mode') {
+    state.qaDraft = Object.assign({}, state.qaDraft, { behaviorMode: btn.getAttribute('data-mode') || 'standard_journey' });
+    render();
+  } else if (action === 'qa-apply-preset') {
+    const key = btn.getAttribute('data-preset');
+    const cp = key && QA_CASE_PRESETS[key] ? QA_CASE_PRESETS[key] : null;
+    if (cp) {
+      const pr = QA_PROFILE_PRESETS[cp.profilePreset] || QA_PROFILE_PRESETS.apac_officer;
+      state.qaDraft = Object.assign({}, state.qaDraft, {
+        title: cp.title,
+        targetUrl: cp.targetUrl,
+        intentPrompt: cp.intentPrompt,
+        behaviorMode: cp.behaviorMode,
+        observedDomSnippet: cp.observedDomSnippet || '',
+        profilePreset: pr.key,
+        humanLabel: pr.humanLabel,
+        typingWpm: pr.typingWpm,
+        dwellMsMin: pr.dwellMsMin,
+        dwellMsMax: pr.dwellMsMax,
+        viewport: pr.viewport,
+        locale: pr.locale,
+        mouseJitter: pr.mouseJitter,
+        networkProfile: pr.networkProfile,
+      });
+      state.qaShowDomSnippet = Boolean(cp.observedDomSnippet);
+      render();
+    }
+  } else if (action === 'qa-toggle-dom') {
+    state.qaShowDomSnippet = !state.qaShowDomSnippet;
+    render();
+  } else if (action === 'qa-escalate') {
+    const jId = btn.getAttribute('data-id');
+    if (jId && !state.qaEscalating) {
+      state.qaEscalating = true;
+      render();
+      try {
+        const res = await api('POST', '/api/v1/qa-journeys/' + encodeURIComponent(jId) + '/escalate', {
+          idempotent: true,
+          body: { createTestCaseArtifact: true, createSecurityFinding: true },
+        });
+        state.qaEscalating = false;
+        const parts = [];
+        if (res && res.testCaseArtifactId) parts.push('Test Case ' + shortHash(res.testCaseArtifactId, 8));
+        if (res && res.securityFindingCode) parts.push('Finding ' + res.securityFindingCode);
+        pushToast('ok', 'Defect Escalated', parts.length > 0 ? parts.join(' + ') + ' created.' : 'Escalation recorded.');
+        await loadSummary();
+        render();
+      } catch (err) {
+        state.qaEscalating = false;
+        handleApiError(err, 'Escalation Failed');
+        render();
+      }
+    }
   } else if (action === 'select-qa-journey') {
-    state.selectedQaJourneyId = btn.getAttribute('data-id');
-    state.selectedQaStepIndex = 0;
+    const jId = btn.getAttribute('data-id');
+    state.selectedQaJourneyId = jId;
+    const picked = (state.qaJourneys || []).find(function (x) { return x.id === jId; }) || null;
+    state.selectedQaStepIndex = pickDefaultQaStepIndex(picked);
     render();
   } else if (action === 'select-qa-step') {
     state.selectedQaStepIndex = Number(btn.getAttribute('data-idx') || 0);
@@ -4113,14 +4202,10 @@ async function handleAction(action, btn) {
       downloadBlob(slugFileName(j.title, 'qa-journey') + '.spec.ts', j.playwrightSpec || '', 'text/plain;charset=utf-8');
       pushToast('ok', 'Playwright Spec Exported', j.title);
     }
-  } else if (action === 'bf-fill-sandbox') {
-    state.bfDraft = Object.assign({}, state.bfDraft, {
-      targetUrl: 'http://127.0.0.1:3001',
-      targetLabel: 'DocTest Forge Self-Sandbox',
-      authMode: 'self_sandbox_probe',
-      ownershipAttested: true,
-      attestationNote: 'SELF-SANDBOX-LOCAL-2026',
-    });
+  } else if (action === 'bf-preset' || action === 'bf-fill-sandbox') {
+    const key = action === 'bf-fill-sandbox' ? 'sandbox' : (btn.getAttribute('data-preset') || 'sandbox');
+    const bp = BF_CASE_PRESETS[key] || BF_CASE_PRESETS.sandbox;
+    state.bfDraft = Object.assign({}, state.bfDraft, bp);
     render();
   } else if (action === 'select-bf-discovery') {
     state.selectedBfId = btn.getAttribute('data-id');
@@ -4128,6 +4213,34 @@ async function handleAction(action, btn) {
   } else if (action === 'bf-tab') {
     state.bfTab = btn.getAttribute('data-tab') || 'routes';
     render();
+  } else if (action === 'bf-download-openapi') {
+    const discId = btn.getAttribute('data-id');
+    const item = (state.bfDiscoveries || []).find(function (x) { return x.id === discId; });
+    const yaml = item && item.forensics && item.forensics.synthesizedOpenApiYaml ? item.forensics.synthesizedOpenApiYaml : '';
+    if (yaml) {
+      downloadBlob(slugFileName(item.targetLabel, 'brownfield') + '.openapi.yaml', yaml, 'application/yaml;charset=utf-8');
+      pushToast('ok', 'OpenAPI YAML Downloaded', item.targetLabel);
+    }
+  } else if (action === 'bf-download-sql') {
+    const discId = btn.getAttribute('data-id');
+    const item = (state.bfDiscoveries || []).find(function (x) { return x.id === discId; });
+    const sql = item && item.forensics && item.forensics.synthesizedErdDdl ? item.forensics.synthesizedErdDdl : '';
+    if (sql) {
+      downloadBlob(slugFileName(item.targetLabel, 'brownfield') + '.erd.sql', sql, 'text/plain;charset=utf-8');
+      pushToast('ok', 'ERD DDL Downloaded', item.targetLabel);
+    }
+  } else if (action === 'bf-visualize-erd') {
+    const discId = btn.getAttribute('data-id');
+    const item = (state.bfDiscoveries || []).find(function (x) { return x.id === discId; });
+    const sql = item && item.forensics && item.forensics.synthesizedErdDdl ? item.forensics.synthesizedErdDdl : '';
+    if (sql) {
+      state.customErdDdl = sql;
+      state.customErdTitle = item.targetLabel + ' — Synthesized ERD';
+      state.designTab = 'erd';
+      state.designDdlSource = 'live';
+      await navigate('design');
+      pushToast('info', 'Live ERD Rendered', item.targetLabel + ' DDL loaded into #design.');
+    }
   } else if (action === 'bf-promote') {
     const discId = btn.getAttribute('data-id');
     state.bfPromoting = true;
@@ -4135,16 +4248,41 @@ async function handleAction(action, btn) {
     try {
       const res = await api('POST', '/api/v1/brownfield-discoveries/' + encodeURIComponent(discId) + '/promote', {
         idempotent: true,
-        body: { createArchitectureArtifact: true, requirementLimit: 5 },
+        body: {
+          createArchitectureArtifact: true,
+          requirementLimit: 5,
+          createOpenApiArtifact: true,
+          createErdDdlArtifact: true,
+          seedQaJourneys: true,
+        },
       });
       state.bfPromoting = false;
-      pushToast('ok', 'Promoted to Project', res.requirementsCreated + ' requirement(s) created' + (res.artifactCreated ? ' + architecture blueprint artifact' : '') + '.');
+      const summaryParts = [String(res.requirementsCreated || 0) + ' req(s)'];
+      if (res.artifactCreated) summaryParts.push('Architecture');
+      if (res.openApiArtifactCreated) summaryParts.push('OpenAPI 3.1');
+      if (res.erdArtifactCreated) summaryParts.push('ERD DDL');
+      if (res.qaJourneysCreated) summaryParts.push(String(res.qaJourneysCreated) + ' QA journey(s)');
+      pushToast('ok', 'Full Takeover Pack Promoted', summaryParts.join(' + ') + ' created.');
       await Promise.all([loadBrownfieldDiscoveries(), loadSummary()]);
       render();
     } catch (err) {
       state.bfPromoting = false;
       handleApiError(err, 'Promotion Failed');
       render();
+    }
+  } else if (action === 'bf-stress-qa') {
+    const discId = btn.getAttribute('data-id');
+    const active = (state.bfDiscoveries || []).find(function (x) { return x.id === discId; }) || state.bfDiscoveries[0];
+    if (active) {
+      const firstSc = active.qaScenarios && active.qaScenarios[0] ? active.qaScenarios[0] : null;
+      state.qaDraft = Object.assign({}, state.qaDraft, {
+        title: 'Chaos Audit: ' + active.targetLabel,
+        targetUrl: active.targetUrl,
+        behaviorMode: 'adversarial_monkey',
+        intentPrompt: 'Run adversarial double-click race, boundary paste, Back-navigation probe, and idempotency stress check against ' + active.targetLabel + (firstSc ? '. Focus: ' + firstSc.intent : '.'),
+      });
+      pushToast('info', 'Loaded into QA Chaos Studio', active.targetLabel + ' pre-filled in Adversarial Monkey / Race mode.');
+      await navigate('qa');
     }
   } else if (action === 'bf-send-to-qa') {
     const sIdx = Number(btn.getAttribute('data-idx') || 0);
