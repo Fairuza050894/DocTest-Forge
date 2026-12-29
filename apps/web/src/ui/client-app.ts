@@ -577,6 +577,8 @@ const state = {
   pagers: {},
   bfComposerOpen: false,
   qaComposerOpen: false,
+  qaReportTab: 'steps',
+  bfSourceMode: 'url',
   bfHeadersSubTab: 'headers',
   bfRoutesFilter: 'all',
   bfExpFilter: 'all',
@@ -587,6 +589,7 @@ const state = {
   tenants: [],
   activeTenantId: null,
   activeProjectId: null,
+  lastSyncedProjectId: null,
   activeUser: null,
   activePersona: null,
   projects: [],
@@ -1016,6 +1019,598 @@ function activeProject() {
   return state.projects.find(function (p) { return p.id === state.activeProjectId; }) || null;
 }
 
+function getProjectDomainContext() {
+  const tn = activeTenant();
+  const prj = activeProject();
+  const haystack = String((tn && tn.slug ? tn.slug : '') + ' ' + (tn && tn.name ? tn.name : '') + ' ' + (tn && tn.industry ? tn.industry : '') + ' ' + (prj && prj.name ? prj.name : '')).toLowerCase();
+  const isId = state.lang === 'id';
+
+  if (haystack.indexOf('mobospace') !== -1 || haystack.indexOf('pancaran') !== -1) {
+    return {
+      domain: 'mobospace',
+      allowWorkspaceEnv: true,
+      badge: 'Pancaran Logistics',
+      defaultUrl: 'https://mobospace-sandbox.pancaran-group.co.id/login',
+      defaultBfUrl: 'https://mobospace-sandbox.pancaran-group.co.id',
+      defaultBfLabel: 'MoboSpace Control Tower v2.0',
+      defaultAuthMode: 'authorized_internal_division',
+      defaultAttestNote: 'PANCARAN-REA-AUDIT-2026',
+      defaultQaTitle: isId ? 'Login MoboSpace & Cek Semua Modul' : 'MoboSpace Login & Full Module Check',
+      defaultQaPrompt: isId
+        ? 'Masuk ke MoboSpace sebagai pengguna Pancaran, buka semua menu sidebar utama, pastikan halaman dasbor & armada tampil tanpa error konsol atau API gagal.'
+        : 'Sign in to MoboSpace as a Pancaran user, open each main sidebar module, and verify dashboard and fleet screens load with zero console or failed API errors.',
+      qaTemplates: [
+        {
+          id: 'mobo_auth_all',
+          label: isId ? 'Login & Cek Semua Menu' : 'Login & Check All Menus',
+          title: isId ? 'MoboSpace Login & Cek Semua Menu' : 'MoboSpace Login & Full Module Check',
+          targetUrl: 'https://mobospace-sandbox.pancaran-group.co.id/login',
+          intentPrompt: isId
+            ? 'Masuk sebagai Pancaran, jelajahi menu sidebar secara menyeluruh, dan pastikan semua halaman tampil tanpa error.'
+            : 'Sign in as Pancaran, traverse all sidebar menus, and verify every screen loads cleanly without errors.',
+          behaviorMode: 'exploratory_crawler',
+          authStrategy: 'workspace_env',
+          enableDeepBrowserCrawl: true,
+          maxPagesToExplore: 45,
+          profilePreset: 'apac_officer',
+        },
+        {
+          id: 'mobo_gps',
+          label: isId ? 'Uji Pelacakan Armada' : 'Check Fleet Tracking',
+          title: isId ? 'Verifikasi Pelacakan Armada & GPS' : 'Verify Fleet Tracking & GPS Screen',
+          targetUrl: 'https://mobospace-sandbox.pancaran-group.co.id/login',
+          intentPrompt: isId
+            ? 'Masuk ke MoboSpace, buka halaman pelacakan armada dan pengiriman, pastikan peta/tabel status tampil dan tidak ada error API.'
+            : 'Sign in to MoboSpace, open fleet tracking and shipment views, verify status tables load properly with zero API failures.',
+          behaviorMode: 'standard_journey',
+          authStrategy: 'workspace_env',
+          enableDeepBrowserCrawl: true,
+          maxPagesToExplore: 12,
+          profilePreset: 'apac_officer',
+        },
+        {
+          id: 'mobo_race',
+          label: isId ? 'Uji Klik-Ganda Form' : 'Double-Click Form Safety',
+          title: isId ? 'Uji Klik-Ganda Form Inspeksi Driver' : 'Driver Inspection Double-Click Safety',
+          targetUrl: 'https://mobospace-sandbox.pancaran-group.co.id/login',
+          intentPrompt: isId
+            ? 'Klik tombol kirim dua kali secara cepat pada formulir operasional untuk memastikan tidak terjadi duplikasi data atau error 500.'
+            : 'Rapidly click submit twice on operational forms to verify duplicate requests are blocked safely without HTTP 500 errors.',
+          behaviorMode: 'adversarial_monkey',
+          authStrategy: 'workspace_env',
+          enableDeepBrowserCrawl: false,
+          maxPagesToExplore: 6,
+          profilePreset: 'apac_officer',
+        },
+      ],
+      bfTemplates: [
+        {
+          id: 'mobo_rea',
+          label: isId ? 'Scan Penuh MoboSpace (Login)' : 'Full MoboSpace Login Scan',
+          sourceMode: 'url',
+          targetUrl: 'https://mobospace-sandbox.pancaran-group.co.id',
+          targetLabel: 'MoboSpace Control Tower v2.0',
+          artifactKind: 'live_sandbox_crawl',
+          authMode: 'authorized_internal_division',
+          attestationNote: 'PANCARAN-REA-AUDIT-2026',
+          ownershipAttested: true,
+          authStrategy: 'workspace_env',
+          authLoginAsRole: 'Pancaran',
+          enableDeepBrowserCrawl: true,
+          enableReaExploration: true,
+          maxPagesToExplore: 50,
+          observedSnippet: '',
+        },
+        {
+          id: 'mobo_public',
+          label: isId ? 'Scan Halaman Login Publik' : 'Scan Public Login Screen',
+          sourceMode: 'url',
+          targetUrl: 'https://mobospace-sandbox.pancaran-group.co.id/login',
+          targetLabel: 'MoboSpace Public Entry & Guards',
+          artifactKind: 'live_sandbox_crawl',
+          authMode: 'authorized_internal_division',
+          attestationNote: 'PANCARAN-PUBLIC-CHECK-2026',
+          ownershipAttested: true,
+          authStrategy: 'none',
+          enableDeepBrowserCrawl: true,
+          maxPagesToExplore: 10,
+          observedSnippet: '',
+        },
+        {
+          id: 'legacy_har',
+          label: isId ? 'Tempel Jejak HAR / API' : 'Paste Vendor HAR Trace',
+          sourceMode: 'paste',
+          targetUrl: 'https://mobospace-sandbox.pancaran-group.co.id/api',
+          targetLabel: 'MoboSpace API HAR Audit',
+          artifactKind: 'har_trace',
+          authMode: 'authorized_internal_division',
+          attestationNote: 'PANCARAN-HAR-AUDIT-2026',
+          ownershipAttested: true,
+          authStrategy: 'none',
+          observedSnippet: BF_SLOPPY_HAR_DUMP,
+        },
+      ],
+    };
+  }
+
+  if (haystack.indexOf('bi-fast') !== -1 || haystack.indexOf('bifast') !== -1 || haystack.indexOf('rtgs') !== -1 || haystack.indexOf('treasury') !== -1) {
+    return {
+      domain: 'bifast',
+      allowWorkspaceEnv: false,
+      badge: 'BI-FAST Treasury',
+      defaultUrl: 'http://127.0.0.1:3001/#overview',
+      defaultBfUrl: 'http://127.0.0.1:3001',
+      defaultBfLabel: 'BI-FAST Treasury Sandbox',
+      defaultAuthMode: 'authorized_internal_division',
+      defaultAttestNote: 'BIFAST-INTERNAL-AUDIT-2026',
+      defaultQaTitle: isId ? 'Persetujuan Sweep Likuiditas BI-FAST' : 'BI-FAST Liquidity Sweep Approval Check',
+      defaultQaPrompt: isId
+        ? 'Buka halaman persetujuan treasury, isi nominal sweep di atas Rp500 juta, pastikan kontrol Maker-Checker aktif dan transaksi selesai tanpa error.'
+        : 'Open the treasury approval screen, enter a sweep above IDR 500M, verify Maker-Checker controls engage, and confirm clean settlement receipt.',
+      qaTemplates: [
+        {
+          id: 'bi_approval',
+          label: isId ? 'Uji Maker-Checker Sweep' : 'Maker-Checker Sweep',
+          title: isId ? 'Persetujuan Sweep Likuiditas BI-FAST' : 'BI-FAST Liquidity Sweep Approval Check',
+          targetUrl: 'http://127.0.0.1:3001/#overview',
+          intentPrompt: isId
+            ? 'Verifikasi alur persetujuan Maker-Checker pada transfer likuiditas BI-FAST tanpa error konsol.'
+            : 'Verify Maker-Checker approval flow on BI-FAST liquidity sweeps with zero console errors.',
+          behaviorMode: 'standard_journey',
+          authStrategy: 'none',
+          enableDeepBrowserCrawl: false,
+          maxPagesToExplore: 6,
+          profilePreset: 'apac_officer',
+        },
+        {
+          id: 'bi_race',
+          label: isId ? 'Uji Klik-Ganda RTGS' : 'RTGS Double-Click Guard',
+          title: isId ? 'Uji Pencegahan Duplikasi Dispatch RTGS' : 'RTGS Duplicate-Submit Protection',
+          targetUrl: 'http://127.0.0.1:3001/#execution',
+          intentPrompt: isId
+            ? 'Klik tombol kirim RTGS dua kali cepat untuk memastikan Idempotency-Key mencegah debit ganda.'
+            : 'Click Dispatch RTGS twice quickly to verify Idempotency-Key blocks duplicate debits.',
+          behaviorMode: 'adversarial_monkey',
+          authStrategy: 'none',
+          enableDeepBrowserCrawl: false,
+          maxPagesToExplore: 6,
+          profilePreset: 'apac_officer',
+        },
+        {
+          id: 'bi_a11y',
+          label: isId ? 'Audit Navigasi Keyboard' : 'Keyboard Accessibility',
+          title: isId ? 'Audit Keyboard Filter Laporan camt.053' : 'camt.053 Filter Keyboard Audit',
+          targetUrl: 'http://127.0.0.1:3001/#requirements',
+          intentPrompt: isId
+            ? 'Navigasi filter laporan menggunakan Tab, Enter, dan Escape tanpa mouse serta pastikan fokus selalu terlihat.'
+            : 'Navigate statement filters using only Tab, Enter, and Escape and confirm visible focus states.',
+          behaviorMode: 'accessibility_keyboard',
+          authStrategy: 'none',
+          enableDeepBrowserCrawl: false,
+          maxPagesToExplore: 6,
+          profilePreset: 'id_auditor',
+        },
+      ],
+      bfTemplates: [
+        {
+          id: 'bi_sandbox',
+          label: isId ? 'Scan Sandbox Internal' : 'Scan Internal Sandbox',
+          sourceMode: 'url',
+          targetUrl: 'http://127.0.0.1:3001',
+          targetLabel: 'BI-FAST Treasury Sandbox',
+          artifactKind: 'live_sandbox_crawl',
+          authMode: 'self_sandbox_probe',
+          attestationNote: 'BIFAST-SANDBOX-LOCAL-2026',
+          ownershipAttested: true,
+          authStrategy: 'none',
+          enableDeepBrowserCrawl: true,
+          maxPagesToExplore: 10,
+          observedSnippet: '',
+        },
+        {
+          id: 'bi_html',
+          label: isId ? 'Tempel HTML Portal Lama' : 'Paste Legacy Portal HTML',
+          sourceMode: 'paste',
+          targetUrl: 'https://legacy-treasury.example.com/sweeps.php',
+          targetLabel: 'Legacy Treasury HTML Portal',
+          artifactKind: 'html_dom',
+          authMode: 'authorized_internal_division',
+          attestationNote: 'BIFAST-HANDOVER-HTML-2026',
+          ownershipAttested: true,
+          authStrategy: 'none',
+          observedSnippet: BF_LEGACY_HTML_DUMP,
+        },
+        {
+          id: 'bi_har',
+          label: isId ? 'Tempel HAR API Vendor' : 'Paste Vendor API HAR',
+          sourceMode: 'paste',
+          targetUrl: 'https://vendor-settlement.example.com/api/v1/transfers',
+          targetLabel: 'Treasury Vendor HAR Capture',
+          artifactKind: 'har_trace',
+          authMode: 'vendor_written_consent',
+          attestationNote: 'BIFAST-VENDOR-HAR-2026',
+          ownershipAttested: true,
+          authStrategy: 'none',
+          observedSnippet: BF_SLOPPY_HAR_DUMP,
+        },
+      ],
+    };
+  }
+
+  if (haystack.indexOf('meridian') !== -1 || haystack.indexOf('vault') !== -1 || haystack.indexOf('cloud') !== -1 || haystack.indexOf('hsm') !== -1) {
+    return {
+      domain: 'meridian',
+      allowWorkspaceEnv: false,
+      badge: 'Cloud Vault',
+      defaultUrl: 'https://bastion-pam.meridian-sandbox.example/ssh-certs',
+      defaultBfUrl: 'https://bastion-pam.meridian-sandbox.example/admin',
+      defaultBfLabel: 'Bastion PAM Admin Portal',
+      defaultAuthMode: 'authorized_internal_division',
+      defaultAttestNote: 'MERIDIAN-SEC-AUTH-2026',
+      defaultQaTitle: isId ? 'Persetujuan Sertifikat SSH 15 Menit' : 'Ephemeral SSH Certificate Check',
+      defaultQaPrompt: isId
+        ? 'Minta sertifikat SSH sementara 15 menit, verifikasi dialog persetujuan ganda, dan pastikan audit HSM tercatat tanpa error.'
+        : 'Request a 15-minute SSH certificate, verify dual-control approval, and confirm the HSM audit receipt renders with zero errors.',
+      qaTemplates: [
+        {
+          id: 'mer_ssh',
+          label: isId ? 'Uji Sertifikat SSH' : 'SSH Cert Approval',
+          title: isId ? 'Persetujuan Sertifikat SSH 15 Menit' : 'Ephemeral SSH Certificate Check',
+          targetUrl: 'https://bastion-pam.meridian-sandbox.example/ssh-certs',
+          intentPrompt: isId
+            ? 'Minta akses SSH sementara 15 menit dan pastikan status persetujuan serta jejak audit HSM tampil benar.'
+            : 'Request a 15-minute ephemeral SSH grant and verify approval status and HSM audit trail render cleanly.',
+          behaviorMode: 'standard_journey',
+          authStrategy: 'none',
+          enableDeepBrowserCrawl: false,
+          maxPagesToExplore: 6,
+          profilePreset: 'apac_officer',
+        },
+        {
+          id: 'mer_hsm',
+          label: isId ? 'Uji Klik-Ganda Rotasi HSM' : 'HSM Rotation Race Check',
+          title: isId ? 'Uji Pencegahan Rotasi Kunci HSM Ganda' : 'HSM Key Rotation Double-Submit Guard',
+          targetUrl: 'https://bastion-pam.meridian-sandbox.example/hsm/rotate',
+          intentPrompt: isId
+            ? 'Klik rotasi kunci dua kali cepat untuk memastikan hanya satu versi kunci baru yang dibuat.'
+            : 'Click Rotate Master Key twice quickly to confirm only one new key version is created.',
+          behaviorMode: 'adversarial_monkey',
+          authStrategy: 'none',
+          enableDeepBrowserCrawl: false,
+          maxPagesToExplore: 6,
+          profilePreset: 'apac_officer',
+        },
+        {
+          id: 'mer_a11y',
+          label: isId ? 'Audit Keyboard Konsol' : 'Console Keyboard Audit',
+          title: isId ? 'Audit Aksesibilitas Keyboard Vault' : 'Vault Console Keyboard Audit',
+          targetUrl: 'https://bastion-pam.meridian-sandbox.example/admin',
+          intentPrompt: isId
+            ? 'Periksa navigasi Tab dan Escape pada seluruh kontrol manajemen akses tanpa mouse.'
+            : 'Check Tab and Escape keyboard navigation across all access-grant controls without using a mouse.',
+          behaviorMode: 'accessibility_keyboard',
+          authStrategy: 'none',
+          enableDeepBrowserCrawl: false,
+          maxPagesToExplore: 6,
+          profilePreset: 'id_auditor',
+        },
+      ],
+      bfTemplates: [
+        {
+          id: 'mer_sandbox',
+          label: isId ? 'Scan Sandbox Internal' : 'Scan Local Sandbox',
+          sourceMode: 'url',
+          targetUrl: 'http://127.0.0.1:3001',
+          targetLabel: 'Meridian Vault Self-Sandbox',
+          artifactKind: 'live_sandbox_crawl',
+          authMode: 'self_sandbox_probe',
+          attestationNote: 'MERIDIAN-SANDBOX-2026',
+          ownershipAttested: true,
+          authStrategy: 'none',
+          enableDeepBrowserCrawl: true,
+          maxPagesToExplore: 10,
+          observedSnippet: '',
+        },
+        {
+          id: 'mer_html',
+          label: isId ? 'Tempel HTML Portal PAM' : 'Paste Legacy PAM HTML',
+          sourceMode: 'paste',
+          targetUrl: 'https://bastion-pam.meridian-sandbox.example/admin',
+          targetLabel: 'Legacy Bastion PAM HTML',
+          artifactKind: 'html_dom',
+          authMode: 'authorized_internal_division',
+          attestationNote: 'MERIDIAN-HTML-HANDOVER-2026',
+          ownershipAttested: true,
+          authStrategy: 'none',
+          observedSnippet: BF_LEGACY_HTML_DUMP,
+        },
+        {
+          id: 'mer_har',
+          label: isId ? 'Tempel Jejak HAR Cloud' : 'Paste Cloud API HAR',
+          sourceMode: 'paste',
+          targetUrl: 'https://bastion-pam.meridian-sandbox.example/api/v1/vault',
+          targetLabel: 'Vault API HAR Capture',
+          artifactKind: 'har_trace',
+          authMode: 'authorized_internal_division',
+          attestationNote: 'MERIDIAN-HAR-AUDIT-2026',
+          ownershipAttested: true,
+          authStrategy: 'none',
+          observedSnippet: BF_SLOPPY_HAR_DUMP,
+        },
+      ],
+    };
+  }
+
+  if (haystack.indexOf('astramedika') !== -1 || haystack.indexOf('fhir') !== -1 || haystack.indexOf('clinical') !== -1 || haystack.indexOf('health') !== -1) {
+    return {
+      domain: 'astramedika',
+      allowWorkspaceEnv: false,
+      badge: 'Clinical FHIR',
+      defaultUrl: 'https://his-consent.astramedika-sandbox.example/fhir/consent',
+      defaultBfUrl: 'https://his-consent.astramedika-sandbox.example/fhir',
+      defaultBfLabel: 'Outpatient HIS Consent Portal',
+      defaultAuthMode: 'authorized_internal_division',
+      defaultAttestNote: 'ASTRA-FHIR-HANDOVER-2026',
+      defaultQaTitle: isId ? 'Uji Pemberian & Pencabutan Izin Pasien' : 'Patient Consent Grant & Revoke Check',
+      defaultQaPrompt: isId
+        ? 'Buka halaman izin pasien, masukkan nomor rekam medis dummy, cabut izin, dan pastikan akses data berikutnya langsung ditolak.'
+        : 'Open the patient consent screen, enter a synthetic MRN, revoke consent, and confirm downstream diagnostic reads are immediately blocked.',
+      qaTemplates: [
+        {
+          id: 'med_consent',
+          label: isId ? 'Uji Izin Pasien FHIR' : 'Patient Consent Flow',
+          title: isId ? 'Uji Pemberian & Pencabutan Izin Pasien' : 'Patient Consent Grant & Revoke Check',
+          targetUrl: 'https://his-consent.astramedika-sandbox.example/fhir/consent',
+          intentPrompt: isId
+            ? 'Verifikasi pencabutan izin pasien segera memblokir pembacaan laporan diagnostik FHIR.'
+            : 'Verify revoking patient consent immediately blocks downstream FHIR diagnostic report reads.',
+          behaviorMode: 'standard_journey',
+          authStrategy: 'none',
+          enableDeepBrowserCrawl: false,
+          maxPagesToExplore: 6,
+          profilePreset: 'id_auditor',
+        },
+        {
+          id: 'med_a11y',
+          label: isId ? 'Audit Keyboard Klinik' : 'Clinic Keyboard Audit',
+          title: isId ? 'Audit Aksesibilitas Keyboard Perawat' : 'Nurse Workstation Keyboard Audit',
+          targetUrl: 'https://his-consent.astramedika-sandbox.example/fhir/review',
+          intentPrompt: isId
+            ? 'Navigasi antrean izin pasien hanya dengan keyboard dan pastikan seluruh tombol berlabel jelas.'
+            : 'Navigate the patient consent review queue using only a keyboard and verify clear button labels.',
+          behaviorMode: 'accessibility_keyboard',
+          authStrategy: 'none',
+          enableDeepBrowserCrawl: false,
+          maxPagesToExplore: 6,
+          profilePreset: 'id_auditor',
+        },
+        {
+          id: 'med_4g',
+          label: isId ? 'Uji Jaringan 4G Lambat' : 'Slow Clinic 4G Check',
+          title: isId ? 'Uji Ketahanan 4G Antrean Pasien' : 'Slow 4G Consent Queue Resilience',
+          targetUrl: 'https://his-consent.astramedika-sandbox.example/fhir/consent',
+          intentPrompt: isId
+            ? 'Simulasikan koneksi 4G lambat untuk memastikan layar persetujuan tidak membeku atau mengirim ganda.'
+            : 'Simulate a slow 4G connection to verify consent forms never freeze or submit twice.',
+          behaviorMode: 'slow_network_chaos',
+          authStrategy: 'none',
+          enableDeepBrowserCrawl: false,
+          maxPagesToExplore: 6,
+          profilePreset: 'mobile_approver',
+        },
+      ],
+      bfTemplates: [
+        {
+          id: 'med_sandbox',
+          label: isId ? 'Scan Sandbox Internal' : 'Scan Local Sandbox',
+          sourceMode: 'url',
+          targetUrl: 'http://127.0.0.1:3001',
+          targetLabel: 'AstraMedika Self-Sandbox',
+          artifactKind: 'live_sandbox_crawl',
+          authMode: 'self_sandbox_probe',
+          attestationNote: 'ASTRA-SANDBOX-2026',
+          ownershipAttested: true,
+          authStrategy: 'none',
+          enableDeepBrowserCrawl: true,
+          maxPagesToExplore: 10,
+          observedSnippet: '',
+        },
+        {
+          id: 'med_html',
+          label: isId ? 'Tempel HTML Portal HIS' : 'Paste Legacy HIS HTML',
+          sourceMode: 'paste',
+          targetUrl: 'https://his-consent.astramedika-sandbox.example/fhir',
+          targetLabel: 'Legacy HIS Consent HTML',
+          artifactKind: 'html_dom',
+          authMode: 'authorized_internal_division',
+          attestationNote: 'ASTRA-HTML-HANDOVER-2026',
+          ownershipAttested: true,
+          authStrategy: 'none',
+          observedSnippet: BF_LEGACY_HTML_DUMP,
+        },
+        {
+          id: 'med_har',
+          label: isId ? 'Tempel HAR API SATUSEHAT' : 'Paste FHIR API HAR',
+          sourceMode: 'paste',
+          targetUrl: 'https://his-consent.astramedika-sandbox.example/fhir/r4',
+          targetLabel: 'FHIR Relay HAR Capture',
+          artifactKind: 'har_trace',
+          authMode: 'authorized_internal_division',
+          attestationNote: 'ASTRA-HAR-AUDIT-2026',
+          ownershipAttested: true,
+          authStrategy: 'none',
+          observedSnippet: BF_SLOPPY_HAR_DUMP,
+        },
+      ],
+    };
+  }
+
+  return {
+    domain: 'qris',
+    allowWorkspaceEnv: false,
+    badge: prj ? String(prj.name).split(' ')[0] : 'Banking',
+    defaultUrl: 'http://127.0.0.1:3001/#overview',
+    defaultBfUrl: 'http://127.0.0.1:3001',
+    defaultBfLabel: prj ? prj.name + ' Sandbox' : 'QRIS Settlement Sandbox',
+    defaultAuthMode: 'self_sandbox_probe',
+    defaultAttestNote: 'SELF-SANDBOX-LOCAL-2026',
+    defaultQaTitle: isId ? 'Verifikasi Persetujuan Settlement QRIS' : 'Verify QRIS Settlement Approval Flow',
+    defaultQaPrompt: isId
+      ? 'Buka halaman utama, periksa tombol persetujuan transaksi, pastikan ringkasan tampil jelas tanpa error konsol atau API gagal.'
+      : 'Open the main screen, verify the transaction approval button works smoothly, and confirm the summary renders with zero console or API errors.',
+    qaTemplates: [
+      {
+        id: 'qris_approve',
+        label: isId ? 'Persetujuan Settlement' : 'Settlement Approval',
+        title: isId ? 'Verifikasi Persetujuan Settlement QRIS' : 'Verify QRIS Settlement Approval Flow',
+        targetUrl: 'http://127.0.0.1:3001/#overview',
+        intentPrompt: isId
+          ? 'Buka dasbor settlement QRIS, temukan tombol persetujuan transaksi, dan pastikan konfirmasi muncul tanpa error.'
+          : 'Open the QRIS settlement dashboard, locate the approval button, and verify confirmation renders with zero errors.',
+        behaviorMode: 'standard_journey',
+        authStrategy: 'none',
+        enableDeepBrowserCrawl: false,
+        maxPagesToExplore: 6,
+        profilePreset: 'apac_officer',
+      },
+      {
+        id: 'qris_double',
+        label: isId ? 'Uji Klik-Ganda Bayar' : 'Double-Click Pay Safety',
+        title: isId ? 'Uji Pencegahan Duplikasi Bayar (135md)' : 'Prevent Duplicate Payment Clicks (135ms)',
+        targetUrl: 'http://127.0.0.1:3001/#execution',
+        intentPrompt: isId
+          ? 'Klik tombol kirim dua kali secara cepat untuk memastikan sistem tidak membuat transaksi ganda.'
+          : 'Click the submit button twice rapidly to verify the system prevents duplicate transactions.',
+        behaviorMode: 'adversarial_monkey',
+        authStrategy: 'none',
+        enableDeepBrowserCrawl: false,
+        maxPagesToExplore: 6,
+        profilePreset: 'apac_officer',
+      },
+      {
+        id: 'qris_a11y',
+        label: isId ? 'Audit Navigasi Keyboard' : 'Keyboard Focus Audit',
+        title: isId ? 'Audit Fokus Keyboard & Tombol Escape' : 'Keyboard Tab & Escape Focus Audit',
+        targetUrl: 'http://127.0.0.1:3001/#requirements',
+        intentPrompt: isId
+          ? 'Jelajahi navigasi dan modal hanya memakai tombol Tab dan Escape tanpa mouse.'
+          : 'Navigate menus and modals using only Tab and Escape without touching the mouse.',
+        behaviorMode: 'accessibility_keyboard',
+        authStrategy: 'none',
+        enableDeepBrowserCrawl: false,
+        maxPagesToExplore: 6,
+        profilePreset: 'id_auditor',
+      },
+    ],
+    bfTemplates: [
+      {
+        id: 'qris_sandbox',
+        label: isId ? 'Scan Sandbox QRIS' : 'Scan Local Sandbox',
+        sourceMode: 'url',
+        targetUrl: 'http://127.0.0.1:3001',
+        targetLabel: 'DocTest Forge Self-Sandbox',
+        artifactKind: 'live_sandbox_crawl',
+        authMode: 'self_sandbox_probe',
+        attestationNote: 'SELF-SANDBOX-LOCAL-2026',
+        ownershipAttested: true,
+        authStrategy: 'none',
+        enableDeepBrowserCrawl: true,
+        maxPagesToExplore: 10,
+        observedSnippet: '',
+      },
+      {
+        id: 'qris_html',
+        label: isId ? 'Tempel HTML Sistem Lama' : 'Paste Legacy HTML',
+        sourceMode: 'paste',
+        targetUrl: 'https://legacy-clearing.example.com/transfer.php',
+        targetLabel: 'Legacy PHP/jQuery Clearing Portal',
+        artifactKind: 'html_dom',
+        authMode: 'authorized_internal_division',
+        attestationNote: 'INTERNAL-HANDOVER-HTML-2026',
+        ownershipAttested: true,
+        authStrategy: 'none',
+        observedSnippet: BF_LEGACY_HTML_DUMP,
+      },
+      {
+        id: 'qris_har',
+        label: isId ? 'Tempel HAR API Vendor' : 'Paste Vendor HAR',
+        sourceMode: 'paste',
+        targetUrl: 'https://vendor-settlement.example.com/api/v1/transfers',
+        targetLabel: 'Vendor Settlement HAR Capture',
+        artifactKind: 'har_trace',
+        authMode: 'vendor_written_consent',
+        attestationNote: 'VENDOR-AUDIT-HAR-2026-09',
+        ownershipAttested: true,
+        authStrategy: 'none',
+        observedSnippet: BF_SLOPPY_HAR_DUMP,
+      },
+    ],
+  };
+}
+
+function syncProjectScopedState() {
+  const ctx = getProjectDomainContext();
+  const prj = activeProject();
+  state.selectedQaJourneyId = null;
+  state.selectedQaStepIndex = 0;
+  state.selectedBfId = null;
+  state.qaComposerOpen = false;
+  state.bfComposerOpen = false;
+  state.qaReportTab = 'steps';
+  state.bfSourceMode = 'url';
+  state.bfTab = 'exploration';
+  state.bfExpFilter = 'all';
+  state.bfRoutesFilter = 'all';
+  state.bfSmellsFilter = 'all';
+  state.bfHeadersSubTab = 'headers';
+  state.qaShowDomSnippet = false;
+  state.lastFullTestSummary = null;
+  state.pagers = {};
+  state.qaDraft = Object.assign({}, state.qaDraft, {
+    title: ctx.defaultQaTitle,
+    targetUrl: ctx.defaultUrl,
+    intentPrompt: ctx.defaultQaPrompt,
+    behaviorMode: 'standard_journey',
+    observedDomSnippet: '',
+    linkedRequirementId: '',
+    enableDeepBrowserCrawl: ctx.allowWorkspaceEnv,
+    authStrategy: 'none',
+    authLoginUrl: '',
+    authLoginAsRole: ctx.allowWorkspaceEnv ? 'Pancaran' : '',
+    authUsername: '',
+    authPassword: '',
+    authCookie: '',
+    authBearer: '',
+    enableReaExploration: ctx.allowWorkspaceEnv,
+    maxPagesToExplore: ctx.allowWorkspaceEnv ? 45 : 6,
+  });
+  state.bfDraft = Object.assign({}, state.bfDraft, {
+    targetUrl: ctx.defaultBfUrl,
+    targetLabel: ctx.defaultBfLabel,
+    artifactKind: 'live_sandbox_crawl',
+    authMode: ctx.defaultAuthMode,
+    ownershipAttested: ctx.allowWorkspaceEnv || ctx.domain === 'qris',
+    attestationNote: ctx.defaultAttestNote,
+    observedSnippet: '',
+    enableDeepBrowserCrawl: true,
+    authStrategy: 'none',
+    authLoginUrl: '',
+    authLoginAsRole: ctx.allowWorkspaceEnv ? 'Pancaran' : '',
+    authUsername: '',
+    authPassword: '',
+    authPreLoginClickSelector: '',
+    authUsernameSelector: '',
+    authSubmitSelector: '',
+    authCookie: '',
+    authBearer: '',
+    enableReaExploration: ctx.allowWorkspaceEnv,
+    maxPagesToExplore: ctx.allowWorkspaceEnv ? 50 : 10,
+  });
+  if (prj && prj.name) {
+    state.docDraftTitle = prj.name + ' — Software Requirements Specification';
+  }
+}
+
 function activePerms() {
   if (state.activePersona && Array.isArray(state.activePersona.permissions)) {
     return state.activePersona.permissions;
@@ -1296,12 +1891,47 @@ async function bootstrap() {
       render();
       return;
     }
-    const firstTenant = state.tenants[0];
-    state.activeTenantId = firstTenant.id;
+    let targetTenant = state.tenants[0];
+    let initialProjectId = null;
+    try {
+      const qs = new URLSearchParams(window.location.search || '');
+      const tnParam = (qs.get('tenant') || '').trim().toLowerCase();
+      const projParam = (qs.get('project') || '').trim().toLowerCase();
+      if (tnParam) {
+        const matchedTn = state.tenants.find(function (tn) {
+          return String(tn.id || '').toLowerCase() === tnParam ||
+            String(tn.slug || '').toLowerCase().indexOf(tnParam) !== -1 ||
+            String(tn.name || '').toLowerCase().indexOf(tnParam) !== -1;
+        });
+        if (matchedTn) targetTenant = matchedTn;
+      }
+      if (projParam) {
+        for (let i = 0; i < state.tenants.length; i++) {
+          const tn = state.tenants[i];
+          const plist = Array.isArray(tn.projects) ? tn.projects : [];
+          const hit = plist.find(function (p) {
+            return String(p.id || '').toLowerCase() === projParam ||
+              String(p.name || '').toLowerCase().indexOf(projParam) !== -1;
+          });
+          if (hit) {
+            targetTenant = tn;
+            initialProjectId = hit.id;
+            break;
+          }
+          if (String(tn.slug || '').toLowerCase().indexOf(projParam) !== -1 || String(tn.name || '').toLowerCase().indexOf(projParam) !== -1) {
+            targetTenant = tn;
+            initialProjectId = plist[0] ? plist[0].id : null;
+            break;
+          }
+        }
+      }
+    } catch (_err) { /* ignore malformed URL query */ }
+    state.activeTenantId = targetTenant.id;
+    state.activeProjectId = initialProjectId;
     const defaultPersona =
-      firstTenant.personas.find(function (p) { return p.role === 'Platform Admin'; }) ||
-      firstTenant.personas[0];
-    await startDemoSession(firstTenant.id, defaultPersona.userId, false);
+      targetTenant.personas.find(function (p) { return p.role === 'Platform Admin'; }) ||
+      targetTenant.personas[0];
+    await startDemoSession(targetTenant.id, defaultPersona.userId, false);
     if (!window.location.hash) {
       try { window.history.replaceState(null, '', '#' + state.view); } catch { /* ignore */ }
     }
@@ -1374,7 +2004,10 @@ async function loadTenantResources() {
     state.designSelectedDdlId = null;
     state.customErdDdl = null;
     state.customErdTitle = null;
-    state.lastFullTestSummary = null;
+  }
+  if (state.lastSyncedProjectId !== state.activeProjectId) {
+    syncProjectScopedState();
+    state.lastSyncedProjectId = state.activeProjectId;
   }
   await loadActiveViewData();
 }
@@ -1440,13 +2073,11 @@ async function loadQaJourneys() {
     const items = Array.isArray(res && res.data) ? res.data : (Array.isArray(res) ? res : []);
     state.qaJourneys = items;
     if (!state.selectedQaJourneyId || !items.some(function (j) { return j.id === state.selectedQaJourneyId; })) {
-      const preferred =
-        items.find(function (j) { return j.status === 'failed' && j.forensics; }) ||
-        items.find(function (j) { return Boolean(j.forensics); }) ||
-        items[0] ||
-        null;
+      const preferred = items[0] || null;
       state.selectedQaJourneyId = preferred ? preferred.id : null;
       state.selectedQaStepIndex = pickDefaultQaStepIndex(preferred);
+      getPagerState('qa_runs', 5).page = 1;
+      getPagerState('qa_steps', 8).page = Math.floor(state.selectedQaStepIndex / getPagerState('qa_steps', 8).pageSize) + 1;
     }
   } catch (err) {
     state.qaJourneys = [];
@@ -1462,7 +2093,10 @@ async function loadBrownfieldDiscoveries() {
     const items = Array.isArray(res && res.data) ? res.data : (Array.isArray(res) ? res : []);
     state.bfDiscoveries = items;
     if (!state.selectedBfId || !items.some(function (x) { return x.id === state.selectedBfId; })) {
-      state.selectedBfId = items[0] ? items[0].id : null;
+      const firstBf = items[0] || null;
+      state.selectedBfId = firstBf ? firstBf.id : null;
+      const hasExp = Boolean(firstBf && firstBf.forensics && firstBf.forensics.exploration && Array.isArray(firstBf.forensics.exploration.exploredPages) && firstBf.forensics.exploration.exploredPages.length > 0);
+      state.bfTab = hasExp ? 'exploration' : 'routes';
     }
   } catch (err) {
     state.bfDiscoveries = [];
@@ -3684,7 +4318,8 @@ function bindDynamicControls() {
       state.designSelectedDdlId = null;
       state.customErdDdl = null;
       state.customErdTitle = null;
-      state.lastFullTestSummary = null;
+      syncProjectScopedState();
+      state.lastSyncedProjectId = state.activeProjectId;
       await loadActiveViewData();
       render();
     };
@@ -3974,6 +4609,7 @@ async function onCreateTenant() {
       const adminPersona = match.personas.find(function (p) { return p.role === 'Platform Admin'; }) || match.personas[0];
       state.activeProjectId = provisioned.projectId || null;
       await startDemoSession(match.id, adminPersona.userId, false);
+      syncProjectScopedState();
     }
     pushToast('ok', 'Tenant Provisioned', provisioned.name + ' · ' + provisioned.slug + ' (' + (provisioned.personasProvisioned || 12) + ' personas)');
     render();
@@ -3985,17 +4621,20 @@ async function onCreateTenant() {
 async function onRunQaJourney() {
   if (!state.activeProjectId || state.qaRunning) return;
   const d = state.qaDraft;
-  const title = document.getElementById('qa-title').value.trim();
-  const targetUrl = document.getElementById('qa-target-url').value.trim();
-  const intentPrompt = document.getElementById('qa-intent').value.trim();
-  const linkedRequirementId = document.getElementById('qa-req-id').value;
-  const domEl = document.getElementById('qa-dom-snippet');
-  const observedDomSnippet = domEl ? domEl.value.trim() : String(d.observedDomSnippet || '').trim();
-  const typingWpm = Number(document.getElementById('qa-wpm').value || d.typingWpm);
-  const dwellMsMin = Number(document.getElementById('qa-dwell-min').value || d.dwellMsMin);
-  const dwellMsMax = Math.max(dwellMsMin, Number(document.getElementById('qa-dwell-max').value || d.dwellMsMax));
-  const viewport = document.getElementById('qa-viewport').value;
-  const networkProfile = document.getElementById('qa-network').value;
+  const getVal = function (id, fb) {
+    const el = document.getElementById(id);
+    return el ? el.value : fb;
+  };
+  const title = String(getVal('qa-title', d.title || '')).trim();
+  const targetUrl = String(getVal('qa-target-url', d.targetUrl || '')).trim();
+  const intentPrompt = String(getVal('qa-intent', d.intentPrompt || '')).trim();
+  const linkedRequirementId = String(getVal('qa-req-id', d.linkedRequirementId || '')).trim();
+  const observedDomSnippet = String(getVal('qa-dom-snippet', d.observedDomSnippet || '')).trim();
+  const typingWpm = Math.max(20, Math.min(120, Number(getVal('qa-wpm', d.typingWpm || 68)) || 68));
+  const dwellMsMin = Math.max(100, Math.min(5000, Number(getVal('qa-dwell-min', d.dwellMsMin || 450)) || 450));
+  const dwellMsMax = Math.max(dwellMsMin, Math.min(8000, Number(getVal('qa-dwell-max', d.dwellMsMax || 1200)) || 1200));
+  const viewport = String(getVal('qa-viewport', d.viewport || '1440x900'));
+  const networkProfile = String(getVal('qa-network', d.networkProfile || 'fiber_apac'));
   const payload = {
     title: title,
     targetUrl: targetUrl,
@@ -4019,24 +4658,25 @@ async function onRunQaJourney() {
   const qaStrat = qaStratEl ? qaStratEl.value : String(d.authStrategy || 'none');
   const qaMaxEl = document.getElementById('qa-max-pages');
   const qaMax = Math.max(1, Math.min(60, Number(qaMaxEl ? qaMaxEl.value : d.maxPagesToExplore || 6)));
-  if (qaDeep && qaDeep.checked) payload.enableDeepBrowserCrawl = true;
+  if ((qaDeep ? qaDeep.checked : d.enableDeepBrowserCrawl) || qaStrat === 'workspace_env' || qaStrat === 'form_login') {
+    payload.enableDeepBrowserCrawl = true;
+  }
   if (qaStrat && qaStrat !== 'none') {
     const qaAuth = { strategy: qaStrat, maxPagesToExplore: qaMax };
-    const lu = document.getElementById('qa-auth-login-url');
-    const rt = document.getElementById('qa-auth-role-tab');
+    const lu = String(getVal('qa-auth-login-url', d.authLoginUrl || '')).trim();
+    const rt = String(getVal('qa-auth-role-tab', d.authLoginAsRole || '')).trim();
     const rl = document.getElementById('qa-rea-loop');
-    const us = document.getElementById('qa-auth-user');
-    const pw = document.getElementById('qa-auth-pass');
-    const ck = document.getElementById('qa-auth-cookie');
-    const br = document.getElementById('qa-auth-bearer');
-    if (lu && lu.value.trim()) qaAuth.loginUrl = lu.value.trim();
-    if (rt && rt.value.trim()) qaAuth.loginAsRole = rt.value.trim();
-    if (rl) qaAuth.enableReaExploration = Boolean(rl.checked);
-    else if (d.enableReaExploration !== undefined) qaAuth.enableReaExploration = Boolean(d.enableReaExploration);
-    if (us && us.value.trim()) qaAuth.username = us.value.trim();
-    if (pw && pw.value) qaAuth.password = pw.value;
-    if (ck && ck.value.trim()) qaAuth.cookieHeader = ck.value.trim();
-    if (br && br.value.trim()) qaAuth.bearerToken = br.value.trim();
+    const us = String(getVal('qa-auth-user', d.authUsername || '')).trim();
+    const pw = String(getVal('qa-auth-pass', d.authPassword || ''));
+    const ck = String(getVal('qa-auth-cookie', d.authCookie || '')).trim();
+    const br = String(getVal('qa-auth-bearer', d.authBearer || '')).trim();
+    if (lu) qaAuth.loginUrl = lu;
+    if (rt) qaAuth.loginAsRole = rt;
+    qaAuth.enableReaExploration = rl ? Boolean(rl.checked) : Boolean(d.enableReaExploration !== false);
+    if (us) qaAuth.username = us;
+    if (pw) qaAuth.password = pw;
+    if (ck) qaAuth.cookieHeader = ck;
+    if (br) qaAuth.bearerToken = br;
     payload.authConfig = qaAuth;
   }
   state.qaRunning = true;
@@ -4051,14 +4691,18 @@ async function onRunQaJourney() {
     state.qaDraft.authCookie = '';
     state.qaDraft.authBearer = '';
     state.qaRunning = false;
+    state.qaComposerOpen = false;
+    state.qaReportTab = 'steps';
     state.selectedQaJourneyId = created.id;
     state.selectedQaStepIndex = pickDefaultQaStepIndex(created);
-    pushToast('ok', 'QA Journey Complete', created.title + ' · ' + humanizeEnum(created.status) + ' (' + (created.selfHealedCount || 0) + ' healed)');
+    getPagerState('qa_runs', 5).page = 1;
+    getPagerState('qa_steps', 8).page = Math.floor(state.selectedQaStepIndex / getPagerState('qa_steps', 8).pageSize) + 1;
+    pushToast('ok', 'QA Test Complete', created.title + ' · ' + humanizeEnum(created.status));
     await loadQaJourneys();
     render();
   } catch (err) {
     state.qaRunning = false;
-    handleApiError(err, 'QA Journey Failed');
+    handleApiError(err, 'QA Test Failed');
     render();
   }
 }
@@ -4266,6 +4910,7 @@ async function onCreateProject() {
     state.activeProjectId = created.id;
     pushToast('ok', 'Project Created', created.name);
     await loadTenantResources();
+    syncProjectScopedState();
     render();
   } catch (err) {
     handleApiError(err);
@@ -4734,8 +5379,92 @@ async function handleAction(action, btn) {
     state.selectedQaJourneyId = jId;
     const picked = (state.qaJourneys || []).find(function (x) { return x.id === jId; }) || null;
     state.selectedQaStepIndex = pickDefaultQaStepIndex(picked);
-    getPagerState('qa_steps', 6).page = Math.floor(state.selectedQaStepIndex / getPagerState('qa_steps', 6).pageSize) + 1;
+    getPagerState('qa_steps', 8).page = Math.floor(state.selectedQaStepIndex / getPagerState('qa_steps', 8).pageSize) + 1;
     render();
+  } else if (action === 'qa-report-tab') {
+    state.qaReportTab = btn.getAttribute('data-tab') || 'steps';
+    render();
+  } else if (action === 'qa-set-auth') {
+    const strat = btn.getAttribute('data-auth') || 'none';
+    const ctx = getProjectDomainContext();
+    const safeStrat = (strat === 'workspace_env' && !ctx.allowWorkspaceEnv) ? 'none' : strat;
+    state.qaDraft = Object.assign({}, state.qaDraft, {
+      authStrategy: safeStrat,
+      enableDeepBrowserCrawl: safeStrat !== 'none' || state.qaDraft.behaviorMode === 'exploratory_crawler',
+      authLoginAsRole: safeStrat === 'workspace_env' ? 'Pancaran' : (state.qaDraft.authLoginAsRole || ''),
+    });
+    render();
+  } else if (action === 'qa-apply-tpl') {
+    const tplId = btn.getAttribute('data-tpl');
+    const ctx = getProjectDomainContext();
+    const tpl = (ctx.qaTemplates || []).find(function (x) { return x.id === tplId; });
+    if (tpl) {
+      const pr = QA_PROFILE_PRESETS[tpl.profilePreset] || QA_PROFILE_PRESETS.apac_officer;
+      state.qaDraft = Object.assign({}, state.qaDraft, {
+        title: tpl.title,
+        targetUrl: tpl.targetUrl,
+        intentPrompt: tpl.intentPrompt,
+        behaviorMode: tpl.behaviorMode || 'standard_journey',
+        authStrategy: tpl.authStrategy || 'none',
+        enableDeepBrowserCrawl: Boolean(tpl.enableDeepBrowserCrawl),
+        maxPagesToExplore: tpl.maxPagesToExplore || 6,
+        authLoginAsRole: tpl.authStrategy === 'workspace_env' ? 'Pancaran' : '',
+        profilePreset: pr.key,
+        humanLabel: pr.humanLabel,
+        typingWpm: pr.typingWpm,
+        dwellMsMin: pr.dwellMsMin,
+        dwellMsMax: pr.dwellMsMax,
+        viewport: pr.viewport,
+        locale: pr.locale,
+        mouseJitter: pr.mouseJitter,
+        networkProfile: pr.networkProfile,
+      });
+      state.qaComposerOpen = true;
+      render();
+    }
+  } else if (action === 'bf-source-mode') {
+    const mode = btn.getAttribute('data-mode') === 'paste' ? 'paste' : 'url';
+    state.bfSourceMode = mode;
+    if (mode === 'url' && state.bfDraft.artifactKind !== 'live_sandbox_crawl') {
+      state.bfDraft.artifactKind = 'live_sandbox_crawl';
+      state.bfDraft.observedSnippet = '';
+    } else if (mode === 'paste' && state.bfDraft.artifactKind === 'live_sandbox_crawl') {
+      state.bfDraft.artifactKind = 'html_dom';
+    }
+    render();
+  } else if (action === 'bf-set-auth') {
+    const strat = btn.getAttribute('data-auth') || 'none';
+    const ctx = getProjectDomainContext();
+    const safeStrat = (strat === 'workspace_env' && !ctx.allowWorkspaceEnv) ? 'none' : strat;
+    state.bfDraft = Object.assign({}, state.bfDraft, {
+      authStrategy: safeStrat,
+      enableDeepBrowserCrawl: true,
+      authLoginAsRole: safeStrat === 'workspace_env' ? 'Pancaran' : (state.bfDraft.authLoginAsRole || ''),
+    });
+    render();
+  } else if (action === 'bf-apply-tpl') {
+    const tplId = btn.getAttribute('data-tpl');
+    const ctx = getProjectDomainContext();
+    const tpl = (ctx.bfTemplates || []).find(function (x) { return x.id === tplId; });
+    if (tpl) {
+      state.bfSourceMode = tpl.sourceMode === 'paste' ? 'paste' : 'url';
+      state.bfDraft = Object.assign({}, state.bfDraft, {
+        targetUrl: tpl.targetUrl,
+        targetLabel: tpl.targetLabel,
+        artifactKind: tpl.artifactKind || 'live_sandbox_crawl',
+        authMode: tpl.authMode || 'self_sandbox_probe',
+        attestationNote: tpl.attestationNote || ctx.defaultAttestNote,
+        ownershipAttested: Boolean(tpl.ownershipAttested),
+        authStrategy: tpl.authStrategy || 'none',
+        authLoginAsRole: tpl.authLoginAsRole || '',
+        enableDeepBrowserCrawl: tpl.enableDeepBrowserCrawl !== false,
+        enableReaExploration: Boolean(tpl.enableReaExploration),
+        maxPagesToExplore: tpl.maxPagesToExplore || 10,
+        observedSnippet: tpl.observedSnippet || '',
+      });
+      state.bfComposerOpen = true;
+      render();
+    }
   } else if (action === 'select-qa-step') {
     state.selectedQaStepIndex = Number(btn.getAttribute('data-idx') || 0);
     render();
@@ -4768,23 +5497,28 @@ async function handleAction(action, btn) {
     state.qaComposerOpen = !state.qaComposerOpen;
     render();
   } else if (action === 'bf-preset-rea-mobo') {
-    state.bfDraft = Object.assign({}, state.bfDraft, BF_CASE_PRESETS.mobospace);
-    state.bfComposerOpen = true;
-    render();
+    if (getProjectDomainContext().allowWorkspaceEnv) {
+      state.bfSourceMode = 'url';
+      state.bfDraft = Object.assign({}, state.bfDraft, BF_CASE_PRESETS.mobospace);
+      state.bfComposerOpen = true;
+      render();
+    }
   } else if (action === 'qa-preset-rea-mobo') {
-    state.qaDraft = Object.assign({}, state.qaDraft, {
-      title: 'MoboSpace Authenticated REA Full Exploration (Pancaran)',
-      targetUrl: 'https://mobospace-sandbox.pancaran-group.co.id/login',
-      behaviorMode: 'exploratory_crawler',
-      enableDeepBrowserCrawl: true,
-      authStrategy: 'workspace_env',
-      authLoginAsRole: 'Pancaran',
-      enableReaExploration: true,
-      maxPagesToExplore: 45,
-      intentPrompt: 'Log in as Pancaran via CDP keyboard Input.insertText using origin-locked workspace env profile, expand sidebar accordions, traverse authenticated modules via Vue Router, and verify live APIs and console cleanliness.',
-    });
-    state.qaComposerOpen = true;
-    render();
+    if (getProjectDomainContext().allowWorkspaceEnv) {
+      state.qaDraft = Object.assign({}, state.qaDraft, {
+        title: 'MoboSpace Login & Full Module Check',
+        targetUrl: 'https://mobospace-sandbox.pancaran-group.co.id/login',
+        behaviorMode: 'exploratory_crawler',
+        enableDeepBrowserCrawl: true,
+        authStrategy: 'workspace_env',
+        authLoginAsRole: 'Pancaran',
+        enableReaExploration: true,
+        maxPagesToExplore: 45,
+        intentPrompt: 'Sign in as Pancaran, expand sidebar menus, traverse all authenticated modules, and verify pages load cleanly with zero console or API errors.',
+      });
+      state.qaComposerOpen = true;
+      render();
+    }
   } else if (action === 'bf-exp-filter') {
     state.bfExpFilter = btn.getAttribute('data-filter') || 'all';
     getPagerState('bf_exp', 10).page = 1;

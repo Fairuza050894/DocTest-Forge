@@ -1311,6 +1311,442 @@ async function seedHealthyTenantTelemetry(
   }
 }
 
+async function seedMeridianV2(client: PoolClient): Promise<void> {
+  const tenantId = '10000000-0000-4000-8000-000000000002';
+  const projectId = '13000002-0000-4000-8000-000000000001';
+  const qaUser = '11000002-0000-4000-8000-000000000007';
+  const secUser = '11000002-0000-4000-8000-000000000012';
+
+  await seedHealthyTenantTelemetry(client, tenantId, projectId, 'ap-southeast-1', [
+    { id: '23000002-0000-4000-8000-000000000001', key: 'edge-proxy', name: 'Zero-Trust Edge Proxy', tier: 'edge', rps: 1120, p50: 14, p95: 34, p99: 62, sat: 29 },
+    { id: '23000002-0000-4000-8000-000000000002', key: 'ca-broker-api', name: 'Ephemeral CA Broker API', tier: 'core_api', rps: 640, p50: 28, p95: 66, p99: 114, sat: 37 },
+    { id: '23000002-0000-4000-8000-000000000003', key: 'session-ledger', name: 'Privileged Session Ledger', tier: 'ledger', rps: 490, p50: 21, p95: 49, p99: 88, sat: 33 },
+    { id: '23000002-0000-4000-8000-000000000004', key: 'hsm-audit-worker', name: 'HSM Audit Relay Worker', tier: 'async_worker', rps: 210, p50: 36, p95: 79, p99: 138, sat: 24 },
+  ]);
+
+  const journeys = [
+    {
+      id: '21000002-0000-4000-8000-000000000001',
+      behaviorMode: 'standard_journey',
+      title: 'Ephemeral SSH Certificate Approval & Break-Glass Flow',
+      targetUrl: 'https://bastion-pam.meridian-sandbox.example/ssh-certs',
+      intentPrompt: 'Request a 15-minute SSH certificate as SRE operator, verify dual-control approval dialog, confirm short-lived token issuance, and assert zero console errors.',
+      personaProfile: {
+        humanLabel: 'Rachel — APAC Cloud SRE',
+        typingWpm: 72,
+        dwellMsMin: 350,
+        dwellMsMax: 950,
+        viewport: '1440x900',
+        locale: 'en-SG',
+        mouseJitter: 'focused',
+        networkProfile: 'fiber_apac',
+      },
+      status: 'healed_passed',
+      selfHealedCount: 1,
+      confidencePct: 97.6,
+      durationMs: 5420,
+      executedAt: '2026-12-08T04:10:00.000Z',
+      steps: [
+        {
+          index: 1, actionType: 'navigate', targetLabel: 'Open Privileged Session Vault console',
+          semanticSelector: "page.goto('https://bastion-pam.meridian-sandbox.example/ssh-certs')", healedFromSelector: null,
+          confidencePct: 99.6, humanWaitMs: 320, durationMs: 680, status: 'passed',
+          assertionText: 'Vault SSH certificate console loaded with HTTP 200', viewportNote: '1440x900 · fiber_apac',
+          locatorCandidates: makeLocators("getByRole('main')", 99.6, "getByRole('heading', { name: /ssh/i })", 94.2, "getByTestId('ssh-vault-main')", 'main.pam-shell', false),
+          networkCall: 'GET /api/v1/vault/ssh-policies -> 200 OK (118ms)', consoleSignal: '0 errors', a11yNote: 'Primary landmark verified',
+        },
+        {
+          index: 2, actionType: 'type_human', targetLabel: 'Enter bastion target host & TTL (15m)',
+          semanticSelector: 'getByLabel(/target host/i)', healedFromSelector: null,
+          confidencePct: 98.8, humanWaitMs: 510, durationMs: 1490, status: 'passed',
+          assertionText: 'Entered prod-sg-k8s-01 with 15-minute ephemeral TTL', viewportNote: 'Cadence: 72 WPM',
+          locatorCandidates: makeLocators("getByRole('textbox', { name: /target/i })", 96.2, 'getByLabel(/target host/i)', 98.8, "getByTestId('target-host')", '#host_inp', false),
+          networkCall: 'No network call (input validation)', consoleSignal: '0 errors', a11yNote: 'Label linked cleanly',
+        },
+        {
+          index: 3, actionType: 'click', targetLabel: 'Approve break-glass SSH certificate (self-healed)',
+          semanticSelector: "getByRole('button', { name: /approve certificate/i })", healedFromSelector: '#btn_issue_ssh_old',
+          confidencePct: 97.6, humanWaitMs: 390, durationMs: 1820, status: 'healed',
+          assertionText: 'Legacy selector #btn_issue_ssh_old healed to accessible button role', viewportNote: 'Auto-healed 97.6%',
+          locatorCandidates: makeLocators("getByRole('button', { name: /approve certificate/i })", 97.6, 'getByText(/approve certificate/i)', 88.4, "getByTestId('approve-cert')", '#btn_issue_ssh_old', true),
+          networkCall: 'POST /api/v1/vault/ssh-certs -> 201 Created (212ms)', consoleSignal: '0 errors', a11yNote: 'Focus ring 3:1 verified',
+        },
+        {
+          index: 4, actionType: 'assert_visual', targetLabel: 'Verify TTL expiry badge & HSM audit hash',
+          semanticSelector: "getByRole('status')", healedFromSelector: null,
+          confidencePct: 99.1, humanWaitMs: 280, durationMs: 1430, status: 'passed',
+          assertionText: 'Short-lived certificate issued with HSM-signed audit receipt', viewportNote: 'No console errors',
+          locatorCandidates: makeLocators("getByRole('status')", 99.1, 'getByText(/expires in/i)', 89.5, "getByTestId('cert-receipt')", '.cert-toast', false),
+          networkCall: 'GET /api/v1/vault/sessions/active -> 200 OK (94ms)', consoleSignal: '0 errors · 0 pageerrors', a11yNote: 'Live region announced',
+        },
+      ],
+      forensics: {
+        lcpMs: 1180, clsScore: 0.02, inpMs: 142, consoleErrorsCount: 0,
+        networkFailuresCount: 0, a11yViolationsCount: 0, domTestabilityScore: 91, anomalies: [],
+      },
+      playwrightSpec: [
+        "import { test, expect } from '@playwright/test';",
+        "test('Ephemeral SSH Certificate Approval & Break-Glass Flow', async ({ page }) => {",
+        "  await page.goto('https://bastion-pam.meridian-sandbox.example/ssh-certs');",
+        "  await page.getByLabel(/target host/i).fill('prod-sg-k8s-01');",
+        "  await page.getByRole('button', { name: /approve certificate/i }).click();",
+        "  await expect(page.getByRole('status')).toBeVisible();",
+        '});',
+      ].join('\n'),
+    },
+    {
+      id: '21000002-0000-4000-8000-000000000002',
+      behaviorMode: 'adversarial_monkey',
+      title: 'Concurrent HSM Key Rotation Double-Submit Guard',
+      targetUrl: 'https://bastion-pam.meridian-sandbox.example/hsm/rotate',
+      intentPrompt: 'Rapidly click Rotate Master Key twice within 140ms to verify Idempotency-Key deduplication prevents split-brain KMS key versions.',
+      personaProfile: {
+        humanLabel: 'Rachel — APAC Cloud SRE',
+        typingWpm: 68,
+        dwellMsMin: 200,
+        dwellMsMax: 600,
+        viewport: '1280x800',
+        locale: 'en-SG',
+        mouseJitter: 'focused',
+        networkProfile: 'corp_vpn',
+      },
+      status: 'passed',
+      selfHealedCount: 0,
+      confidencePct: 98.5,
+      durationMs: 4180,
+      executedAt: '2026-12-08T03:35:00.000Z',
+      steps: [
+        {
+          index: 1, actionType: 'navigate', targetLabel: 'Open HSM Key Rotation Console',
+          semanticSelector: "page.goto('https://bastion-pam.meridian-sandbox.example/hsm/rotate')", healedFromSelector: null,
+          confidencePct: 99.4, humanWaitMs: 300, durationMs: 740, status: 'passed',
+          assertionText: 'HSM rotation policy console rendered cleanly', viewportNote: '1280x800 · corp_vpn',
+          locatorCandidates: makeLocators("getByRole('main')", 99.4, "getByRole('heading', { name: /rotation/i })", 94.0, "getByTestId('hsm-rotate')", '#hsm-root', false),
+          networkCall: 'GET /api/v1/hsm/keys -> 200 OK (136ms)', consoleSignal: '0 errors', a11yNote: 'Heading order valid',
+        },
+        {
+          index: 2, actionType: 'double_click_race', targetLabel: 'Double-click Rotate Master Key (140ms gap)',
+          semanticSelector: "getByRole('button', { name: /rotate master key/i })", healedFromSelector: null,
+          confidencePct: 98.2, humanWaitMs: 140, durationMs: 2210, status: 'passed',
+          assertionText: 'Second concurrent click deduplicated by Idempotency-Key (single key version created)', viewportNote: 'Race guard verified',
+          locatorCandidates: makeLocators("getByRole('button', { name: /rotate master key/i })", 98.2, 'getByText(/rotate/i)', 86.0, "getByTestId('rotate-key-btn')", 'button.hsm-rotate', false),
+          networkCall: 'POST /api/v1/hsm/rotate -> 200 OK (1 rotation committed, 1 replayed)', consoleSignal: '0 errors', a11yNote: 'Button disabled while pending',
+        },
+        {
+          index: 3, actionType: 'assert_visual', targetLabel: 'Verify active HSM key version incremented once',
+          semanticSelector: "getByRole('status')", healedFromSelector: null,
+          confidencePct: 98.9, humanWaitMs: 260, durationMs: 1230, status: 'passed',
+          assertionText: 'Exactly one KMS key rotation event recorded in HSM ledger', viewportNote: 'Zero split-brain state',
+          locatorCandidates: makeLocators("getByRole('status')", 98.9, 'getByText(/key version/i)', 89.2, "getByTestId('key-ver-badge')", '.hsm-status', false),
+          networkCall: 'GET /api/v1/hsm/keys/active -> 200 OK (88ms)', consoleSignal: '0 errors', a11yNote: 'Status announced',
+        },
+      ],
+      forensics: {
+        lcpMs: 1090, clsScore: 0.01, inpMs: 118, consoleErrorsCount: 0,
+        networkFailuresCount: 0, a11yViolationsCount: 0, domTestabilityScore: 94, anomalies: [],
+      },
+      playwrightSpec: [
+        "import { test, expect } from '@playwright/test';",
+        "test('Concurrent HSM Key Rotation Double-Submit Guard', async ({ page }) => {",
+        "  await page.goto('https://bastion-pam.meridian-sandbox.example/hsm/rotate');",
+        "  await page.getByRole('button', { name: /rotate master key/i }).dblclick();",
+        "  await expect(page.getByRole('status')).toContainText(/version/i);",
+        '});',
+      ].join('\n'),
+    },
+  ];
+
+  for (const j of journeys) {
+    const digest = sha256Hex(`${tenantId}:${j.id}:${j.behaviorMode}:${j.status}`);
+    await client.query(
+      `insert into qa_automation_journeys
+         (id, tenant_id, project_id, title, target_url, intent_prompt, persona_profile,
+          status, self_healed_count, confidence_pct, duration_ms, steps_json,
+          playwright_spec, linked_requirement_id, evidence_digest, executed_by, executed_at,
+          behavior_mode, forensics_json)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, null, $14, $15, $16, $17, $18)
+       on conflict (id) do nothing`,
+      [
+        j.id, tenantId, projectId, j.title, j.targetUrl, j.intentPrompt,
+        JSON.stringify(j.personaProfile), j.status, j.selfHealedCount, j.confidencePct,
+        j.durationMs, JSON.stringify(j.steps), j.playwrightSpec, digest, qaUser,
+        j.executedAt, j.behaviorMode, JSON.stringify(j.forensics),
+      ],
+    );
+  }
+
+  const discoveryId = '22000002-0000-4000-8000-000000000001';
+  const digest = sha256Hex(`${tenantId}:${discoveryId}:live_sandbox_crawl:conditional_remediation`);
+  await client.query(
+    `insert into brownfield_discoveries
+       (id, tenant_id, project_id, target_url, target_label, auth_mode,
+        ownership_attested, attestation_note, inspection_mode, status,
+        security_score, routes_json, inferred_requirements_json,
+        architecture_blueprint, header_checks_json, qa_scenarios_json,
+        evidence_digest, promoted_count, discovered_by, discovered_at,
+        artifact_kind, handover_verdict, forensics_json)
+     values ($1, $2, $3, $4, $5, 'authorized_internal_division', true, $6, 'blueprint_deconstruction', 'completed',
+             76, $7, $8, $9, $10, $11, $12, 0, $13, '2026-12-08T02:15:00.000Z',
+             'html_dom', 'conditional_remediation', $14)
+     on conflict (id) do nothing`,
+    [
+      discoveryId,
+      tenantId,
+      projectId,
+      'https://bastion-pam.meridian-sandbox.example/admin',
+      'Legacy Bastion PAM Admin Portal v2.1',
+      'MERIDIAN-SEC-AUTH-2026-11',
+      JSON.stringify([
+        { path: '/admin/ssh-grants', method: 'GET', purpose: 'List active privileged SSH grants and TTLs', authRequired: true, dataSensitivity: 'regulated' },
+        { path: '/api/v1/vault/ssh-certs', method: 'POST', purpose: 'Issue short-lived HSM-signed SSH certificate', authRequired: true, dataSensitivity: 'regulated' },
+        { path: '/api/v1/hsm/rotate', method: 'POST', purpose: 'Trigger controlled KMS master key rotation', authRequired: true, dataSensitivity: 'regulated' },
+      ]),
+      JSON.stringify([
+        { code: 'REQ-PAM-01', title: 'Enforce 15m Ephemeral SSH TTL Ceiling', statement: 'Issued SSH certificates SHALL expire automatically within 15 minutes with zero static keys.', category: 'security' },
+        { code: 'REQ-PAM-02', title: 'Require Idempotency-Key on HSM Key Rotation', statement: 'POST /api/v1/hsm/rotate SHALL reject duplicate rotation requests lacking an Idempotency-Key.', category: 'resilience' },
+      ]),
+      '# Legacy Bastion PAM Admin Portal Blueprint\n\nZero-trust privileged access portal undergoing migration to MAS TRM Privileged Session Vault v3.0.',
+      JSON.stringify([
+        { header: 'Strict-Transport-Security', status: 'present', observedValue: 'max-age=31536000; includeSubDomains', recommendation: 'Maintain HSTS preload posture.' },
+        { header: 'Content-Security-Policy', status: 'missing', observedValue: 'Absent on /admin', recommendation: "Add default-src 'self'; frame-ancestors 'none'." },
+      ]),
+      JSON.stringify([
+        { title: 'Verify Break-Glass Approval Chain', persona: 'Cloud Security QA', intent: 'Confirm second approver is required before SSH certificate issuance.' },
+      ]),
+      digest,
+      secUser,
+      JSON.stringify({
+        scorecard: { overallScore: 76, apiClarityScore: 82, domTestabilityScore: 71, securityHygieneScore: 74, resilienceIdempotencyScore: 78, docsCompletenessScore: 75 },
+        smells: [
+          { code: 'DEBT-01', severity: 'medium', category: 'auth_hygiene', title: 'Missing CSP frame-ancestors on /admin', evidence: 'Legacy PAM console served without frame-ancestors protection.', takeoverAction: "Add Content-Security-Policy: frame-ancestors 'none' at edge proxy." },
+        ],
+        domInventory: [
+          { tag: 'button', label: 'Issue SSH Cert', rawSelector: '#btn_issue_ssh_old', recommendedLocator: "getByRole('button', { name: /approve certificate/i })", testability: 'brittle' },
+        ],
+        synthesizedOpenApiYaml: 'openapi: 3.1.0\ninfo:\n  title: Legacy Bastion PAM API\n  version: 2.1.0\npaths:\n  /api/v1/vault/ssh-certs:\n    post:\n      summary: Issue ephemeral SSH certificate\n',
+        synthesizedErdDdl: 'create table ssh_grants (\n  id uuid primary key default gen_random_uuid(),\n  tenant_id uuid not null,\n  target_host text not null,\n  ttl_seconds integer not null\n);\n',
+      }),
+    ],
+  );
+}
+
+async function seedAstraMedikaV2(client: PoolClient): Promise<void> {
+  const tenantId = '10000000-0000-4000-8000-000000000003';
+  const projectId = '13000003-0000-4000-8000-000000000001';
+  const qaUser = '11000003-0000-4000-8000-000000000007';
+  const secUser = '11000003-0000-4000-8000-000000000012';
+
+  await seedHealthyTenantTelemetry(client, tenantId, projectId, 'ap-southeast-3', [
+    { id: '23000003-0000-4000-8000-000000000001', key: 'fhir-gateway', name: 'FHIR R4 Clinical Gateway', tier: 'edge', rps: 860, p50: 22, p95: 54, p99: 96, sat: 34 },
+    { id: '23000003-0000-4000-8000-000000000002', key: 'consent-engine', name: 'Patient Consent Engine', tier: 'core_api', rps: 740, p50: 30, p95: 71, p99: 124, sat: 42 },
+    { id: '23000003-0000-4000-8000-000000000003', key: 'clinical-ledger', name: 'Consent Decision Ledger', tier: 'ledger', rps: 520, p50: 23, p95: 52, p99: 91, sat: 35 },
+    { id: '23000003-0000-4000-8000-000000000004', key: 'satusehat-relay', name: 'SATUSEHAT Relay Worker', tier: 'async_worker', rps: 310, p50: 42, p95: 94, p99: 162, sat: 31 },
+  ]);
+
+  const journeys = [
+    {
+      id: '21000003-0000-4000-8000-000000000001',
+      behaviorMode: 'standard_journey',
+      title: 'Patient Diagnostic Consent Grant & Revocation Flow',
+      targetUrl: 'https://his-consent.astramedika-sandbox.example/fhir/consent',
+      intentPrompt: 'Open patient consent portal, select diagnostic record scope, grant signed consent, then revoke it and confirm SATUSEHAT relay blocks subsequent reads.',
+      personaProfile: {
+        humanLabel: 'Yogesh — Clinical QA Engineer',
+        typingWpm: 62,
+        dwellMsMin: 400,
+        dwellMsMax: 1100,
+        viewport: '1440x900',
+        locale: 'id-ID',
+        mouseJitter: 'cautious',
+        networkProfile: 'fiber_apac',
+      },
+      status: 'healed_passed',
+      selfHealedCount: 1,
+      confidencePct: 98.1,
+      durationMs: 6140,
+      executedAt: '2026-12-08T04:20:00.000Z',
+      steps: [
+        {
+          index: 1, actionType: 'navigate', targetLabel: 'Open FHIR R4 Consent Portal',
+          semanticSelector: "page.goto('https://his-consent.astramedika-sandbox.example/fhir/consent')", healedFromSelector: null,
+          confidencePct: 99.5, humanWaitMs: 360, durationMs: 820, status: 'passed',
+          assertionText: 'Patient consent workbench rendered cleanly with HTTP 200', viewportNote: '1440x900 · id-ID',
+          locatorCandidates: makeLocators("getByRole('main')", 99.5, "getByRole('heading', { name: /consent/i })", 94.6, "getByTestId('fhir-consent-main')", '#consent-root', false),
+          networkCall: 'GET /fhir/r4/Consent?patient=DEMO-001 -> 200 OK (144ms)', consoleSignal: '0 errors', a11yNote: 'Main landmark verified',
+        },
+        {
+          index: 2, actionType: 'type_human', targetLabel: 'Enter anonymized patient MRN reference',
+          semanticSelector: 'getByLabel(/medical record|mrn/i)', healedFromSelector: null,
+          confidencePct: 98.7, humanWaitMs: 540, durationMs: 1620, status: 'passed',
+          assertionText: 'Entered synthetic MRN code without exposing PHI', viewportNote: 'Cadence: 62 WPM',
+          locatorCandidates: makeLocators("getByRole('textbox', { name: /mrn/i })", 96.8, 'getByLabel(/medical record|mrn/i)', 98.7, "getByTestId('mrn-input')", '#txt_mrn', false),
+          networkCall: 'No network call (client validation)', consoleSignal: '0 errors', a11yNote: 'Explicit label present',
+        },
+        {
+          index: 3, actionType: 'click', targetLabel: 'Record consent revocation (self-healed)',
+          semanticSelector: "getByRole('button', { name: /revoke consent/i })", healedFromSelector: '#btn_cabut_izin',
+          confidencePct: 98.1, humanWaitMs: 380, durationMs: 2110, status: 'healed',
+          assertionText: 'Legacy selector #btn_cabut_izin healed to semantic button role', viewportNote: 'Auto-healed 98.1%',
+          locatorCandidates: makeLocators("getByRole('button', { name: /revoke consent/i })", 98.1, 'getByText(/revoke consent/i)', 87.9, "getByTestId('revoke-consent')", '#btn_cabut_izin', true),
+          networkCall: 'POST /fhir/r4/Consent/$revoke -> 200 OK (196ms)', consoleSignal: '0 errors', a11yNote: 'Keyboard focus verified',
+        },
+        {
+          index: 4, actionType: 'assert_visual', targetLabel: 'Verify revoked status blocks downstream read',
+          semanticSelector: "getByRole('status')", healedFromSelector: null,
+          confidencePct: 99.0, humanWaitMs: 300, durationMs: 1590, status: 'passed',
+          assertionText: 'Consent state flipped to revoked and relay denied subsequent FHIR read (403)', viewportNote: 'UU PDP compliant audit',
+          locatorCandidates: makeLocators("getByRole('status')", 99.0, 'getByText(/revoked/i)', 90.4, "getByTestId('consent-status')", '.badge-revoked', false),
+          networkCall: 'GET /fhir/r4/DiagnosticReport?patient=DEMO-001 -> 403 Forbidden (expected)', consoleSignal: '0 errors', a11yNote: 'Status region announced',
+        },
+      ],
+      forensics: {
+        lcpMs: 1420, clsScore: 0.03, inpMs: 164, consoleErrorsCount: 0,
+        networkFailuresCount: 0, a11yViolationsCount: 0, domTestabilityScore: 89, anomalies: [],
+      },
+      playwrightSpec: [
+        "import { test, expect } from '@playwright/test';",
+        "test('Patient Diagnostic Consent Grant & Revocation Flow', async ({ page }) => {",
+        "  await page.goto('https://his-consent.astramedika-sandbox.example/fhir/consent');",
+        "  await page.getByLabel(/medical record|mrn/i).fill('MRN-SYNTH-001');",
+        "  await page.getByRole('button', { name: /revoke consent/i }).click();",
+        "  await expect(page.getByRole('status')).toContainText(/revoked/i);",
+        '});',
+      ].join('\n'),
+    },
+    {
+      id: '21000003-0000-4000-8000-000000000002',
+      behaviorMode: 'accessibility_keyboard',
+      title: 'Clinical Workstation Keyboard Accessibility Audit',
+      targetUrl: 'https://his-consent.astramedika-sandbox.example/fhir/review',
+      intentPrompt: 'Navigate patient consent approval controls using only Tab, Enter, and Escape keys as a hospital nurse workstation operator.',
+      personaProfile: {
+        humanLabel: 'Yogesh — Clinical QA Engineer',
+        typingWpm: 54,
+        dwellMsMin: 500,
+        dwellMsMax: 1400,
+        viewport: '1280x800',
+        locale: 'id-ID',
+        mouseJitter: 'cautious',
+        networkProfile: 'corp_vpn',
+      },
+      status: 'passed',
+      selfHealedCount: 0,
+      confidencePct: 97.4,
+      durationMs: 4860,
+      executedAt: '2026-12-08T03:50:00.000Z',
+      steps: [
+        {
+          index: 1, actionType: 'navigate', targetLabel: 'Open Clinical Review Queue',
+          semanticSelector: "page.goto('https://his-consent.astramedika-sandbox.example/fhir/review')", healedFromSelector: null,
+          confidencePct: 99.1, humanWaitMs: 320, durationMs: 790, status: 'passed',
+          assertionText: 'Review queue loaded cleanly for keyboard walkthrough', viewportNote: '1280x800 · corp_vpn',
+          locatorCandidates: makeLocators("getByRole('main')", 99.1, "getByRole('heading', { name: /review/i })", 93.4, "getByTestId('review-queue')", '#queue-root', false),
+          networkCall: 'GET /fhir/r4/Task?status=requested -> 200 OK (168ms)', consoleSignal: '0 errors', a11yNote: 'Skip link present',
+        },
+        {
+          index: 2, actionType: 'keyboard_tab', targetLabel: 'Tab across patient consent cards & modal',
+          semanticSelector: "getByRole('button', { name: /inspect consent/i })", healedFromSelector: null,
+          confidencePct: 96.8, humanWaitMs: 460, durationMs: 2180, status: 'passed',
+          assertionText: 'Every interactive button has visible focus ring and Escape closes detail drawer', viewportNote: 'Zero focus traps',
+          locatorCandidates: makeLocators("getByRole('button', { name: /inspect consent/i })", 96.8, 'getByText(/inspect/i)', 87.2, "getByTestId('inspect-btn')", 'button.inspect-row', false),
+          networkCall: 'No network call (keyboard navigation)', consoleSignal: '0 errors', a11yNote: 'WCAG 2.2 focus-visible OK',
+        },
+        {
+          index: 3, actionType: 'assert_visual', targetLabel: 'Verify contrast & screen-reader announcements',
+          semanticSelector: "getByRole('status')", healedFromSelector: null,
+          confidencePct: 96.4, humanWaitMs: 280, durationMs: 1890, status: 'passed',
+          assertionText: 'All clinical consent labels meet >= 4.5:1 contrast with ARIA descriptions', viewportNote: '0 critical WCAG issues',
+          locatorCandidates: makeLocators("getByRole('status')", 96.4, "getByRole('alert')", 88.0, "getByTestId('a11y-ok')", '.status-banner', false),
+          networkCall: 'State verified cleanly', consoleSignal: '0 errors', a11yNote: 'Contrast ratio 6.8:1',
+        },
+      ],
+      forensics: {
+        lcpMs: 1360, clsScore: 0.02, inpMs: 158, consoleErrorsCount: 0,
+        networkFailuresCount: 0, a11yViolationsCount: 0, domTestabilityScore: 93, anomalies: [],
+      },
+      playwrightSpec: [
+        "import { test, expect } from '@playwright/test';",
+        "test('Clinical Workstation Keyboard Accessibility Audit', async ({ page }) => {",
+        "  await page.goto('https://his-consent.astramedika-sandbox.example/fhir/review');",
+        "  await page.keyboard.press('Tab');",
+        "  await expect(page.getByRole('button', { name: /inspect consent/i })).toBeVisible();",
+        '});',
+      ].join('\n'),
+    },
+  ];
+
+  for (const j of journeys) {
+    const digest = sha256Hex(`${tenantId}:${j.id}:${j.behaviorMode}:${j.status}`);
+    await client.query(
+      `insert into qa_automation_journeys
+         (id, tenant_id, project_id, title, target_url, intent_prompt, persona_profile,
+          status, self_healed_count, confidence_pct, duration_ms, steps_json,
+          playwright_spec, linked_requirement_id, evidence_digest, executed_by, executed_at,
+          behavior_mode, forensics_json)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, null, $14, $15, $16, $17, $18)
+       on conflict (id) do nothing`,
+      [
+        j.id, tenantId, projectId, j.title, j.targetUrl, j.intentPrompt,
+        JSON.stringify(j.personaProfile), j.status, j.selfHealedCount, j.confidencePct,
+        j.durationMs, JSON.stringify(j.steps), j.playwrightSpec, digest, qaUser,
+        j.executedAt, j.behaviorMode, JSON.stringify(j.forensics),
+      ],
+    );
+  }
+
+  const discoveryId = '22000003-0000-4000-8000-000000000001';
+  const digest = sha256Hex(`${tenantId}:${discoveryId}:html_dom:conditional_remediation`);
+  await client.query(
+    `insert into brownfield_discoveries
+       (id, tenant_id, project_id, target_url, target_label, auth_mode,
+        ownership_attested, attestation_note, inspection_mode, status,
+        security_score, routes_json, inferred_requirements_json,
+        architecture_blueprint, header_checks_json, qa_scenarios_json,
+        evidence_digest, promoted_count, discovered_by, discovered_at,
+        artifact_kind, handover_verdict, forensics_json)
+     values ($1, $2, $3, $4, $5, 'authorized_internal_division', true, $6, 'blueprint_deconstruction', 'completed',
+             79, $7, $8, $9, $10, $11, $12, 0, $13, '2026-12-08T02:25:00.000Z',
+             'html_dom', 'conditional_remediation', $14)
+     on conflict (id) do nothing`,
+    [
+      discoveryId,
+      tenantId,
+      projectId,
+      'https://his-consent.astramedika-sandbox.example/fhir',
+      'Legacy Outpatient HIS Consent Portal',
+      'ASTRA-FHIR-HANDOVER-2026-04',
+      JSON.stringify([
+        { path: '/fhir/r4/Consent', method: 'GET', purpose: 'Read patient diagnostic sharing consent status', authRequired: true, dataSensitivity: 'regulated' },
+        { path: '/fhir/r4/Consent/$revoke', method: 'POST', purpose: 'Revoke active consent and propagate block to SATUSEHAT relay', authRequired: true, dataSensitivity: 'regulated' },
+      ]),
+      JSON.stringify([
+        { code: 'REQ-FHIR-01', title: 'Propagate Consent Revocation Immediately', statement: 'Diagnostic reads SHALL return HTTP 403 immediately after patient consent revocation.', category: 'security' },
+      ]),
+      '# Legacy Outpatient HIS Consent Portal Blueprint\n\nOutpatient diagnostic consent interface prepared for SATUSEHAT FHIR R4 ledger consolidation.',
+      JSON.stringify([
+        { header: 'Strict-Transport-Security', status: 'present', observedValue: 'max-age=31536000', recommendation: 'Maintain HTTPS enforcement across clinic kiosks.' },
+        { header: 'X-Content-Type-Options', status: 'present', observedValue: 'nosniff', recommendation: 'No change required.' },
+      ]),
+      JSON.stringify([
+        { title: 'Verify Revocation Blocks DiagnosticRead', persona: 'Clinical QA Engineer', intent: 'Ensure revoked patient MRN cannot be retrieved via FHIR relay.' },
+      ]),
+      digest,
+      secUser,
+      JSON.stringify({
+        scorecard: { overallScore: 79, apiClarityScore: 84, domTestabilityScore: 76, securityHygieneScore: 81, resilienceIdempotencyScore: 75, docsCompletenessScore: 79 },
+        smells: [
+          { code: 'DEBT-01', severity: 'medium', category: 'brittle_selector', title: 'Unlabelled button #btn_cabut_izin on consent form', evidence: 'Missing aria-label and English/Indonesian consistent test ID.', takeoverAction: 'Use semantic button label and data-testid="revoke-consent".' },
+        ],
+        domInventory: [
+          { tag: 'button', label: 'Cabut Izin', rawSelector: '#btn_cabut_izin', recommendedLocator: "getByRole('button', { name: /revoke consent/i })", testability: 'brittle' },
+        ],
+        synthesizedOpenApiYaml: 'openapi: 3.1.0\ninfo:\n  title: Outpatient HIS FHIR Consent API\n  version: 1.0.0\npaths:\n  /fhir/r4/Consent:\n    get:\n      summary: Fetch patient consent status\n',
+        synthesizedErdDdl: 'create table patient_consents (\n  id uuid primary key default gen_random_uuid(),\n  tenant_id uuid not null,\n  patient_mrn_hash text not null,\n  status text not null\n);\n',
+      }),
+    ],
+  );
+}
+
 /**
  * Idempotently seeds V2 Enterprise Board tables: `tenant_registry`,
  * Human-Behavior QA Journeys, Authorized Brownfield Discoveries, and
@@ -1330,35 +1766,11 @@ export async function seedEnterpriseDemoDataV2(pool: Pool): Promise<void> {
     },
     {
       tenantId: '10000000-0000-4000-8000-000000000002',
-      work: (client) =>
-        seedHealthyTenantTelemetry(
-          client,
-          '10000000-0000-4000-8000-000000000002',
-          '13000002-0000-4000-8000-000000000001',
-          'ap-southeast-1',
-          [
-            { id: '23000002-0000-4000-8000-000000000001', key: 'edge-proxy', name: 'Zero-Trust Edge Proxy', tier: 'edge', rps: 1120, p50: 14, p95: 34, p99: 62, sat: 29 },
-            { id: '23000002-0000-4000-8000-000000000002', key: 'ca-broker-api', name: 'Ephemeral CA Broker API', tier: 'core_api', rps: 640, p50: 28, p95: 66, p99: 114, sat: 37 },
-            { id: '23000002-0000-4000-8000-000000000003', key: 'session-ledger', name: 'Privileged Session Ledger', tier: 'ledger', rps: 490, p50: 21, p95: 49, p99: 88, sat: 33 },
-            { id: '23000002-0000-4000-8000-000000000004', key: 'hsm-audit-worker', name: 'HSM Audit Relay Worker', tier: 'async_worker', rps: 210, p50: 36, p95: 79, p99: 138, sat: 24 },
-          ],
-        ),
+      work: seedMeridianV2,
     },
     {
       tenantId: '10000000-0000-4000-8000-000000000003',
-      work: (client) =>
-        seedHealthyTenantTelemetry(
-          client,
-          '10000000-0000-4000-8000-000000000003',
-          '13000003-0000-4000-8000-000000000001',
-          'ap-southeast-3',
-          [
-            { id: '23000003-0000-4000-8000-000000000001', key: 'fhir-gateway', name: 'FHIR R4 Clinical Gateway', tier: 'edge', rps: 860, p50: 22, p95: 54, p99: 96, sat: 34 },
-            { id: '23000003-0000-4000-8000-000000000002', key: 'consent-engine', name: 'Patient Consent Engine', tier: 'core_api', rps: 740, p50: 30, p95: 71, p99: 124, sat: 42 },
-            { id: '23000003-0000-4000-8000-000000000003', key: 'clinical-ledger', name: 'Consent Decision Ledger', tier: 'ledger', rps: 520, p50: 23, p95: 52, p99: 91, sat: 35 },
-            { id: '23000003-0000-4000-8000-000000000004', key: 'satusehat-relay', name: 'SATUSEHAT Relay Worker', tier: 'async_worker', rps: 310, p50: 42, p95: 94, p99: 162, sat: 31 },
-          ],
-        ),
+      work: seedAstraMedikaV2,
     },
   ];
 
