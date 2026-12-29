@@ -4026,7 +4026,7 @@ components:
           maxLength: 400
     SandboxAuthStrategy:
       type: string
-      enum: [none, form_login, cookie_header, bearer_token]
+      enum: [none, form_login, cookie_header, bearer_token, workspace_env]
     SandboxAuthConfigInput:
       type: object
       additionalProperties: false
@@ -4038,6 +4038,10 @@ components:
           type: string
           minLength: 1
           maxLength: 500
+        loginAsRole:
+          type: string
+          minLength: 1
+          maxLength: 100
         username:
           type: string
           minLength: 1
@@ -4070,10 +4074,12 @@ components:
           type: string
           minLength: 3
           maxLength: 4000
+        enableReaExploration:
+          type: boolean
         maxPagesToExplore:
           type: integer
           minimum: 1
-          maximum: 25
+          maximum: 60
     ExplorationEngineKind:
       type: string
       enum: [cdp_chromium, http_cookie_jar, static_bundle]
@@ -4148,9 +4154,16 @@ components:
           minimum: 0
         exploredPages:
           type: array
-          maxItems: 30
+          maxItems: 80
           items:
             $ref: '#/components/schemas/ExploredPageRecord'
+        reaStepsLog:
+          type: array
+          maxItems: 80
+          items:
+            type: string
+            minLength: 1
+            maxLength: 260
     QaForensicsSummary:
       type: object
       additionalProperties: false
@@ -4253,7 +4266,7 @@ components:
         index:
           type: integer
           minimum: 1
-          maximum: 50
+          maximum: 80
         actionType:
           $ref: '#/components/schemas/QaStepActionType'
         targetLabel:
@@ -4376,7 +4389,7 @@ components:
           minimum: 0
         steps:
           type: array
-          maxItems: 50
+          maxItems: 80
           items:
             $ref: '#/components/schemas/QaVisualStep'
         playwrightSpec:
@@ -4605,7 +4618,7 @@ components:
             $ref: '#/components/schemas/BrownfieldDebtSmell'
         domInventory:
           type: array
-          maxItems: 40
+          maxItems: 80
           items:
             $ref: '#/components/schemas/BrownfieldDomElement'
         synthesizedOpenApiYaml:
@@ -4728,7 +4741,7 @@ components:
           maximum: 100
         routes:
           type: array
-          maxItems: 50
+          maxItems: 120
           items:
             $ref: '#/components/schemas/BrownfieldRouteItem'
         inferredRequirements:

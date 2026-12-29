@@ -192,7 +192,10 @@ beforeAll(async () => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(
         '<!DOCTYPE html><html><head><title>Control Tower Login</title></head><body>' +
+          '<div role="tablist"><button type="button" role="tab" onclick="document.getElementById(\'role-in\').value=\'Pancaran\'">Pancaran</button>' +
+          '<button type="button" role="tab" onclick="document.getElementById(\'role-in\').value=\'External\'">External</button></div>' +
           '<form action="/login" method="POST">' +
+          '<input id="role-in" name="role" type="hidden" value="" />' +
           '<label for="username">User ID</label><input id="username" name="username" type="text" />' +
           '<label for="password">Password</label><input id="password" name="password" type="password" />' +
           '<button type="submit">Sign In</button></form></body></html>',
@@ -214,7 +217,7 @@ beforeAll(async () => {
       res.end('{"items":[{"id":"SHP-01","status":"IN_TRANSIT"}]}');
       return;
     }
-    if (reqUrl === '/dashboard' || reqUrl === '/shipments' || reqUrl === '/audit-settings') {
+    if (reqUrl === '/dashboard' || reqUrl === '/shipments' || reqUrl === '/audit-settings' || reqUrl === '/rea-operations') {
       if (!hasSession) {
         res.writeHead(302, { location: '/login' });
         res.end();
@@ -224,9 +227,16 @@ beforeAll(async () => {
       if (reqUrl === '/dashboard') {
         res.end(
           '<!DOCTYPE html><html><head><title>Operations Dashboard</title></head><body>' +
-            '<nav><a href="/shipments">Shipments</a><a href="/audit-settings">Audit Settings</a><a href="/logout">Logout</a></nav>' +
+            '<nav><a href="/shipments">Shipments</a><a href="/audit-settings">Audit Settings</a><a href="/logout">Logout</a>' +
+            '<button type="button" aria-expanded="false" onclick="this.setAttribute(\'aria-expanded\',\'true\');document.getElementById(\'rea-sub\').innerHTML=\'<a href=/rea-operations>REA Operations</a>\'">REA Menu</button>' +
+            '<div id="rea-sub"></div></nav>' +
             '<form id="dispatch-filter"><input id="awb-search" name="awb" placeholder="Search AWB"/><button type="submit">Filter Dispatch</button></form>' +
             '<script>fetch("/api/shipments").catch(function(){});</script></body></html>',
+        );
+      } else if (reqUrl === '/rea-operations') {
+        res.end(
+          '<!DOCTYPE html><html><head><title>REA Operations</title></head><body>' +
+            '<button data-testid="rea-dispatch-btn">Verify Dispatch</button></body></html>',
         );
       } else if (reqUrl === '/shipments') {
         res.end(
@@ -872,6 +882,8 @@ describe('Enterprise V2 API — Tenants, QA Studio, Brownfield, APM & Native PDF
         authConfig: {
           strategy: 'form_login',
           loginUrl: `${mockAuthOrigin}/login`,
+          loginAsRole: 'Pancaran',
+          enableReaExploration: true,
           username: 'qa_lead',
           password: EPHEMERAL_TEST_PASS,
           maxPagesToExplore: 6,
@@ -885,10 +897,13 @@ describe('Enterprise V2 API — Tenants, QA Studio, Brownfield, APM & Native PDF
     expect(authLoginAttempts).toBe(1);
     expect(disc.forensics?.exploration?.authenticated).toBe(true);
     expect(disc.forensics?.exploration?.authenticatedRoutesUnlockedCount ?? 0).toBeGreaterThanOrEqual(3);
+    expect((disc.forensics?.exploration?.reaStepsLog ?? []).length).toBeGreaterThan(0);
+    expect((disc.forensics?.exploration?.reaStepsLog ?? []).join(' ')).toContain('Pancaran');
     const routePaths = disc.routes.map((r) => r.path);
     expect(routePaths).toContain('/dashboard');
     expect(routePaths).toContain('/shipments');
     expect(routePaths).toContain('/audit-settings');
+    expect(routePaths).toContain('/rea-operations');
     expect(routePaths.some((p) => p.includes('/logout'))).toBe(false);
     const domSels = (disc.forensics?.domInventory ?? []).map((d) => d.rawSelector).join(' ');
     expect(domSels).toMatch(/export-manifest-btn|awb-search/);

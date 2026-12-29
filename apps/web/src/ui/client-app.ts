@@ -574,6 +574,14 @@ const state = {
   view: 'overview',
   overviewTab: 'executive',
   roiCalc: { teamSize: 100, releasesPerYear: 48, currency: 'IDR' },
+  pagers: {},
+  bfComposerOpen: false,
+  qaComposerOpen: false,
+  bfHeadersSubTab: 'headers',
+  bfRoutesFilter: 'all',
+  bfExpFilter: 'all',
+  bfSmellsFilter: 'all',
+  auditPageSize: 10,
   mobileNavOpen: false,
   csrfToken: null,
   tenants: [],
@@ -626,10 +634,12 @@ const state = {
     enableDeepBrowserCrawl: false,
     authStrategy: 'none',
     authLoginUrl: '',
+    authLoginAsRole: '',
     authUsername: '',
     authPassword: '',
     authCookie: '',
     authBearer: '',
+    enableReaExploration: true,
     maxPagesToExplore: 6,
   },
   bfDiscoveries: [],
@@ -652,6 +662,7 @@ const state = {
     enableDeepBrowserCrawl: true,
     authStrategy: 'none',
     authLoginUrl: '',
+    authLoginAsRole: 'Pancaran',
     authUsername: '',
     authPassword: '',
     authPreLoginClickSelector: '',
@@ -659,6 +670,7 @@ const state = {
     authSubmitSelector: '',
     authCookie: '',
     authBearer: '',
+    enableReaExploration: true,
     maxPagesToExplore: 10,
   },
   monitoringOverview: null,
@@ -1094,6 +1106,90 @@ function roleBadge(role) {
   return '<span class="badge badge-accent">' + esc(role || 'Role') + '</span>';
 }
 
+/* ==================== UNIVERSAL ENTERPRISE PAGINATION ==================== */
+
+function getPagerState(key, defaultSize) {
+  if (!state.pagers) state.pagers = {};
+  if (!state.pagers[key]) {
+    state.pagers[key] = { page: 1, pageSize: defaultSize || 10, search: '' };
+  }
+  return state.pagers[key];
+}
+
+function paginateItems(key, items, defaultSize, filterPred) {
+  const arr = Array.isArray(items) ? items : [];
+  const ps = getPagerState(key, defaultSize);
+  const q = String(ps.search || '').trim().toLowerCase();
+  const filtered = q && typeof filterPred === 'function'
+    ? arr.filter(function (it) { return Boolean(filterPred(it, q)); })
+    : arr;
+  const pageSize = Math.max(1, Number(ps.pageSize || defaultSize || 10));
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const page = Math.max(1, Math.min(Number(ps.page || 1), totalPages));
+  ps.page = page;
+  const startIdx = (page - 1) * pageSize;
+  const slice = filtered.slice(startIdx, startIdx + pageSize);
+  return {
+    slice: slice,
+    total: arr.length,
+    filtered: filtered.length,
+    page: page,
+    totalPages: totalPages,
+    pageSize: pageSize,
+    start: filtered.length === 0 ? 0 : startIdx + 1,
+    end: Math.min(filtered.length, startIdx + slice.length),
+    search: ps.search || '',
+  };
+}
+
+function renderPagerSearch(key, val, placeholder) {
+  return '<input type="search" class="dtf-search-input" data-pager-search="' + esc(key) + '" value="' + esc(val || '') + '" placeholder="' + esc(placeholder || 'Search…') + '" aria-label="' + esc(placeholder || 'Search') + '" />';
+}
+
+function buildPageWindow(current, total) {
+  if (total <= 7) {
+    const out = [];
+    for (let i = 1; i <= total; i++) out.push(i);
+    return out;
+  }
+  const pages = [1];
+  const left = Math.max(2, current - 1);
+  const right = Math.min(total - 1, current + 1);
+  if (left > 2) pages.push('...');
+  for (let i = left; i <= right; i++) pages.push(i);
+  if (right < total - 1) pages.push('...');
+  pages.push(total);
+  return pages;
+}
+
+function renderPaginationBar(key, pg, sizeOptions) {
+  if (!pg || pg.total === 0) return '';
+  const sizes = Array.isArray(sizeOptions) && sizeOptions.length ? sizeOptions : [5, 10, 20, 50];
+  const showingText = state.lang === 'id'
+    ? 'Menampilkan <strong>' + pg.start + '–' + pg.end + '</strong> dari <strong>' + pg.filtered + '</strong>' + (pg.filtered !== pg.total ? ' (difilter dari ' + pg.total + ')' : '')
+    : 'Showing <strong>' + pg.start + '–' + pg.end + '</strong> of <strong>' + pg.filtered + '</strong>' + (pg.filtered !== pg.total ? ' (filtered from ' + pg.total + ')' : '');
+  const sizeOptsHtml = sizes.map(function (sz) {
+    return '<option value="' + sz + '"' + (Number(pg.pageSize) === Number(sz) ? ' selected' : '') + '>' + sz + '</option>';
+  }).join('');
+  const pageBtns = buildPageWindow(pg.page, pg.totalPages).map(function (tok) {
+    if (tok === '...') return '<span class="dtf-page-ellipsis">…</span>';
+    return '<button type="button" class="dtf-page-btn' + (tok === pg.page ? ' active' : '') + '" data-action="pager-goto" data-pager="' + esc(key) + '" data-page="' + tok + '" aria-label="Page ' + tok + '">' + tok + '</button>';
+  }).join('');
+  return '<div class="dtf-pager-bar">' +
+    '<span class="dtf-pager-info mono tnum">' + showingText + '</span>' +
+    '<div class="dtf-pager-right">' +
+      '<label class="dtf-pager-size"><span>' + (state.lang === 'id' ? 'Baris' : 'Rows') + '</span><select class="dtf-pager-select" data-pager-size="' + esc(key) + '" aria-label="Rows per page">' + sizeOptsHtml + '</select></label>' +
+      '<div class="dtf-pager-btns">' +
+        '<button type="button" class="dtf-page-btn" data-action="pager-goto" data-pager="' + esc(key) + '" data-page="1"' + (pg.page <= 1 ? ' disabled' : '') + ' aria-label="First page">«</button>' +
+        '<button type="button" class="dtf-page-btn" data-action="pager-goto" data-pager="' + esc(key) + '" data-page="' + (pg.page - 1) + '"' + (pg.page <= 1 ? ' disabled' : '') + ' aria-label="Previous page">‹</button>' +
+        pageBtns +
+        '<button type="button" class="dtf-page-btn" data-action="pager-goto" data-pager="' + esc(key) + '" data-page="' + (pg.page + 1) + '"' + (pg.page >= pg.totalPages ? ' disabled' : '') + ' aria-label="Next page">›</button>' +
+        '<button type="button" class="dtf-page-btn" data-action="pager-goto" data-pager="' + esc(key) + '" data-page="' + pg.totalPages + '"' + (pg.page >= pg.totalPages ? ' disabled' : '') + ' aria-label="Last page">»</button>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
 function parseHashView() {
   const raw = String(window.location.hash || '').replace(/^#\\/?/, '').trim().toLowerCase();
   return VALID_VIEWS.indexOf(raw) !== -1 ? raw : null;
@@ -1525,12 +1621,14 @@ async function loadUatSignoffs() {
   state.uatSignoffs = Array.isArray(res && res.data) ? res.data : [];
 }
 
-async function loadAuditEvents(page) {
+async function loadAuditEvents(page, sizeOverride) {
   const p = page || 1;
+  const sz = sizeOverride ? Number(sizeOverride) : Number(state.auditPageSize || 10);
   state.auditPage = p;
+  state.auditPageSize = sz;
   state.auditForbidden = null;
   try {
-    const res = await api('GET', '/api/v1/audit-events?page=' + p + '&pageSize=50');
+    const res = await api('GET', '/api/v1/audit-events?page=' + p + '&pageSize=' + sz);
     state.auditEvents = Array.isArray(res && res.data) ? res.data : [];
     const pg = res && res.pagination ? res.pagination : {};
     state.auditTotalPages = pg.totalPages || 1;
@@ -2017,7 +2115,15 @@ function renderOverview() {
           '<div class="kpi-card kpi-compact kpi-ok"><div class="kpi-label">' + esc(t('overview.roiCycleComp')) + '</div><div class="kpi-value kpi-ok-text tnum">' + esc(avgSaving) + '%</div><div class="kpi-sub">' + esc(t('overview.roiCycleSub')) + '</div></div>' +
           '<div class="kpi-card kpi-compact kpi-accent"><div class="kpi-label">' + esc(t('overview.roiTools')) + '</div><div class="kpi-value">11 → 1</div><div class="kpi-sub">12 roles · 29 RBAC permissions</div></div>' +
         '</div>' +
-        '<div class="table-wrap" style="border:1px solid var(--border);border-radius:var(--radius-sm);">' +
+        '<div class="dtf-table-toolbar" style="border:1px solid var(--border);border-bottom:0;border-radius:var(--radius-sm) var(--radius-sm) 0 0;">' +
+          '<span class="muted" style="font-size:12px;">12 enterprise roles · 29 granular RBAC permissions</span>' +
+          renderPagerSearch('roi_roles', getPagerState('roi_roles', 6).search, 'Search role or jobdesk…') +
+        '</div>' +
+        (function () {
+          const roiPg = paginateItems('roi_roles', ROI_BENCHMARKS, 6, function (row, q) {
+            return (row.role + ' ' + row.legacy + ' ' + row.jobdeskEn + ' ' + row.jobdeskId + ' ' + row.autoEn + ' ' + row.autoId).toLowerCase().indexOf(q) !== -1;
+          });
+          return '<div class="table-wrap" style="border:1px solid var(--border);border-radius:0 0 var(--radius-sm) var(--radius-sm);">' +
           '<table class="data-table">' +
             '<thead><tr>' +
               '<th>' + esc(t('overview.roiColRole')) + '</th>' +
@@ -2028,7 +2134,7 @@ function renderOverview() {
               '<th style="text-align:right;">' + esc(t('overview.roiColAction')) + '</th>' +
             '</tr></thead>' +
             '<tbody>' +
-              ROI_BENCHMARKS.map(function (row) {
+              roiPg.slice.map(function (row) {
                 const autoText = state.lang === 'id' ? row.autoId : row.autoEn;
                 const jdText = state.lang === 'id' ? row.jobdeskId : row.jobdeskEn;
                 const delivText = state.lang === 'id' ? row.deliverableId : row.deliverableEn;
@@ -2053,7 +2159,9 @@ function renderOverview() {
               }).join('') +
             '</tbody>' +
           '</table>' +
-        '</div>' +
+          renderPaginationBar('roi_roles', roiPg, [6, 12]) +
+        '</div>';
+        })() +
         '<div class="roi-disclaimer">' + esc(t('overview.roiModelDisclaimer')) + '</div>' +
       '</div>' +
     '</div>';
@@ -2132,7 +2240,10 @@ function renderSources() {
     '<button type="button" class="btn" data-action="refresh-view">' + icon('refresh', 14) + ' ' + esc(t('common.refresh')) + '</button>' +
     '<button type="button" class="btn btn-primary" data-action="open-upload-source"' + (canUpload ? '' : ' disabled title="' + esc(t('common.requiresRole') + ': source:upload') + '"') + '>' + icon('upload', 14) + ' ' + esc(t('sources.uploadBtn')) + '</button>';
 
-  const rows = state.sources.map(function (src) {
+  const srcPg = paginateItems('sources', state.sources, 10, function (s, q) {
+    return (s.fileName + ' ' + s.contentType + ' ' + s.status).toLowerCase().indexOf(q) !== -1;
+  });
+  const rows = srcPg.slice.map(function (src) {
     return '<tr>' +
       '<td><div class="cell-title">' + esc(src.fileName) + '</div><div class="cell-sub mono">' + esc(src.contentType) + '</div></td>' +
       '<td class="mono tnum">v' + esc(src.latestVersion) + '</td>' +
@@ -2157,7 +2268,7 @@ function renderSources() {
         '<th>' + esc(t('sources.colStatus')) + '</th>' +
         '<th>' + esc(t('sources.colHold')) + '</th>' +
         '<th>' + esc(t('sources.colActions')) + '</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+      '</tr></thead><tbody>' + rows + '</tbody></table></div>' + renderPaginationBar('sources', srcPg, [5, 10, 20, 50]);
 
   return renderPageHeader('sources', actions) +
     (!canUpload ? '<div class="callout callout-info">' + icon('info', 15) + '<div class="callout-body">Viewing in read-only mode. Upload &amp; deletion require <strong>Project Owner</strong> or <strong>Platform Admin</strong>.</div><button type="button" class="btn btn-sm" data-action="switch-role" data-role="Project Owner">Switch to Project Owner</button></div>' : '') +
@@ -2176,7 +2287,10 @@ function renderRequirements() {
     return '<button type="button" class="pill' + (state.reqFilterState === st ? ' active' : '') + '" data-action="req-filter" data-state="' + st + '" aria-pressed="' + (state.reqFilterState === st) + '">' + esc(st === 'all' ? t('requirements.filterAll') : humanizeEnum(st)) + '</button>';
   }).join('');
 
-  const rows = state.requirements.map(function (r) {
+  const reqPg = paginateItems('requirements', state.requirements, 10, function (r, q) {
+    return (r.title + ' ' + String(r.description || '') + ' ' + r.state).toLowerCase().indexOf(q) !== -1;
+  });
+  const rows = reqPg.slice.map(function (r) {
     return '<tr class="clickable" data-action="open-req-drawer" data-id="' + esc(r.id) + '">' +
       '<td><div class="cell-title">' + esc(r.title) + '</div><div class="cell-sub">' + esc(String(r.description || '').slice(0, 110)) + (String(r.description || '').length > 110 ? '…' : '') + '</div></td>' +
       '<td class="mono tnum">v' + esc(r.version) + '</td>' +
@@ -2196,10 +2310,10 @@ function renderRequirements() {
         '<th>' + esc(t('requirements.colEvidence')) + '</th>' +
         '<th>' + esc(t('requirements.colUpdated')) + '</th>' +
         '<th>' + esc(t('requirements.colActions')) + '</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+      '</tr></thead><tbody>' + rows + '</tbody></table></div>' + renderPaginationBar('requirements', reqPg, [5, 10, 20, 50]);
 
   return renderPageHeader('requirements', actions) +
-    '<div class="panel"><div class="toolbar"><div class="pill-group">' + filters + '</div><span class="muted mono">' + state.requirements.length + ' ' + esc(t('common.items')) + '</span></div>' + body + '</div>';
+    '<div class="panel"><div class="toolbar"><div class="pill-group">' + filters + '</div>' + renderPagerSearch('requirements', reqPg.search, 'Search requirements…') + '</div>' + body + '</div>';
 }
 
 /* ==================== 03 · DESIGN & TESTS ==================== */
@@ -2303,7 +2417,10 @@ function renderDesign() {
       }).join('') +
     '</select>';
 
-  const rows = state.artifacts.map(function (a) {
+  const artPg = paginateItems('design', state.artifacts, 10, function (a, q) {
+    return (a.title + ' ' + a.kind + ' ' + a.state).toLowerCase().indexOf(q) !== -1;
+  });
+  const rows = artPg.slice.map(function (a) {
     return '<tr class="clickable" data-action="open-artifact-drawer" data-id="' + esc(a.id) + '">' +
       '<td><div class="cell-title">' + esc(a.title) + '</div><div class="cell-sub mono">' + esc(shortHash(a.id, 8)) + '</div></td>' +
       '<td><span class="badge badge-slate">' + esc(kindLabel(a.kind)) + '</span></td>' +
@@ -2323,7 +2440,7 @@ function renderDesign() {
         '<th>' + esc(t('design.colVer')) + '</th>' +
         '<th>' + esc(t('design.colTrace')) + '</th>' +
         '<th>' + esc(t('design.colLinks')) + '</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+      '</tr></thead><tbody>' + rows + '</tbody></table></div>' + renderPaginationBar('design', artPg, [5, 10, 20, 50]);
 
   return renderPageHeader('design', actions) +
     '<div class="panel">' + tabsBar + '<div class="toolbar"><div class="pill-group">' + kindPills + '</div>' + stateSelect + '</div>' + body + '</div>';
@@ -2367,7 +2484,8 @@ function renderRtm() {
   }).join('');
 
   const filtered = getFilteredRtmRows();
-  const rows = filtered.map(function (row) {
+  const rtmPg = paginateItems('rtm', filtered, 8, null);
+  const rows = rtmPg.slice.map(function (row) {
     const artsHtml = (row.artifacts || []).length === 0
       ? '<span class="faint">' + esc(t('common.none')) + '</span>'
       : '<div class="rtm-links">' + row.artifacts.map(function (a) {
@@ -2401,7 +2519,7 @@ function renderRtm() {
         '<th>' + esc(t('rtm.colVer')) + '</th>' +
         '<th>' + esc(t('rtm.colTrace')) + '</th>' +
         '<th>' + esc(t('rtm.colArtifacts')) + '</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+      '</tr></thead><tbody>' + rows + '</tbody></table></div>' + renderPaginationBar('rtm', rtmPg, [5, 8, 15, 30]);
 
   return renderPageHeader('rtm', actions) +
     (counts.stale > 0 && !canDesignWrite
@@ -2494,7 +2612,10 @@ function renderDocs() {
     ? '<div class="callout callout-err" role="alert">' + icon('alert', 15) + '<div class="callout-body"><strong>API Notice:</strong> ' + esc(state.docApiError) + '</div><button type="button" class="btn btn-sm" data-action="refresh-view">' + esc(t('common.retry')) + '</button></div>'
     : '';
 
-  const rows = pubs.map(function (pub) {
+  const docsPg = paginateItems('docs', pubs, 8, function (pub, q) {
+    return (pub.title + ' ' + pub.docType + ' ' + pub.language + ' ' + pub.status).toLowerCase().indexOf(q) !== -1;
+  });
+  const rows = docsPg.slice.map(function (pub) {
     return '<tr>' +
       '<td><div class="cell-title">' + esc(pub.title) + '</div><div class="cell-sub">' + esc(actorDisplay(pub.publishedBy)) + ' · ' + esc(fmtDate(pub.publishedAt)) + '</div></td>' +
       '<td><span class="badge badge-slate">' + esc(docTypeLabel(pub.docType)) + '</span></td>' +
@@ -2527,7 +2648,7 @@ function renderDocs() {
             '<th>' + esc(t('docs.colCitations')) + '</th>' +
             '<th>' + esc(t('docs.colManifest')) + '</th>' +
             '<th>' + esc(t('docs.colActions')) + '</th>' +
-          '</tr></thead><tbody>' + rows + '</tbody></table></div>') +
+          '</tr></thead><tbody>' + rows + '</tbody></table></div>' + renderPaginationBar('docs', docsPg, [5, 8, 15, 30])) +
     '</div>';
 
   return renderPageHeader('docs', actions) + errBanner + '<div class="grid-2">' + compilePanel + healthPanel + '</div>' + registryPanel;
@@ -2665,6 +2786,9 @@ function renderSecurity() {
       return String(a.controlId || '').localeCompare(String(b.controlId || ''));
     });
 
+  const probePg = paginateItems('sec_probes', filteredProbes, 8, function (pr, q) {
+    return (pr.controlId + ' ' + pr.controlName + ' ' + (pr.strideCategory || '') + ' ' + pr.owaspRef + ' ' + pr.detail).toLowerCase().indexOf(q) !== -1;
+  });
   const probeFilterBar = allProbes.length > 0
     ? '<div class="toolbar">' +
         '<div class="pill-group">' +
@@ -2700,7 +2824,7 @@ function renderSecurity() {
             '<th>' + esc(t('security.colOutcome')) + '</th>' +
             '<th>' + esc(t('security.colDetail')) + '</th>' +
           '</tr></thead><tbody>' +
-          filteredProbes.map(function (pr) {
+          probePg.slice.map(function (pr) {
             const cvssVal = typeof pr.cvssScore === 'number' ? pr.cvssScore.toFixed(1) : '—';
             const cvssCls = typeof pr.cvssScore !== 'number' ? '' : pr.cvssScore >= 7.0 ? 'cvss-high' : pr.cvssScore >= 4.0 ? 'cvss-med' : 'cvss-low';
             return '<tr>' +
@@ -2714,10 +2838,7 @@ function renderSecurity() {
             '</tr>';
           }).join('') +
           '</tbody></table></div>' +
-          '<div class="pagination-bar">' +
-            '<span class="mono">Scope: ' + esc(selectedAssessment.targetScope) + ' · ' + esc(fmtDate(selectedAssessment.assessedAt)) + '</span>' +
-            '<button type="button" class="hash-link" data-copy="' + esc(selectedAssessment.evidenceDigest) + '">SHA-256: <span class="hash-hi">' + esc(shortHash(selectedAssessment.evidenceDigest, 14)) + '…</span> ' + icon('copy', 11) + '</button>' +
-          '</div>') +
+          renderPaginationBar('sec_probes', probePg, [6, 8, 12, 24])) +
     '</div>';
 
   const sevPills = ['all', 'critical', 'high', 'medium', 'low'].map(function (sev) {
@@ -2727,6 +2848,9 @@ function renderSecurity() {
 
   const filteredFindings = state.secFindings.filter(function (f) {
     return state.secSeverityFilter === 'all' || f.severity === state.secSeverityFilter;
+  });
+  const findPg = paginateItems('sec_findings', filteredFindings, 8, function (f, q) {
+    return (f.code + ' ' + f.title + ' ' + f.owaspCategory + ' ' + f.cweId + ' ' + f.status).toLowerCase().indexOf(q) !== -1;
   });
 
   const findingsPanel =
@@ -2745,7 +2869,7 @@ function renderSecurity() {
             '<th>' + esc(t('security.colStatus')) + '</th>' +
             '<th>' + esc(t('security.colActions')) + '</th>' +
           '</tr></thead><tbody>' +
-          filteredFindings.map(function (f) {
+          findPg.slice.map(function (f) {
             return '<tr class="clickable" data-action="open-finding-drawer" data-id="' + esc(f.id) + '">' +
               '<td class="mono" style="font-weight:600;white-space:nowrap;">' + esc(f.code) + '</td>' +
               '<td><div class="cell-title">' + esc(f.title) + '</div><div class="cell-sub">' + esc(String(f.attackVector || '').slice(0, 88)) + (String(f.attackVector || '').length > 88 ? '…' : '') + '</div></td>' +
@@ -2755,7 +2879,7 @@ function renderSecurity() {
               '<td><button type="button" class="btn btn-sm" data-action="open-finding-drawer" data-id="' + esc(f.id) + '">' + esc(t('security.inspectBtn')) + '</button></td>' +
             '</tr>';
           }).join('') +
-          '</tbody></table></div>') +
+          '</tbody></table></div>' + renderPaginationBar('sec_findings', findPg, [5, 8, 15, 30])) +
     '</div>';
 
   return renderPageHeader('security', actions) + errBanner + '<div class="grid-2">' + campaignPanel + posturePanel + '</div>' + probesPanel + findingsPanel;
@@ -2906,11 +3030,15 @@ function renderExecution() {
             '<button type="button" class="hash-link" data-copy="' + esc(selectedRun.evidenceDigest) + '"><span class="hash-hi">' + esc(selectedRun.evidenceDigest) + '</span> ' + icon('copy', 11) + '</button>' +
           '</div>' +
           '<h3 style="margin:0 0 8px;font-size:13px;font-weight:600;">' + esc(t('execution.casesTitle')) + '</h3>' +
-          '<div class="table-wrap"><table class="data-table"><thead><tr><th>Test Case</th><th>Ver</th><th>Req Links</th><th>Stale</th><th>Outcome</th><th>Duration</th></tr></thead><tbody>' +
-            ((selectedRun.gateSummary && selectedRun.gateSummary.caseResults) || []).map(function (c) {
-              return '<tr><td class="cell-title">' + esc(c.title) + '</td><td class="mono tnum">v' + esc(c.artifactVersion) + '</td><td class="mono tnum">' + esc(c.linkedRequirementCount) + '</td><td class="mono tnum">' + esc(c.staleLinkCount) + '</td><td>' + stateBadge(c.outcome) + '</td><td class="mono tnum">' + esc(c.durationMs) + ' ms</td></tr>';
-            }).join('') +
-          '</tbody></table></div>' +
+          (function () {
+            const caseList = (selectedRun.gateSummary && selectedRun.gateSummary.caseResults) || [];
+            const cPg = paginateItems('exec_cases', caseList, 8, null);
+            return '<div class="table-wrap"><table class="data-table"><thead><tr><th>Test Case</th><th>Ver</th><th>Req Links</th><th>Stale</th><th>Outcome</th><th>Duration</th></tr></thead><tbody>' +
+              cPg.slice.map(function (c) {
+                return '<tr><td class="cell-title">' + esc(c.title) + '</td><td class="mono tnum">v' + esc(c.artifactVersion) + '</td><td class="mono tnum">' + esc(c.linkedRequirementCount) + '</td><td class="mono tnum">' + esc(c.staleLinkCount) + '</td><td>' + stateBadge(c.outcome) + '</td><td class="mono tnum">' + esc(c.durationMs) + ' ms</td></tr>';
+              }).join('') +
+            '</tbody></table></div>' + renderPaginationBar('exec_cases', cPg, [5, 8, 15, 30]);
+          })() +
         '</div>' +
       '</div>'
     : '<div class="panel"><div class="empty-state">' + esc(t('execution.emptyRuns')) + '</div></div>';
@@ -2921,17 +3049,20 @@ function renderExecution() {
         '<div class="panel-header"><h2 class="panel-title">' + icon('activity', 15) + ' ' + esc(t('execution.runHistoryTitle')) + '</h2><span class="muted mono">' + state.testRuns.length + ' run(s)</span></div>' +
         (state.testRuns.length === 0
           ? '<div class="empty-state">' + esc(t('execution.emptyRuns')) + '</div>'
-          : '<div class="table-wrap"><table class="data-table"><thead><tr><th>Suite</th><th>Env</th><th>Status</th><th>Cases</th><th>Time</th></tr></thead><tbody>' +
-            state.testRuns.map(function (r) {
-              const cls = selectedRun && r.id === selectedRun.id ? 'clickable row-active' : 'clickable';
-              return '<tr class="' + cls + '" data-action="select-run" data-id="' + esc(r.id) + '">' +
-                '<td class="cell-title">' + esc(r.suiteName) + '</td>' +
-                '<td><span class="badge badge-slate">' + esc(humanizeEnum(r.environment)) + '</span></td>' +
-                '<td>' + stateBadge(r.status) + '</td>' +
-                '<td class="mono tnum">' + r.passedCases + '/' + r.totalCases + '</td>' +
-                '<td class="mono faint">' + esc(fmtDate(r.executedAt)) + '</td>' +
-              '</tr>';
-            }).join('') + '</tbody></table></div>') +
+          : (function () {
+              const rPg = paginateItems('exec_runs', state.testRuns, 5, null);
+              return '<div class="table-wrap"><table class="data-table"><thead><tr><th>Suite</th><th>Env</th><th>Status</th><th>Cases</th><th>Time</th></tr></thead><tbody>' +
+                rPg.slice.map(function (r) {
+                  const cls = selectedRun && r.id === selectedRun.id ? 'clickable row-active' : 'clickable';
+                  return '<tr class="' + cls + '" data-action="select-run" data-id="' + esc(r.id) + '">' +
+                    '<td class="cell-title">' + esc(r.suiteName) + '</td>' +
+                    '<td><span class="badge badge-slate">' + esc(humanizeEnum(r.environment)) + '</span></td>' +
+                    '<td>' + stateBadge(r.status) + '</td>' +
+                    '<td class="mono tnum">' + r.passedCases + '/' + r.totalCases + '</td>' +
+                    '<td class="mono faint">' + esc(fmtDate(r.executedAt)) + '</td>' +
+                  '</tr>';
+                }).join('') + '</tbody></table></div>' + renderPaginationBar('exec_runs', rPg, [5, 10, 20]);
+            })()) +
       '</div>' +
       '<div class="panel">' +
         '<div class="panel-header">' +
@@ -2961,15 +3092,18 @@ function renderExecution() {
           '</form>' +
           (state.uatSignoffs.length === 0
             ? '<div class="muted" style="font-size:12.5px;border-top:1px solid var(--border);padding-top:12px;">' + esc(t('execution.emptyUat')) + '</div>'
-            : '<div class="table-wrap" style="border-top:1px solid var(--border);margin:0 -16px -16px;"><table class="data-table"><thead><tr><th>Release</th><th>Decision</th><th>Actor</th><th>Digest</th></tr></thead><tbody>' +
-              state.uatSignoffs.map(function (u) {
-                return '<tr>' +
-                  '<td><div class="cell-title mono">' + esc(u.releaseTag) + '</div><div class="cell-sub">' + esc(String(u.notes || '').slice(0, 62)) + '</div></td>' +
-                  '<td>' + stateBadge(u.decision) + '</td>' +
-                  '<td style="font-size:12px;">' + esc(actorDisplay(u.decidedBy)) + '</td>' +
-                  '<td><button type="button" class="hash-link" data-copy="' + esc(u.evidenceSnapshotDigest) + '">' + esc(shortHash(u.evidenceSnapshotDigest, 8)) + '…</button></td>' +
-                '</tr>';
-              }).join('') + '</tbody></table></div>') +
+            : (function () {
+                const uPg = paginateItems('exec_uat', state.uatSignoffs, 5, null);
+                return '<div class="table-wrap" style="border-top:1px solid var(--border);margin:0 -16px 0;"><table class="data-table"><thead><tr><th>Release</th><th>Decision</th><th>Actor</th><th>Digest</th></tr></thead><tbody>' +
+                  uPg.slice.map(function (u) {
+                    return '<tr>' +
+                      '<td><div class="cell-title mono">' + esc(u.releaseTag) + '</div><div class="cell-sub">' + esc(String(u.notes || '').slice(0, 62)) + '</div></td>' +
+                      '<td>' + stateBadge(u.decision) + '</td>' +
+                      '<td style="font-size:12px;">' + esc(actorDisplay(u.decidedBy)) + '</td>' +
+                      '<td><button type="button" class="hash-link" data-copy="' + esc(u.evidenceSnapshotDigest) + '">' + esc(shortHash(u.evidenceSnapshotDigest, 8)) + '…</button></td>' +
+                    '</tr>';
+                  }).join('') + '</tbody></table></div><div style="margin:0 -16px -16px;">' + renderPaginationBar('exec_uat', uPg, [5, 10, 20]) + '</div>';
+              })()) +
         '</div>' +
       '</div>' +
     '</div>';
@@ -3028,6 +3162,15 @@ function renderAudit() {
     '</tr>';
   }).join('');
 
+  const auditTotalP = Math.max(1, Number(state.auditTotalPages || 1));
+  const auditCurP = Math.max(1, Math.min(Number(state.auditPage || 1), auditTotalP));
+  const auditSz = Number(state.auditPageSize || 10);
+  const auditStart = state.auditTotalItems === 0 ? 0 : (auditCurP - 1) * auditSz + 1;
+  const auditEnd = Math.min(state.auditTotalItems, auditStart + Math.max(0, state.auditEvents.length - 1));
+  const auditBtns = buildPageWindow(auditCurP, auditTotalP).map(function (tok) {
+    if (tok === '...') return '<span class="dtf-page-ellipsis">…</span>';
+    return '<button type="button" class="dtf-page-btn' + (tok === auditCurP ? ' active' : '') + '" data-action="audit-page" data-page="' + tok + '">' + tok + '</button>';
+  }).join('');
   const body = state.auditEvents.length === 0
     ? '<div class="empty-state"><div class="empty-state-title">' + esc(t('audit.emptyTitle')) + '</div><div>' + esc(t('audit.emptyDesc')) + '</div></div>'
     : '<div class="table-wrap"><table class="data-table"><thead><tr>' +
@@ -3038,11 +3181,19 @@ function renderAudit() {
         '<th>' + esc(t('audit.colTime')) + '</th>' +
         '<th>' + esc(t('audit.colChain')) + '</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<div class="pagination-bar">' +
-        '<span>' + esc(t('common.page')) + ' ' + state.auditPage + ' ' + esc(t('common.of')) + ' ' + Math.max(1, state.auditTotalPages) + ' · ' + state.auditTotalItems + ' ' + esc(t('common.items')) + '</span>' +
-        '<div class="cell-actions">' +
-          '<button type="button" class="btn btn-sm" data-action="audit-page" data-page="' + (state.auditPage - 1) + '"' + (state.auditPage <= 1 ? ' disabled' : '') + '>' + esc(t('common.prev')) + '</button>' +
-          '<button type="button" class="btn btn-sm" data-action="audit-page" data-page="' + (state.auditPage + 1) + '"' + (state.auditPage >= state.auditTotalPages ? ' disabled' : '') + '>' + esc(t('common.next')) + '</button>' +
+      '<div class="dtf-pager-bar">' +
+        '<span class="dtf-pager-info mono tnum">Showing <strong>' + auditStart + '–' + auditEnd + '</strong> of <strong>' + state.auditTotalItems + '</strong></span>' +
+        '<div class="dtf-pager-right">' +
+          '<label class="dtf-pager-size"><span>Rows</span><select class="dtf-pager-select" data-pager-size="audit_server" aria-label="Audit rows per page">' +
+            [10, 20, 50].map(function (sz) { return '<option value="' + sz + '"' + (auditSz === sz ? ' selected' : '') + '>' + sz + '</option>'; }).join('') +
+          '</select></label>' +
+          '<div class="dtf-pager-btns">' +
+            '<button type="button" class="dtf-page-btn" data-action="audit-page" data-page="1"' + (auditCurP <= 1 ? ' disabled' : '') + '>«</button>' +
+            '<button type="button" class="dtf-page-btn" data-action="audit-page" data-page="' + (auditCurP - 1) + '"' + (auditCurP <= 1 ? ' disabled' : '') + '>‹</button>' +
+            auditBtns +
+            '<button type="button" class="dtf-page-btn" data-action="audit-page" data-page="' + (auditCurP + 1) + '"' + (auditCurP >= auditTotalP ? ' disabled' : '') + '>›</button>' +
+            '<button type="button" class="dtf-page-btn" data-action="audit-page" data-page="' + auditTotalP + '"' + (auditCurP >= auditTotalP ? ' disabled' : '') + '>»</button>' +
+          '</div>' +
         '</div>' +
       '</div>';
 
@@ -3618,10 +3769,13 @@ function bindDynamicControls() {
   if (qaAuthSel) qaAuthSel.onchange = function () { state.qaDraft.authStrategy = qaAuthSel.value; render(); };
   syncQaDraft('qa-max-pages', 'maxPagesToExplore', true);
   syncQaDraft('qa-auth-login-url', 'authLoginUrl', false);
+  syncQaDraft('qa-auth-role-tab', 'authLoginAsRole', false);
   syncQaDraft('qa-auth-user', 'authUsername', false);
   syncQaDraft('qa-auth-pass', 'authPassword', false);
   syncQaDraft('qa-auth-cookie', 'authCookie', false);
   syncQaDraft('qa-auth-bearer', 'authBearer', false);
+  const qaReaEl = document.getElementById('qa-rea-loop');
+  if (qaReaEl) qaReaEl.onchange = function () { state.qaDraft.enableReaExploration = Boolean(qaReaEl.checked); };
 
   const syncBfDraft = function (id, key, isCheck) {
     const el = document.getElementById(id);
@@ -3642,6 +3796,8 @@ function bindDynamicControls() {
   syncBfDraft('bf-deep-crawl', 'enableDeepBrowserCrawl', true);
   syncBfDraft('bf-max-pages', 'maxPagesToExplore', false);
   syncBfDraft('bf-auth-login-url', 'authLoginUrl', false);
+  syncBfDraft('bf-auth-role-tab', 'authLoginAsRole', false);
+  syncBfDraft('bf-rea-loop', 'enableReaExploration', true);
   syncBfDraft('bf-auth-user', 'authUsername', false);
   syncBfDraft('bf-auth-pass', 'authPassword', false);
   syncBfDraft('bf-auth-preclick', 'authPreLoginClickSelector', false);
@@ -3862,16 +4018,21 @@ async function onRunQaJourney() {
   const qaStratEl = document.getElementById('qa-auth-strategy');
   const qaStrat = qaStratEl ? qaStratEl.value : String(d.authStrategy || 'none');
   const qaMaxEl = document.getElementById('qa-max-pages');
-  const qaMax = Math.max(1, Math.min(25, Number(qaMaxEl ? qaMaxEl.value : d.maxPagesToExplore || 6)));
+  const qaMax = Math.max(1, Math.min(60, Number(qaMaxEl ? qaMaxEl.value : d.maxPagesToExplore || 6)));
   if (qaDeep && qaDeep.checked) payload.enableDeepBrowserCrawl = true;
   if (qaStrat && qaStrat !== 'none') {
     const qaAuth = { strategy: qaStrat, maxPagesToExplore: qaMax };
     const lu = document.getElementById('qa-auth-login-url');
+    const rt = document.getElementById('qa-auth-role-tab');
+    const rl = document.getElementById('qa-rea-loop');
     const us = document.getElementById('qa-auth-user');
     const pw = document.getElementById('qa-auth-pass');
     const ck = document.getElementById('qa-auth-cookie');
     const br = document.getElementById('qa-auth-bearer');
     if (lu && lu.value.trim()) qaAuth.loginUrl = lu.value.trim();
+    if (rt && rt.value.trim()) qaAuth.loginAsRole = rt.value.trim();
+    if (rl) qaAuth.enableReaExploration = Boolean(rl.checked);
+    else if (d.enableReaExploration !== undefined) qaAuth.enableReaExploration = Boolean(d.enableReaExploration);
     if (us && us.value.trim()) qaAuth.username = us.value.trim();
     if (pw && pw.value) qaAuth.password = pw.value;
     if (ck && ck.value.trim()) qaAuth.cookieHeader = ck.value.trim();
@@ -3950,10 +4111,17 @@ async function runBrownfieldPipeline(autoPromote) {
   const bfStratEl = document.getElementById('bf-auth-strategy');
   const bfStrat = bfStratEl ? bfStratEl.value : String(state.bfDraft.authStrategy || 'none');
   const bfMaxEl = document.getElementById('bf-max-pages');
-  const bfMax = Math.max(1, Math.min(25, Number(bfMaxEl ? bfMaxEl.value : state.bfDraft.maxPagesToExplore || 10)));
+  const bfMax = Math.max(1, Math.min(60, Number(bfMaxEl ? bfMaxEl.value : state.bfDraft.maxPagesToExplore || 10)));
   payload.enableDeepBrowserCrawl = bfDeep;
   const bfAuthCfg = { strategy: bfStrat || 'none', maxPagesToExplore: bfMax };
-  if (bfStrat === 'form_login') {
+  const bfRoleEl = document.getElementById('bf-auth-role-tab');
+  const bfReaEl = document.getElementById('bf-rea-loop');
+  const roleVal = bfRoleEl ? bfRoleEl.value.trim() : String(state.bfDraft.authLoginAsRole || '').trim();
+  const reaVal = bfReaEl ? Boolean(bfReaEl.checked) : (state.bfDraft.enableReaExploration !== false);
+  if (bfStrat === 'workspace_env') {
+    if (roleVal) bfAuthCfg.loginAsRole = roleVal;
+    bfAuthCfg.enableReaExploration = reaVal;
+  } else if (bfStrat === 'form_login') {
     const lu = document.getElementById('bf-auth-login-url');
     const us = document.getElementById('bf-auth-user');
     const pw = document.getElementById('bf-auth-pass');
@@ -3961,6 +4129,8 @@ async function runBrownfieldPipeline(autoPromote) {
     const usel = document.getElementById('bf-auth-user-sel');
     const ssel = document.getElementById('bf-auth-submit-sel');
     if (lu && lu.value.trim()) bfAuthCfg.loginUrl = lu.value.trim();
+    if (roleVal) bfAuthCfg.loginAsRole = roleVal;
+    bfAuthCfg.enableReaExploration = reaVal;
     if (us && us.value.trim()) bfAuthCfg.username = us.value.trim();
     if (pw && pw.value) bfAuthCfg.password = pw.value;
     if (pc && pc.value.trim()) bfAuthCfg.preLoginClickSelector = pc.value.trim();
@@ -4564,6 +4734,7 @@ async function handleAction(action, btn) {
     state.selectedQaJourneyId = jId;
     const picked = (state.qaJourneys || []).find(function (x) { return x.id === jId; }) || null;
     state.selectedQaStepIndex = pickDefaultQaStepIndex(picked);
+    getPagerState('qa_steps', 6).page = Math.floor(state.selectedQaStepIndex / getPagerState('qa_steps', 6).pageSize) + 1;
     render();
   } else if (action === 'select-qa-step') {
     state.selectedQaStepIndex = Number(btn.getAttribute('data-idx') || 0);
@@ -4582,6 +4753,52 @@ async function handleAction(action, btn) {
     render();
   } else if (action === 'select-bf-discovery') {
     state.selectedBfId = btn.getAttribute('data-id');
+    render();
+  } else if (action === 'pager-goto') {
+    const pk = btn.getAttribute('data-pager');
+    const pgNum = Number(btn.getAttribute('data-page') || 1);
+    if (pk) {
+      getPagerState(pk, 10).page = pgNum;
+      render();
+    }
+  } else if (action === 'bf-toggle-composer') {
+    state.bfComposerOpen = !state.bfComposerOpen;
+    render();
+  } else if (action === 'qa-toggle-composer') {
+    state.qaComposerOpen = !state.qaComposerOpen;
+    render();
+  } else if (action === 'bf-preset-rea-mobo') {
+    state.bfDraft = Object.assign({}, state.bfDraft, BF_CASE_PRESETS.mobospace);
+    state.bfComposerOpen = true;
+    render();
+  } else if (action === 'qa-preset-rea-mobo') {
+    state.qaDraft = Object.assign({}, state.qaDraft, {
+      title: 'MoboSpace Authenticated REA Full Exploration (Pancaran)',
+      targetUrl: 'https://mobospace-sandbox.pancaran-group.co.id/login',
+      behaviorMode: 'exploratory_crawler',
+      enableDeepBrowserCrawl: true,
+      authStrategy: 'workspace_env',
+      authLoginAsRole: 'Pancaran',
+      enableReaExploration: true,
+      maxPagesToExplore: 45,
+      intentPrompt: 'Log in as Pancaran via CDP keyboard Input.insertText using origin-locked workspace env profile, expand sidebar accordions, traverse authenticated modules via Vue Router, and verify live APIs and console cleanliness.',
+    });
+    state.qaComposerOpen = true;
+    render();
+  } else if (action === 'bf-exp-filter') {
+    state.bfExpFilter = btn.getAttribute('data-filter') || 'all';
+    getPagerState('bf_exp', 10).page = 1;
+    render();
+  } else if (action === 'bf-routes-filter') {
+    state.bfRoutesFilter = btn.getAttribute('data-filter') || 'all';
+    getPagerState('bf_routes', 10).page = 1;
+    render();
+  } else if (action === 'bf-smells-filter') {
+    state.bfSmellsFilter = btn.getAttribute('data-filter') || 'all';
+    getPagerState('bf_smells', 8).page = 1;
+    render();
+  } else if (action === 'bf-headers-subtab') {
+    state.bfHeadersSubTab = btn.getAttribute('data-sub') || 'headers';
     render();
   } else if (action === 'bf-tab') {
     state.bfTab = btn.getAttribute('data-tab') || 'routes';
@@ -5016,6 +5233,46 @@ async function handleAction(action, btn) {
     }
   }
 }
+
+document.addEventListener('change', async function (ev) {
+  const tEl = ev.target;
+  if (!tEl || typeof tEl.getAttribute !== 'function') return;
+  const sizeKey = tEl.getAttribute('data-pager-size');
+  if (sizeKey) {
+    const nextSize = Number(tEl.value || 10);
+    if (sizeKey === 'audit_server') {
+      await loadAuditEvents(1, nextSize);
+      render();
+      return;
+    }
+    const ps = getPagerState(sizeKey, nextSize);
+    ps.pageSize = nextSize;
+    ps.page = 1;
+    render();
+  }
+});
+
+let pagerSearchTimer = null;
+document.addEventListener('input', function (ev) {
+  const tEl = ev.target;
+  if (!tEl || typeof tEl.getAttribute !== 'function') return;
+  const searchKey = tEl.getAttribute('data-pager-search');
+  if (!searchKey) return;
+  const nextVal = String(tEl.value || '');
+  const caret = tEl.selectionStart || nextVal.length;
+  const ps = getPagerState(searchKey, 10);
+  ps.search = nextVal;
+  ps.page = 1;
+  clearTimeout(pagerSearchTimer);
+  pagerSearchTimer = setTimeout(function () {
+    render();
+    const restored = document.querySelector('[data-pager-search="' + searchKey + '"]');
+    if (restored) {
+      restored.focus();
+      try { restored.setSelectionRange(caret, caret); } catch {}
+    }
+  }, 80);
+});
 
 async function linkArtifactReq(artId, reqId, ver) {
   try {

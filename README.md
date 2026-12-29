@@ -15,7 +15,9 @@ escalation (`POST /api/v1/qa-journeys/{id}/escalate`), **Authorized Brownfield F
 dissecting HTML/PHP/jQuery DOM dumps, HAR traces, OpenAPI specs, cURL scripts,
 and authorized live HTTPS/sandbox SPAs via a **2-Tier Engine** (Headless
 Chrome CDP `cdp_chromium` with automatic pure-Node `http_cookie_jar` fallback,
-zero-persistence ephemeral login `form_login`/`cookie_header`/`bearer_token`,
+zero-persistence ephemeral login `form_login`/`cookie_header`/`bearer_token`/origin-locked `workspace_env`,
+REA (Reason → Explore → Act) role-tab selection, CDP keyboard `Input.insertText`,
+sidebar accordion expansion, and Vue/Nuxt SPA router traversal up to `60` pages,
 single-attempt fail-closed auth, immediate CAPTCHA halt, and `Fetch.enable`
 SSRF sub-request interception) into a 5-axis Handover Scorecard, Exploration &
 Auth Matrix, technical-debt smells, synthesized OpenAPI 3.1 + PostgreSQL 17

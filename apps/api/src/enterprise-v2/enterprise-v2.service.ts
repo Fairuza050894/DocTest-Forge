@@ -1,5 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AuditService } from '@doctest-forge/audit';
 import {
   BrownfieldDiscoveryIdSchema,
@@ -62,6 +64,7 @@ import {
   type QaJourneyPage,
   type QaLocatorCandidate,
   type QaVisualStep,
+  type SandboxAuthConfigInput,
   type TelemetryHealthStatus,
   type TelemetryIncident,
   type TelemetryIncidentSeverity,
@@ -773,9 +776,9 @@ function addRouteToList(
   const isApi = normPath.startsWith('/api/');
   const apiCount = routes.filter((r) => r.path.startsWith('/api/')).length;
   const pageCount = routes.length - apiCount;
-  if (isApi && apiCount >= 12) return;
-  if (!isApi && pageCount >= 38) return;
-  if (routes.length >= 50) return;
+  if (isApi && apiCount >= 35) return;
+  if (!isApi && pageCount >= 80) return;
+  if (routes.length >= 115) return;
   routeSeen.add(key);
   routes.push({
     path: normPath,
@@ -956,20 +959,79 @@ function buildSubRequestValidator(
   };
 }
 
+function resolveWorkspaceEnvAuthConfig(
+  targetUrlObj: URL,
+  inputAuth: SandboxAuthConfigInput | undefined,
+  demoAllowed: boolean,
+): { effectiveAuth: SandboxAuthConfigInput | undefined; reportedStrategy: SandboxAuthConfigInput['strategy'] } {
+  const reportedStrategy = inputAuth?.strategy ?? 'none';
+  if (!inputAuth || inputAuth.strategy !== 'workspace_env') {
+    return { effectiveAuth: inputAuth, reportedStrategy };
+  }
+  if (!demoAllowed) {
+    throw new ApiError(403, 'WORKSPACE_ENV_DISABLED', 'Workspace env login profiles are disabled outside demo/local mode');
+  }
+  const envPath = join(process.cwd(), 'test-mobo.env');
+  if (!existsSync(envPath)) {
+    throw new ApiError(400, 'WORKSPACE_ENV_MISSING', 'Local test-mobo.env credential profile was not found in workspace');
+  }
+  const raw = readFileSync(envPath, 'utf8');
+  const getField = (key: string): string => {
+    const m = raw.match(new RegExp(`^${key}:\\s*(.+)$`, 'mi'));
+    return (m?.[1] ?? '').trim();
+  };
+  const envUrlStr = getField('url');
+  const envUser = getField('username');
+  const envPass = getField('password');
+  const envRole = getField('Masuk sebagai');
+  if (!envUrlStr || !envUser || !envPass) {
+    throw new ApiError(400, 'WORKSPACE_ENV_INVALID', 'test-mobo.env must specify url, username, and password');
+  }
+  let envOrigin = '';
+  try {
+    envOrigin = new URL(envUrlStr).origin;
+  } catch {
+    throw new ApiError(400, 'WORKSPACE_ENV_INVALID', 'test-mobo.env url is malformed');
+  }
+  if (envOrigin !== targetUrlObj.origin) {
+    throw new ApiError(400, 'ORIGIN_MISMATCH', 'Workspace env credentials are strictly locked to their configured target origin');
+  }
+  return {
+    reportedStrategy: 'workspace_env',
+    effectiveAuth: {
+      strategy: 'form_login',
+      loginUrl: envUrlStr,
+      loginAsRole: inputAuth.loginAsRole || envRole || undefined,
+      username: envUser,
+      password: envPass,
+      enableReaExploration: inputAuth.enableReaExploration ?? true,
+      maxPagesToExplore: inputAuth.maxPagesToExplore ?? 50,
+    },
+  };
+}
+
 function buildLoginSpecPreamble(
   strategy: string | undefined,
   loginUrl: string,
   authSummary?: AuthExplorationSummary,
+  loginAsRole?: string,
 ): string[] {
   if (!strategy || strategy === 'none') return [];
   const escapedLogin = loginUrl.replace(/'/g, "\\'");
-  if (strategy === 'form_login') {
+  if (strategy === 'form_login' || strategy === 'workspace_env') {
+    const roleStep = loginAsRole
+      ? [
+          `    const roleTab = page.getByRole('tab', { name: /${loginAsRole.replace(/[^a-zA-Z0-9\s_-]/g, '')}/i }).first();`,
+          `    if (await roleTab.isVisible()) await roleTab.click();`,
+        ]
+      : [];
     return [
       `  // Zero-persistence ephemeral login (supply credentials via env vars in CI)`,
       `  const sandboxUser = process.env.SANDBOX_USER ?? '';`,
       `  const sandboxPass = process.env.SANDBOX_PASSWORD ?? '';`,
       `  await page.goto('${escapedLogin}', { waitUntil: 'domcontentloaded' });`,
       `  if (sandboxUser && sandboxPass) {`,
+      ...roleStep,
       `    await page.locator('#username, input[autocomplete="username"], input[name*="user" i], input[type="email"]').first().fill(sandboxUser);`,
       `    await page.locator('#password, input[type="password"]').first().fill(sandboxPass);`,
       `    await page.locator('button[type="submit"], input[type="submit"]').first().click();`,
@@ -4209,14 +4271,14 @@ function buildBlueprintDiscovery(
       artifactKind: 'live_sandbox_crawl',
       routes:
         opts?.extraRoutes && opts.extraRoutes.length > 0
-          ? opts.extraRoutes.slice(0, 45)
+          ? opts.extraRoutes.slice(0, 115)
           : [
               { path: '/login', method: 'GET', purpose: 'Persona authentication portal', authRequired: false, dataSensitivity: 'internal' },
               { path: '/api/v1/health', method: 'GET', purpose: 'API liveness health probe', authRequired: false, dataSensitivity: 'public' },
               { path: '/api/v1/me', method: 'GET', purpose: 'Session & RBAC context inspection', authRequired: true, dataSensitivity: 'internal' },
             ],
       smells: [...(opts?.extraSmells ?? []), ...(htmlBundle?.smells ?? [])].slice(0, 30),
-      domInventory: mergedDom.slice(0, 40),
+      domInventory: mergedDom.slice(0, 75),
       tableFields: mergedFields,
     };
   } else {
@@ -4777,18 +4839,25 @@ export class EnterpriseV2Service {
         );
         const isLoopbackTarget = isAllowedLoopbackTarget(qaTargetObj, this.options.allowedLoopbackOrigins);
         if (isLoopbackTarget || !isReservedTestDomain(qaTargetObj.hostname)) {
+          const { effectiveAuth: qaAuth, reportedStrategy: qaStrategy } = resolveWorkspaceEnvAuthConfig(
+            qaTargetObj,
+            parsed.authConfig,
+            Boolean(this.options.provisionEnabled),
+          );
+          const qaMaxPages = Math.min(60, qaAuth?.maxPagesToExplore ?? 6);
           liveExploration = await runAuthenticatedExploration({
             targetUrl: qaTargetObj,
-            authConfig: parsed.authConfig
+            authConfig: qaAuth
               ? {
-                  ...parsed.authConfig,
-                  maxPagesToExplore: Math.min(25, parsed.authConfig.maxPagesToExplore ?? 6),
+                  ...qaAuth,
+                  maxPagesToExplore: qaMaxPages,
                 }
               : { strategy: 'none', maxPagesToExplore: 6 },
             validateSubRequest: buildSubRequestValidator(qaTargetObj, this.options.allowedLoopbackOrigins),
             redact: redactSecrets,
-            totalTimeoutMs: 34_000,
+            totalTimeoutMs: qaMaxPages > 12 ? 70_000 : 34_000,
           });
+          liveExploration.summary.strategy = qaStrategy;
           if (!parsed.observedDomSnippet?.trim() && liveExploration.renderedHtmlSample) {
             effectiveInput = {
               ...parsed,
@@ -4853,7 +4922,49 @@ export class EnterpriseV2Service {
           a11yViolationsCount: Math.max(sim.forensics.a11yViolationsCount, liveExploration.a11yGapsCount),
           exploration: exp,
         };
-        if (exp.pagesExploredCount > 0) {
+        if (exp.pagesExploredCount >= 2 && (parsed.behaviorMode === 'exploratory_crawler' || exp.strategy === 'workspace_env' || exp.strategy === 'form_login')) {
+          const reaSteps: QaVisualStep[] = [];
+          let sIdx = 1;
+          if (exp.strategy !== 'none') {
+            reaSteps.push({
+              index: sIdx++,
+              actionType: 'click',
+              targetLabel: parsed.authConfig?.loginAsRole ? `Select role "${parsed.authConfig.loginAsRole}" & login` : 'Authenticate single-attempt login',
+              semanticSelector: parsed.authConfig?.loginAsRole
+                ? `getByRole('tab', { name: /${parsed.authConfig.loginAsRole.replace(/[^a-zA-Z0-9\s_-]/g, '')}/i })`
+                : `locator('button[type="submit"]')`,
+              healedFromSelector: null,
+              confidencePct: 99,
+              humanWaitMs: 350,
+              durationMs: Math.max(400, lcpMeasured),
+              status: exp.authenticated ? 'passed' : 'failed',
+              assertionText: trunc(redactSecrets(exp.authNote), 275),
+              viewportNote: `${parsed.personaProfile.viewport} · CDP Keyboard Input.insertText`,
+              networkCall: `${exp.observedApiEndpointsCount} live XHR/Fetch API(s) observed`,
+              consoleSignal: consoleErrTotal > 0 ? trunc(redactSecrets(liveExploration.consoleErrors[0] ?? 'Console error'), 235) : 'Zero runtime console errors observed',
+            });
+          }
+          for (const pg of exp.exploredPages.slice(0, 29)) {
+            const isOk = pg.authGateResult === 'authenticated_rendered' || pg.authGateResult === 'public_rendered' || pg.authGateResult === 'redirected_to_login';
+            reaSteps.push({
+              index: sIdx++,
+              actionType: pg.authGateResult === 'redirected_to_login' ? 'back_nav_probe' : 'navigate',
+              targetLabel: trunc(pg.path, 155),
+              semanticSelector: `page.goto('${pg.path.replace(/'/g, '')}')`,
+              healedFromSelector: null,
+              confidencePct: isOk ? 98 : 62,
+              humanWaitMs: 250,
+              durationMs: Math.max(100, pg.loadMs),
+              status: isOk ? 'passed' : 'failed',
+              assertionText: trunc(`${pg.authGateResult}: ${pg.path} -> ${pg.finalPath} (${pg.interactiveCount} ctl, ${pg.formsCount} forms, ${pg.apiCallsObserved} APIs)`, 275),
+              viewportNote: `${parsed.personaProfile.viewport} · HTTP ${pg.httpStatus}${pg.title ? ' · ' + trunc(pg.title, 60) : ''}`,
+              networkCall: `${pg.apiCallsObserved} XHR/Fetch API(s) on route`,
+              consoleSignal: pg.consoleErrors > 0 ? `${pg.consoleErrors} console error(s)` : 'Clean console',
+            });
+          }
+          sim.steps = reaSteps.slice(0, 80);
+          sim.durationMs = reaSteps.reduce((acc, st) => acc + st.durationMs, 0);
+        } else if (exp.pagesExploredCount > 0) {
           const authStepNote =
             exp.strategy !== 'none'
               ? `Live ${exp.engine}: ${exp.authNote}`
@@ -4875,6 +4986,7 @@ export class EnterpriseV2Service {
           exp.strategy,
           parsed.authConfig?.loginUrl ?? parsed.targetUrl,
           exp,
+          parsed.authConfig?.loginAsRole,
         );
         const routeAssertions = exp.exploredPages.slice(0, 6).map((pg) => {
           const safePath = pg.path.replace(/'/g, "\\'");
@@ -5299,18 +5411,25 @@ export class EnterpriseV2Service {
         Boolean(parsed.enableDeepBrowserCrawl) ||
         Boolean(parsed.authConfig && parsed.authConfig.strategy !== 'none');
       if (requestedDeep && (isAllowedLoopback || isPublicNonReserved)) {
+        const { effectiveAuth: bfAuth, reportedStrategy: bfStrategy } = resolveWorkspaceEnvAuthConfig(
+          targetUrlObj,
+          parsed.authConfig,
+          Boolean(this.options.provisionEnabled),
+        );
+        const maxPages = Math.min(60, bfAuth?.maxPagesToExplore ?? 10);
         const candidatePaths = crawl.routes
-          .filter((r) => r.method === 'GET' && !r.path.startsWith('/api/'))
+          .filter((r) => r.method === 'GET' && !r.path.startsWith('/api/') && !r.path.includes('*'))
           .map((r) => r.path)
-          .slice(0, 30);
+          .slice(0, 65);
         const liveExp = await runAuthenticatedExploration({
           targetUrl: targetUrlObj,
-          authConfig: parsed.authConfig ?? { strategy: 'none', maxPagesToExplore: 10 },
+          authConfig: bfAuth ?? { strategy: 'none', maxPagesToExplore: maxPages },
           candidateRoutes: candidatePaths,
           validateSubRequest: buildSubRequestValidator(targetUrlObj, this.options.allowedLoopbackOrigins),
           redact: redactSecrets,
-          totalTimeoutMs: 38_000,
+          totalTimeoutMs: maxPages > 15 ? 95_000 : 38_000,
         });
+        liveExp.summary.strategy = bfStrategy;
         explorationSummary = liveExp.summary;
         const routeSeen = new Set(extraRoutes.map((r) => `${r.method.toUpperCase()} ${r.path}`));
         for (const r of liveExp.discoveredRoutes) {
@@ -5320,14 +5439,14 @@ export class EnterpriseV2Service {
             if (idx >= 0 && extraRoutes[idx]) {
               extraRoutes[idx] = { ...extraRoutes[idx]!, purpose: r.purpose, authRequired: r.authRequired };
             }
-          } else if (extraRoutes.length < 45) {
+          } else if (extraRoutes.length < 115) {
             routeSeen.add(key);
             extraRoutes.push(r);
           }
         }
         const domSeen = new Set(extraDomInventory.map((d) => d.rawSelector));
         for (const d of liveExp.domElements) {
-          if (!domSeen.has(d.rawSelector) && extraDomInventory.length < 40) {
+          if (!domSeen.has(d.rawSelector) && extraDomInventory.length < 75) {
             domSeen.add(d.rawSelector);
             extraDomInventory.push(d);
           }

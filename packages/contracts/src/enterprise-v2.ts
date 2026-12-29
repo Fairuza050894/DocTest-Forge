@@ -129,12 +129,14 @@ export const SandboxAuthStrategySchema = z.enum([
   'form_login',
   'cookie_header',
   'bearer_token',
+  'workspace_env',
 ]);
 export type SandboxAuthStrategy = z.infer<typeof SandboxAuthStrategySchema>;
 
 export const SandboxAuthConfigInputSchema = z.strictObject({
   strategy: SandboxAuthStrategySchema,
   loginUrl: z.string().trim().min(1).max(500).optional(),
+  loginAsRole: z.string().trim().min(1).max(100).optional(),
   username: z.string().trim().min(1).max(200).optional(),
   password: z.string().min(1).max(500).optional(),
   usernameSelector: z.string().trim().min(1).max(200).optional(),
@@ -143,7 +145,8 @@ export const SandboxAuthConfigInputSchema = z.strictObject({
   preLoginClickSelector: z.string().trim().min(1).max(200).optional(),
   cookieHeader: z.string().trim().min(3).max(4000).optional(),
   bearerToken: z.string().trim().min(3).max(4000).optional(),
-  maxPagesToExplore: z.number().int().min(1).max(25).optional(),
+  enableReaExploration: z.boolean().optional(),
+  maxPagesToExplore: z.number().int().min(1).max(60).optional(),
 });
 export type SandboxAuthConfigInput = z.infer<typeof SandboxAuthConfigInputSchema>;
 
@@ -187,7 +190,8 @@ export const AuthExplorationSummarySchema = z.strictObject({
   protectedRoutesVerifiedCount: z.number().int().min(0),
   authenticatedRoutesUnlockedCount: z.number().int().min(0),
   observedApiEndpointsCount: z.number().int().min(0),
-  exploredPages: z.array(ExploredPageRecordSchema).max(30),
+  exploredPages: z.array(ExploredPageRecordSchema).max(80),
+  reaStepsLog: z.array(z.string().min(1).max(260)).max(80).optional(),
 });
 export type AuthExplorationSummary = z.infer<typeof AuthExplorationSummarySchema>;
 
@@ -230,7 +234,7 @@ export const QaPersonaProfileSchema = z.strictObject({
 export type QaPersonaProfile = z.infer<typeof QaPersonaProfileSchema>;
 
 export const QaVisualStepSchema = z.strictObject({
-  index: z.number().int().min(1).max(50),
+  index: z.number().int().min(1).max(80),
   actionType: QaStepActionTypeSchema,
   targetLabel: z.string().min(1).max(160),
   semanticSelector: z.string().min(1).max(240),
@@ -273,7 +277,7 @@ export const QaJourneySchema = z.strictObject({
   selfHealedCount: z.number().int().min(0),
   confidencePct: z.number().min(0).max(100),
   durationMs: z.number().int().min(0),
-  steps: z.array(QaVisualStepSchema).max(50),
+  steps: z.array(QaVisualStepSchema).max(80),
   playwrightSpec: z.string().min(1).max(40000),
   linkedRequirementId: RequirementIdSchema.nullable(),
   evidenceDigest: sha256Hex,
@@ -371,7 +375,7 @@ export type BrownfieldHandoverScorecard = z.infer<typeof BrownfieldHandoverScore
 export const BrownfieldForensicsSchema = z.strictObject({
   scorecard: BrownfieldHandoverScorecardSchema,
   smells: z.array(BrownfieldDebtSmellSchema).max(30),
-  domInventory: z.array(BrownfieldDomElementSchema).max(40),
+  domInventory: z.array(BrownfieldDomElementSchema).max(80),
   synthesizedOpenApiYaml: z.string().min(1).max(30000),
   synthesizedErdDdl: z.string().min(1).max(20000),
   exploration: AuthExplorationSummarySchema.optional(),
@@ -457,7 +461,7 @@ export const BrownfieldDiscoverySchema = z.strictObject({
   inspectionMode: BrownfieldInspectionModeSchema,
   status: BrownfieldStatusSchema,
   securityScore: z.number().int().min(0).max(100),
-  routes: z.array(BrownfieldRouteItemSchema).max(50),
+  routes: z.array(BrownfieldRouteItemSchema).max(120),
   inferredRequirements: z.array(BrownfieldInferredReqSchema).max(50),
   architectureBlueprint: z.string().min(1).max(40000),
   headerChecks: z.array(BrownfieldHeaderCheckSchema).max(30),

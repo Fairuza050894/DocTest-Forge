@@ -184,12 +184,17 @@ const BF_SLOPPY_HAR_DUMP = JSON.stringify({
 const BF_CASE_PRESETS = {
   mobospace: {
     targetUrl: 'https://mobospace-sandbox.pancaran-group.co.id',
-    targetLabel: 'MoboSpace Transportation Control Tower v2.0',
+    targetLabel: 'MoboSpace Control Tower v2.0 (Pancaran REA Auth)',
     artifactKind: 'live_sandbox_crawl',
     authMode: 'authorized_internal_division',
     ownershipAttested: true,
-    attestationNote: 'BOARD-DEMO-SANDBOX-2026',
+    attestationNote: 'BOARD-DEMO-REA-AUTH-2026',
     observedSnippet: '',
+    enableDeepBrowserCrawl: true,
+    authStrategy: 'workspace_env',
+    authLoginAsRole: 'Pancaran',
+    enableReaExploration: true,
+    maxPagesToExplore: 50,
   },
   sandbox: {
     targetUrl: 'http://127.0.0.1:3001',
@@ -386,23 +391,33 @@ function renderQaStudio() {
         '<div class="form-group" style="margin:0;"><label class="form-label" for="qa-auth-strategy">' + esc(t('brownfield.authStrategyLabel')) + '</label>' +
           '<select id="qa-auth-strategy" class="form-select"' + (canRun && !state.qaRunning ? '' : ' disabled') + '>' +
             '<option value="none"' + (qaAuthStrat === 'none' ? ' selected' : '') + '>' + esc(t('brownfield.authStrategyNone')) + '</option>' +
+            '<option value="workspace_env"' + (qaAuthStrat === 'workspace_env' ? ' selected' : '') + '>' + esc(t('brownfield.authStrategyWorkspaceEnv')) + '</option>' +
             '<option value="form_login"' + (qaAuthStrat === 'form_login' ? ' selected' : '') + '>' + esc(t('brownfield.authStrategyForm')) + '</option>' +
             '<option value="cookie_header"' + (qaAuthStrat === 'cookie_header' ? ' selected' : '') + '>' + esc(t('brownfield.authStrategyCookie')) + '</option>' +
             '<option value="bearer_token"' + (qaAuthStrat === 'bearer_token' ? ' selected' : '') + '>' + esc(t('brownfield.authStrategyBearer')) + '</option>' +
           '</select></div>' +
-        '<div class="form-group" style="margin:0;"><label class="form-label" for="qa-max-pages">' + esc(t('brownfield.authMaxPagesLabel')) + '</label><input id="qa-max-pages" type="number" min="1" max="25" class="form-input mono tnum" value="' + esc(d.maxPagesToExplore || 6) + '"' + (canRun && !state.qaRunning ? '' : ' disabled') + ' /></div>' +
+        '<div class="form-group" style="margin:0;"><label class="form-label" for="qa-max-pages">' + esc(t('brownfield.authMaxPagesLabel')) + '</label><input id="qa-max-pages" type="number" min="1" max="60" class="form-input mono tnum" value="' + esc(d.maxPagesToExplore || 6) + '"' + (canRun && !state.qaRunning ? '' : ' disabled') + ' /></div>' +
       '</div>' +
-      (qaAuthStrat === 'form_login'
-        ? '<div class="form-row-3" style="margin-top:8px;">' +
-            '<div class="form-group" style="margin:0;"><label class="form-label" for="qa-auth-login-url">' + esc(t('brownfield.authLoginUrlLabel')) + '</label><input id="qa-auth-login-url" class="form-input mono" autocomplete="off" value="' + esc(d.authLoginUrl || '') + '" placeholder="/login" /></div>' +
-            '<div class="form-group" style="margin:0;"><label class="form-label" for="qa-auth-user">' + esc(t('brownfield.authUserLabel')) + '</label><input id="qa-auth-user" class="form-input" autocomplete="off" value="' + esc(d.authUsername || '') + '" /></div>' +
-            '<div class="form-group" style="margin:0;"><label class="form-label" for="qa-auth-pass">' + esc(t('brownfield.authPassLabel')) + '</label><input id="qa-auth-pass" type="password" class="form-input" autocomplete="new-password" value="' + esc(d.authPassword || '') + '" /></div>' +
+      (qaAuthStrat === 'workspace_env'
+        ? '<div class="form-row" style="margin-top:8px;">' +
+            '<div class="form-group" style="margin:0;"><label class="form-label" for="qa-auth-role-tab">' + esc(t('brownfield.authRoleTabLabel')) + '</label><input id="qa-auth-role-tab" class="form-input" value="' + esc(d.authLoginAsRole || 'Pancaran') + '" placeholder="Pancaran" /></div>' +
+            '<div class="form-group" style="margin:0;justify-content:center;"><label class="bf-auth-check"><input type="checkbox" id="qa-rea-loop"' + (d.enableReaExploration !== false ? ' checked' : '') + ' /><span>' + esc(t('brownfield.authReaLoopLabel')) + '</span></label></div>' +
           '</div>'
-        : qaAuthStrat === 'cookie_header'
-          ? '<div class="form-group" style="margin:8px 0 0;"><label class="form-label" for="qa-auth-cookie">' + esc(t('brownfield.authCookieLabel')) + '</label><input id="qa-auth-cookie" type="password" class="form-input mono" autocomplete="off" value="' + esc(d.authCookie || '') + '" placeholder="session=..." /></div>'
-          : qaAuthStrat === 'bearer_token'
-            ? '<div class="form-group" style="margin:8px 0 0;"><label class="form-label" for="qa-auth-bearer">' + esc(t('brownfield.authBearerLabel')) + '</label><input id="qa-auth-bearer" type="password" class="form-input mono" autocomplete="off" value="' + esc(d.authBearer || '') + '" placeholder="eyJ..." /></div>'
-            : '') +
+        : qaAuthStrat === 'form_login'
+          ? '<div class="form-row-3" style="margin-top:8px;">' +
+              '<div class="form-group" style="margin:0;"><label class="form-label" for="qa-auth-login-url">' + esc(t('brownfield.authLoginUrlLabel')) + '</label><input id="qa-auth-login-url" class="form-input mono" autocomplete="off" value="' + esc(d.authLoginUrl || '') + '" placeholder="/login" /></div>' +
+              '<div class="form-group" style="margin:0;"><label class="form-label" for="qa-auth-user">' + esc(t('brownfield.authUserLabel')) + '</label><input id="qa-auth-user" class="form-input" autocomplete="off" value="' + esc(d.authUsername || '') + '" /></div>' +
+              '<div class="form-group" style="margin:0;"><label class="form-label" for="qa-auth-pass">' + esc(t('brownfield.authPassLabel')) + '</label><input id="qa-auth-pass" type="password" class="form-input" autocomplete="new-password" value="' + esc(d.authPassword || '') + '" /></div>' +
+            '</div>' +
+            '<div class="form-row" style="margin-top:8px;">' +
+              '<div class="form-group" style="margin:0;"><label class="form-label" for="qa-auth-role-tab">' + esc(t('brownfield.authRoleTabLabel')) + '</label><input id="qa-auth-role-tab" class="form-input" value="' + esc(d.authLoginAsRole || '') + '" placeholder="Pancaran / External" /></div>' +
+              '<div class="form-group" style="margin:0;justify-content:center;"><label class="bf-auth-check"><input type="checkbox" id="qa-rea-loop"' + (d.enableReaExploration !== false ? ' checked' : '') + ' /><span>' + esc(t('brownfield.authReaLoopLabel')) + '</span></label></div>' +
+            '</div>'
+          : qaAuthStrat === 'cookie_header'
+            ? '<div class="form-group" style="margin:8px 0 0;"><label class="form-label" for="qa-auth-cookie">' + esc(t('brownfield.authCookieLabel')) + '</label><input id="qa-auth-cookie" type="password" class="form-input mono" autocomplete="off" value="' + esc(d.authCookie || '') + '" placeholder="session=..." /></div>'
+            : qaAuthStrat === 'bearer_token'
+              ? '<div class="form-group" style="margin:8px 0 0;"><label class="form-label" for="qa-auth-bearer">' + esc(t('brownfield.authBearerLabel')) + '</label><input id="qa-auth-bearer" type="password" class="form-input mono" autocomplete="off" value="' + esc(d.authBearer || '') + '" placeholder="eyJ..." /></div>'
+              : '') +
     '</div>';
   const domBlock =
     '<div class="qa-dom-collapse">' +
@@ -469,29 +484,56 @@ function renderQaStudio() {
       '<div class="panel"><div class="empty-state"><div class="empty-state-title">' + esc(t('qa.emptyTitle')) + '</div><div>' + esc(t('qa.emptyDesc')) + '</div></div></div>';
   }
 
+  const qaComposerBar = (journeys.length > 0 && !state.qaComposerOpen)
+    ? '<div class="dtf-compact-bar">' +
+        '<div class="dtf-compact-left">' +
+          '<span class="badge badge-accent mono">QA &amp; REA</span>' +
+          '<span class="dtf-compact-target">' + esc(activeJourney ? activeJourney.title : d.title) + '</span>' +
+          '<span class="badge badge-gold mono" style="font-size:9.5px;">' + esc(d.typingWpm) + ' WPM · ' + esc(t(qaModeMeta(activeMode).labelKey)) + '</span>' +
+          '<span class="muted mono" style="font-size:11px;">' + journeys.length + ' run(s)</span>' +
+        '</div>' +
+        '<div class="dtf-compact-actions">' +
+          '<button type="button" class="btn btn-sm" data-action="qa-preset-rea-mobo"' + (canRun && !state.qaRunning ? '' : ' disabled') + '>' + icon('zap', 12) + ' MoboSpace REA</button>' +
+          '<button type="button" class="btn btn-sm btn-primary" data-action="qa-toggle-composer">' + icon('plus', 12) + ' New QA / REA Journey ▾</button>' +
+        '</div>' +
+      '</div>'
+    : composerPanel.replace(
+        '<span class="badge badge-gold">',
+        (journeys.length > 0 ? '<button type="button" class="btn btn-sm" data-action="qa-toggle-composer">' + icon('x', 12) + ' Hide Composer</button> ' : '') + '<span class="badge badge-gold">',
+      );
+
+  const qaRunsPg = paginateItems('qa_runs', journeys, 5, function (j, q) {
+    return (j.title + ' ' + j.targetUrl + ' ' + (j.behaviorMode || '') + ' ' + j.status).toLowerCase().indexOf(q) !== -1;
+  });
   const journeyStrip =
-    '<div class="qa-journey-strip">' +
-      journeys.map(function (j) {
-        const isAct = activeJourney && j.id === activeJourney.id;
-        const mm = qaModeMeta(j.behaviorMode || 'standard_journey');
-        const anCount = j.forensics && Array.isArray(j.forensics.anomalies) ? j.forensics.anomalies.length : 0;
-        return '<button type="button" class="qa-journey-card' + (isAct ? ' active' : '') + '" data-action="select-qa-journey" data-id="' + esc(j.id) + '">' +
-          '<div class="qa-journey-head">' +
-            qaStatusBadge(j.status) +
-            '<span class="badge ' + mm.badgeCls + ' mono" style="font-size:9.5px;padding:1px 5px;">' + esc(mm.code) + '</span>' +
-            '<span class="mono faint tnum">' + esc(j.durationMs) + 'ms</span>' +
-          '</div>' +
-          '<div class="qa-journey-title">' + esc(j.title) + '</div>' +
-          '<div class="qa-journey-meta mono">' +
-            '<span>' + Math.round(Number(j.confidencePct || 0)) + '% conf</span>' +
-            '<span>·</span>' +
-            '<span>' + esc(j.selfHealedCount || 0) + ' healed</span>' +
-            '<span>·</span>' +
-            '<span>' + (Array.isArray(j.steps) ? j.steps.length : 0) + ' steps</span>' +
-            (anCount > 0 ? '<span>·</span><span style="color:var(--err-text);font-weight:700;">' + anCount + ' anom</span>' : '') +
-          '</div>' +
-        '</button>';
-      }).join('') +
+    '<div class="panel">' +
+      '<div class="dtf-table-toolbar">' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+          '<h2 class="panel-title" style="margin:0;">' + icon('activity', 14) + ' QA Automation &amp; REA Runs</h2>' +
+          '<span class="badge badge-slate mono tnum">' + journeys.length + '</span>' +
+        '</div>' +
+        renderPagerSearch('qa_runs', qaRunsPg.search, 'Filter QA journeys…') +
+      '</div>' +
+      '<div class="table-wrap"><table class="data-table"><thead><tr>' +
+        '<th>Journey</th><th>Mode / Engine</th><th>Status</th><th>Confidence</th><th>Steps</th><th>Anomalies</th><th>Duration</th>' +
+      '</tr></thead><tbody>' +
+        qaRunsPg.slice.map(function (j) {
+          const isAct = activeJourney && j.id === activeJourney.id;
+          const mm = qaModeMeta(j.behaviorMode || 'standard_journey');
+          const anCount = j.forensics && Array.isArray(j.forensics.anomalies) ? j.forensics.anomalies.length : 0;
+          const jExp = j.forensics && j.forensics.exploration ? j.forensics.exploration : null;
+          return '<tr class="clickable' + (isAct ? ' row-active-bf' : '') + '" data-action="select-qa-journey" data-id="' + esc(j.id) + '">' +
+            '<td><div class="cell-title">' + esc(j.title) + '</div><div class="cell-sub mono">' + esc(String(j.targetUrl || '').slice(0, 72)) + '</div></td>' +
+            '<td><span class="badge ' + mm.badgeCls + ' mono">' + esc(mm.code) + '</span>' + (jExp ? ' <span class="badge badge-slate mono" style="font-size:9.5px;">' + esc(jExp.engine === 'cdp_chromium' ? 'CDP' : 'HTTP') + ' · ' + esc(jExp.pagesExploredCount) + 'p</span>' : '') + '</td>' +
+            '<td>' + qaStatusBadge(j.status) + '</td>' +
+            '<td class="mono tnum">' + Math.round(Number(j.confidencePct || 0)) + '% <span class="faint">(' + esc(j.selfHealedCount || 0) + 'h)</span></td>' +
+            '<td class="mono tnum">' + (Array.isArray(j.steps) ? j.steps.length : 0) + '</td>' +
+            '<td class="mono tnum">' + (anCount > 0 ? '<span class="badge badge-err">' + anCount + '</span>' : '<span class="faint">0</span>') + '</td>' +
+            '<td class="mono tnum">' + esc(j.durationMs) + 'ms</td>' +
+          '</tr>';
+        }).join('') +
+      '</tbody></table></div>' +
+      renderPaginationBar('qa_runs', qaRunsPg, [5, 10, 20]) +
     '</div>';
 
   // Forensic Telemetry Strip for active journey
@@ -542,6 +584,8 @@ function renderQaStudio() {
       '</div>' +
     '</div>';
 
+  const stepsPg = paginateItems('qa_steps', steps, 6, null);
+  const stepPageOffset = (stepsPg.page - 1) * stepsPg.pageSize;
   const filmstrip =
     '<div class="panel">' +
       '<div class="panel-header">' +
@@ -554,7 +598,8 @@ function renderQaStudio() {
       '</div>' +
       '<div class="panel-body">' +
         '<div class="qa-filmstrip">' +
-          steps.map(function (st, idx) {
+          stepsPg.slice.map(function (st, localIdx) {
+            const idx = stepPageOffset + localIdx;
             const isSel = idx === stepIdx;
             const isFailed = st.status === 'failed';
             const isHealed = !isFailed && (st.status === 'healed' || Boolean(st.healedFromSelector));
@@ -577,6 +622,7 @@ function renderQaStudio() {
           }).join('') +
         '</div>' +
       '</div>' +
+      (steps.length > 6 ? renderPaginationBar('qa_steps', stepsPg, [6, 12, 18]) : '') +
     '</div>';
 
   // 3-Pane Replay Inspector
@@ -734,7 +780,7 @@ function renderQaStudio() {
       '</div>' +
     '</div>';
 
-  return renderPageHeader('qa', actions) + errBanner + composerPanel + journeyStrip + telemetryStrip + filmstrip +
+  return renderPageHeader('qa', actions) + errBanner + qaComposerBar + journeyStrip + telemetryStrip + filmstrip +
     '<div class="qa-inspector-3">' + paneReplay + paneDiff + paneSpec + '</div>';
 }
 
@@ -807,28 +853,34 @@ function renderBrownfield() {
               '<div class="form-group" style="margin:0;"><label class="form-label" for="bf-auth-strategy">' + esc(t('brownfield.authStrategyLabel')) + '</label>' +
                 '<select id="bf-auth-strategy" class="form-select">' +
                   '<option value="none"' + ((d.authStrategy || 'none') === 'none' ? ' selected' : '') + '>' + esc(t('brownfield.authStrategyNone')) + '</option>' +
+                  '<option value="workspace_env"' + (d.authStrategy === 'workspace_env' ? ' selected' : '') + '>' + esc(t('brownfield.authStrategyWorkspaceEnv')) + '</option>' +
                   '<option value="form_login"' + (d.authStrategy === 'form_login' ? ' selected' : '') + '>' + esc(t('brownfield.authStrategyForm')) + '</option>' +
                   '<option value="cookie_header"' + (d.authStrategy === 'cookie_header' ? ' selected' : '') + '>' + esc(t('brownfield.authStrategyCookie')) + '</option>' +
                   '<option value="bearer_token"' + (d.authStrategy === 'bearer_token' ? ' selected' : '') + '>' + esc(t('brownfield.authStrategyBearer')) + '</option>' +
                 '</select></div>' +
-              '<div class="form-group" style="margin:0;"><label class="form-label" for="bf-max-pages">' + esc(t('brownfield.authMaxPagesLabel')) + '</label><input id="bf-max-pages" type="number" min="1" max="25" class="form-input mono tnum" value="' + esc(d.maxPagesToExplore || 10) + '" /></div>' +
+              '<div class="form-group" style="margin:0;"><label class="form-label" for="bf-max-pages">' + esc(t('brownfield.authMaxPagesLabel')) + '</label><input id="bf-max-pages" type="number" min="1" max="60" class="form-input mono tnum" value="' + esc(d.maxPagesToExplore || 10) + '" /></div>' +
             '</div>' +
-            (d.authStrategy === 'form_login'
-              ? '<div class="form-row-3" style="margin-top:8px;">' +
-                  '<div class="form-group" style="margin:0;"><label class="form-label" for="bf-auth-login-url">' + esc(t('brownfield.authLoginUrlLabel')) + '</label><input id="bf-auth-login-url" class="form-input mono" autocomplete="off" value="' + esc(d.authLoginUrl || '') + '" placeholder="/login" /></div>' +
-                  '<div class="form-group" style="margin:0;"><label class="form-label" for="bf-auth-user">' + esc(t('brownfield.authUserLabel')) + '</label><input id="bf-auth-user" class="form-input" autocomplete="off" value="' + esc(d.authUsername || '') + '" placeholder="User ID / email" /></div>' +
-                  '<div class="form-group" style="margin:0;"><label class="form-label" for="bf-auth-pass">' + esc(t('brownfield.authPassLabel')) + '</label><input id="bf-auth-pass" type="password" class="form-input" autocomplete="new-password" value="' + esc(d.authPassword || '') + '" /></div>' +
-                '</div>' +
-                '<div class="form-row-3" style="margin-top:8px;">' +
-                  '<div class="form-group" style="margin:0;"><label class="form-label" for="bf-auth-preclick">' + esc(t('brownfield.authPreClickLabel')) + '</label><input id="bf-auth-preclick" class="form-input mono" value="' + esc(d.authPreLoginClickSelector || '') + '" placeholder="button[data-tab=IN]" /></div>' +
-                  '<div class="form-group" style="margin:0;"><label class="form-label" for="bf-auth-user-sel">Username Selector (optional)</label><input id="bf-auth-user-sel" class="form-input mono" value="' + esc(d.authUsernameSelector || '') + '" placeholder="#username" /></div>' +
-                  '<div class="form-group" style="margin:0;"><label class="form-label" for="bf-auth-submit-sel">Submit Selector (optional)</label><input id="bf-auth-submit-sel" class="form-input mono" value="' + esc(d.authSubmitSelector || '') + '" placeholder="button[type=submit]" /></div>' +
+            (d.authStrategy === 'workspace_env'
+              ? '<div class="form-row" style="margin-top:8px;">' +
+                  '<div class="form-group" style="margin:0;"><label class="form-label" for="bf-auth-role-tab">' + esc(t('brownfield.authRoleTabLabel')) + '</label><input id="bf-auth-role-tab" class="form-input" value="' + esc(d.authLoginAsRole || 'Pancaran') + '" placeholder="Pancaran" /></div>' +
+                  '<div class="form-group" style="margin:0;justify-content:center;"><label class="bf-auth-check"><input type="checkbox" id="bf-rea-loop"' + (d.enableReaExploration !== false ? ' checked' : '') + ' /><span>' + esc(t('brownfield.authReaLoopLabel')) + '</span></label></div>' +
                 '</div>'
-              : d.authStrategy === 'cookie_header'
-                ? '<div class="form-group" style="margin:8px 0 0;"><label class="form-label" for="bf-auth-cookie">' + esc(t('brownfield.authCookieLabel')) + '</label><input id="bf-auth-cookie" type="password" class="form-input mono" autocomplete="off" value="' + esc(d.authCookie || '') + '" placeholder="session=abc; csrf=xyz" /></div>'
-                : d.authStrategy === 'bearer_token'
-                  ? '<div class="form-group" style="margin:8px 0 0;"><label class="form-label" for="bf-auth-bearer">' + esc(t('brownfield.authBearerLabel')) + '</label><input id="bf-auth-bearer" type="password" class="form-input mono" autocomplete="off" value="' + esc(d.authBearer || '') + '" placeholder="eyJ..." /></div>'
-                  : '') +
+              : d.authStrategy === 'form_login'
+                ? '<div class="form-row-3" style="margin-top:8px;">' +
+                    '<div class="form-group" style="margin:0;"><label class="form-label" for="bf-auth-login-url">' + esc(t('brownfield.authLoginUrlLabel')) + '</label><input id="bf-auth-login-url" class="form-input mono" autocomplete="off" value="' + esc(d.authLoginUrl || '') + '" placeholder="/login" /></div>' +
+                    '<div class="form-group" style="margin:0;"><label class="form-label" for="bf-auth-user">' + esc(t('brownfield.authUserLabel')) + '</label><input id="bf-auth-user" class="form-input" autocomplete="off" value="' + esc(d.authUsername || '') + '" placeholder="User ID / email" /></div>' +
+                    '<div class="form-group" style="margin:0;"><label class="form-label" for="bf-auth-pass">' + esc(t('brownfield.authPassLabel')) + '</label><input id="bf-auth-pass" type="password" class="form-input" autocomplete="new-password" value="' + esc(d.authPassword || '') + '" /></div>' +
+                  '</div>' +
+                  '<div class="form-row-3" style="margin-top:8px;">' +
+                    '<div class="form-group" style="margin:0;"><label class="form-label" for="bf-auth-role-tab">' + esc(t('brownfield.authRoleTabLabel')) + '</label><input id="bf-auth-role-tab" class="form-input" value="' + esc(d.authLoginAsRole || '') + '" placeholder="Pancaran / External" /></div>' +
+                    '<div class="form-group" style="margin:0;"><label class="form-label" for="bf-auth-user-sel">Username Selector (optional)</label><input id="bf-auth-user-sel" class="form-input mono" value="' + esc(d.authUsernameSelector || '') + '" placeholder="#username" /></div>' +
+                    '<div class="form-group" style="margin:0;justify-content:center;"><label class="bf-auth-check"><input type="checkbox" id="bf-rea-loop"' + (d.enableReaExploration !== false ? ' checked' : '') + ' /><span>' + esc(t('brownfield.authReaLoopLabel')) + '</span></label></div>' +
+                  '</div>'
+                : d.authStrategy === 'cookie_header'
+                  ? '<div class="form-group" style="margin:8px 0 0;"><label class="form-label" for="bf-auth-cookie">' + esc(t('brownfield.authCookieLabel')) + '</label><input id="bf-auth-cookie" type="password" class="form-input mono" autocomplete="off" value="' + esc(d.authCookie || '') + '" placeholder="session=abc; csrf=xyz" /></div>'
+                  : d.authStrategy === 'bearer_token'
+                    ? '<div class="form-group" style="margin:8px 0 0;"><label class="form-label" for="bf-auth-bearer">' + esc(t('brownfield.authBearerLabel')) + '</label><input id="bf-auth-bearer" type="password" class="form-input mono" autocomplete="off" value="' + esc(d.authBearer || '') + '" placeholder="eyJ..." /></div>'
+                    : '') +
           '</div>' +
           '<div class="bf-form-actions">' +
             '<button type="button" class="btn btn-primary" data-action="bf-crawl-full-test"' + (canWrite && !state.bfRunning && !state.bfPromoting && !state.bfFullTesting ? '' : ' disabled' + (!canWrite ? ' title="' + esc(t('common.requiresRole') + ': design:write') + '"' : '')) + '>' +
@@ -854,23 +906,58 @@ function renderBrownfield() {
       '<div class="panel"><div class="empty-state"><div class="empty-state-title">' + esc(t('brownfield.emptyTitle')) + '</div><div>' + esc(t('brownfield.emptyDesc')) + '</div></div></div>';
   }
 
+  const bfRunsPg = paginateItems('bf_runs', list, 5, function (item, q) {
+    return (item.targetLabel + ' ' + item.targetUrl + ' ' + (item.handoverVerdict || '')).toLowerCase().indexOf(q) !== -1;
+  });
+  const bfCompactBar = !state.bfComposerOpen
+    ? '<div class="dtf-compact-bar">' +
+        '<div class="dtf-compact-left">' +
+          '<span class="badge badge-gold mono" style="font-size:9.5px;">SSRF GUARD · REA</span>' +
+          '<span class="dtf-compact-target">' + esc(d.targetLabel) + '</span>' +
+          '<span class="mono faint" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px;">' + esc(d.targetUrl) + '</span>' +
+        '</div>' +
+        '<div class="dtf-compact-actions">' +
+          '<button type="button" class="btn btn-sm bf-preset-gold" data-action="bf-preset-rea-mobo">' + icon('zap', 12) + ' MoboSpace REA (Pancaran)</button>' +
+          '<button type="button" class="btn btn-sm btn-primary" data-action="bf-crawl-full-test"' + (canWrite && !state.bfRunning && !state.bfPromoting && !state.bfFullTesting ? '' : ' disabled') + '>' + icon(state.bfFullTesting ? 'refresh' : 'play', 12, state.bfFullTesting ? 'spin' : '') + ' ' + esc(state.bfFullTesting ? t('brownfield.crawlFullTestRunningBtn') : t('brownfield.crawlFullTestBtn')) + '</button>' +
+          '<button type="button" class="btn btn-sm" data-action="bf-toggle-composer">' + icon('sliders', 12) + ' Configure Target &amp; Login ▾</button>' +
+        '</div>' +
+      '</div>'
+    : authBanner + formPanel.replace(
+        '<h2 class="panel-title">' + icon('radar', 15) + ' ' + esc(t('brownfield.formTitle')) + '</h2>',
+        '<h2 class="panel-title">' + icon('radar', 15) + ' ' + esc(t('brownfield.formTitle')) + ' <button type="button" class="btn btn-sm" style="margin-left:8px;" data-action="bf-toggle-composer">' + icon('x', 11) + ' Collapse</button></h2>',
+      );
+
   const strip =
-    '<div class="bf-list-strip">' +
-      list.map(function (item) {
+    '<div class="panel">' +
+      '<div class="dtf-table-toolbar">' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+          '<h2 class="panel-title" style="margin:0;">' + icon('radar', 14) + ' Discovery &amp; Takeover Runs</h2>' +
+          '<span class="badge badge-slate mono tnum">' + list.length + '</span>' +
+        '</div>' +
+        renderPagerSearch('bf_runs', bfRunsPg.search, 'Filter targets…') +
+      '</div>' +
+      '<div class="table-wrap"><table class="data-table"><thead><tr>' +
+        '<th>Target</th><th>Engine / Mode</th><th>Verdict</th><th>Score</th><th>Routes</th><th>Pages</th><th>Captured</th>' +
+      '</tr></thead><tbody>' +
+      bfRunsPg.slice.map(function (item) {
         const isSel = active && item.id === active.id;
         const scObj = item.forensics && item.forensics.scorecard ? item.forensics.scorecard : null;
         const dispScore = scObj ? Math.round(Number(scObj.overallScore || 0)) : Math.round(Number(item.securityScore || 0));
         const vm = bfVerdictMeta(item.handoverVerdict, dispScore);
-        return '<button type="button" class="bf-discovery-card' + (isSel ? ' active' : '') + '" data-action="select-bf-discovery" data-id="' + esc(item.id) + '">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
-            '<span class="badge ' + vm.badgeCls + '" style="font-size:9.5px;padding:1px 5px;">' + esc(vm.label) + '</span>' +
-            '<span class="mono tnum" style="font-weight:700;font-size:12px;">' + dispScore + '/100</span>' +
-          '</div>' +
-          '<div class="cell-title" style="margin-top:6px;">' + esc(item.targetLabel) + '</div>' +
-          '<div class="mono faint" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(item.targetUrl) + '</div>' +
-          '<div class="muted" style="font-size:11px;margin-top:4px;">' + (item.routes || []).length + ' routes · ' + (item.inferredRequirements || []).length + ' reqs · ' + esc(humanizeEnum(item.artifactKind || item.inspectionMode)) + '</div>' +
-        '</button>';
+        const expObj = item.forensics && item.forensics.exploration ? item.forensics.exploration : null;
+        const engText = expObj ? (expObj.engine === 'cdp_chromium' ? (expObj.authenticated ? 'CDP AUTH' : 'CDP') : expObj.engine === 'http_cookie_jar' ? 'HTTP' : 'STATIC') : humanizeEnum(item.artifactKind || item.inspectionMode);
+        return '<tr class="clickable' + (isSel ? ' row-active-bf' : '') + '" data-action="select-bf-discovery" data-id="' + esc(item.id) + '">' +
+          '<td><div class="cell-title">' + esc(item.targetLabel) + '</div><div class="cell-sub mono">' + esc(item.targetUrl) + '</div></td>' +
+          '<td><span class="badge ' + (expObj && expObj.authenticated ? 'badge-ok' : 'badge-slate') + ' mono">' + esc(engText) + '</span></td>' +
+          '<td><span class="badge ' + vm.badgeCls + '">' + esc(vm.label) + '</span></td>' +
+          '<td class="mono tnum" style="font-weight:700;">' + dispScore + '/100</td>' +
+          '<td class="mono tnum">' + (item.routes || []).length + '</td>' +
+          '<td class="mono tnum">' + (expObj ? expObj.pagesExploredCount : 0) + '</td>' +
+          '<td class="mono faint" style="white-space:nowrap;">' + esc(fmtDate(item.discoveredAt)) + '</td>' +
+        '</tr>';
       }).join('') +
+      '</tbody></table></div>' +
+      renderPaginationBar('bf_runs', bfRunsPg, [5, 10, 20]) +
     '</div>';
 
   // Handover Verdict Banner & 5-Axis Readiness Scorecard
@@ -974,11 +1061,19 @@ function renderBrownfield() {
     const expVerdict = !exp ? '—' : exp.authenticated ? 'Authenticated' : exp.loginAttempted ? 'Rejected (1 Attempt)' : exp.protectedRoutesVerifiedCount > 0 ? 'Auth-Guards Verified' : 'Public Only';
     const gateBadge = function (g) {
       if (g === 'authenticated_rendered') return '<span class="badge badge-ok">Unlocked (Auth)</span>';
-      if (g === 'redirected_to_login') return '<span class="badge badge-gold">Auth-Guard -> Login</span>';
+      if (g === 'redirected_to_login') return '<span class="badge badge-gold">Auth-Guard -&gt; Login</span>';
       if (g === 'captcha_halted') return '<span class="badge badge-warn">CAPTCHA Halted</span>';
       if (g === 'forbidden_or_error') return '<span class="badge badge-err">HTTP Error</span>';
       return '<span class="badge badge-info">Public Rendered</span>';
     };
+    const reaLogs = exp && Array.isArray(exp.reaStepsLog) ? exp.reaStepsLog : [];
+    const expGateFilter = state.bfExpFilter || 'all';
+    const expFilteredBase = expPages.filter(function (pg) {
+      return expGateFilter === 'all' || pg.authGateResult === expGateFilter;
+    });
+    const expPg = paginateItems('bf_exp', expFilteredBase, 10, function (pg, q) {
+      return (pg.path + ' ' + pg.finalPath + ' ' + pg.title + ' ' + pg.authGateResult).toLowerCase().indexOf(q) !== -1;
+    });
     tabBody = !exp
       ? '<div class="panel-body"><div class="empty-state">' + esc(t('brownfield.expEmpty')) + '</div></div>'
       : '<div class="bf-exp-strip">' +
@@ -990,26 +1085,65 @@ function renderBrownfield() {
           '<div class="bf-exp-tile"><div class="bf-exp-label">' + esc(t('brownfield.expApisObserved')) + '</div><div class="bf-exp-val mono tnum">' + esc(exp.observedApiEndpointsCount) + '</div></div>' +
         '</div>' +
         '<div class="panel-body" style="padding:10px 16px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text-muted);"><strong>Auth &amp; Safety Audit Note:</strong> ' + esc(exp.authNote) + '</div>' +
+        (reaLogs.length > 0
+          ? '<details class="rea-trace-box"><summary>' + icon('terminal', 12) + ' REA Agent Decision Trace (' + reaLogs.length + ' steps) ▾</summary><div class="rea-trace-list">' +
+              reaLogs.map(function (ln) { return '<div class="rea-trace-item">' + esc(ln) + '</div>'; }).join('') +
+            '</div></details>'
+          : '') +
         (expPages.length === 0
           ? '<div class="panel-body"><div class="empty-state">' + esc(t('brownfield.expEmpty')) + '</div></div>'
-          : '<div class="table-wrap"><table class="data-table"><thead><tr><th>Route</th><th>Final URL</th><th>HTTP</th><th>Gate Verdict</th><th>Controls</th><th>Forms</th><th>APIs</th><th>Errors</th><th>Load</th></tr></thead><tbody>' +
-              expPages.map(function (pg) {
+          : '<div class="dtf-table-toolbar">' +
+              '<div class="pill-group">' +
+                [
+                  { k: 'all', l: 'All (' + expPages.length + ')' },
+                  { k: 'authenticated_rendered', l: 'Unlocked' },
+                  { k: 'redirected_to_login', l: 'Auth-Guard' },
+                  { k: 'public_rendered', l: 'Public' },
+                ].map(function (fp) {
+                  return '<button type="button" class="pill' + (expGateFilter === fp.k ? ' active' : '') + '" data-action="bf-exp-filter" data-filter="' + fp.k + '">' + esc(fp.l) + '</button>';
+                }).join('') +
+              '</div>' +
+              renderPagerSearch('bf_exp', expPg.search, 'Filter explored routes…') +
+            '</div>' +
+            '<div class="table-wrap"><table class="data-table bf-exp-table"><thead><tr><th>Route</th><th>Title</th><th>Final</th><th>HTTP</th><th>Gate</th><th>Ctl</th><th>Frm</th><th>APIs</th><th>Err</th><th style="text-align:right;">Load</th></tr></thead><tbody>' +
+              expPg.slice.map(function (pg) {
                 return '<tr>' +
-                  '<td class="mono" style="font-weight:600;">' + esc(pg.path) + '</td>' +
-                  '<td class="mono muted" style="font-size:11.5px;">' + esc(pg.finalPath) + '</td>' +
+                  '<td class="mono bf-col-route" style="font-weight:600;" title="' + esc(pg.path) + '">' + esc(pg.path) + '</td>' +
+                  '<td class="muted bf-col-title" title="' + esc(pg.title || '') + '">' + esc(pg.title || '—') + '</td>' +
+                  '<td class="mono muted bf-col-final" title="' + esc(pg.finalPath) + '">' + esc(pg.finalPath) + '</td>' +
                   '<td class="mono tnum">' + esc(pg.httpStatus) + '</td>' +
                   '<td>' + gateBadge(pg.authGateResult) + '</td>' +
                   '<td class="mono tnum">' + esc(pg.interactiveCount) + '</td>' +
                   '<td class="mono tnum">' + esc(pg.formsCount) + '</td>' +
                   '<td class="mono tnum">' + esc(pg.apiCallsObserved) + '</td>' +
                   '<td class="mono tnum" style="color:' + (pg.consoleErrors > 0 ? 'var(--err-text)' : 'var(--ok-text)') + ';">' + esc(pg.consoleErrors) + '</td>' +
-                  '<td class="mono tnum">' + esc(pg.loadMs) + 'ms</td>' +
+                  '<td class="mono tnum" style="text-align:right;">' + esc(pg.loadMs) + 'ms</td>' +
                 '</tr>';
               }).join('') +
-            '</tbody></table></div>');
+            '</tbody></table></div>' +
+            renderPaginationBar('bf_exp', expPg, [10, 20, 50]));
   } else if (tab === 'routes') {
-    tabBody = '<div class="table-wrap"><table class="data-table"><thead><tr><th>Method</th><th>Path</th><th>Purpose</th><th>Auth</th><th>Sensitivity</th></tr></thead><tbody>' +
-      (active.routes || []).map(function (rt) {
+    const rList = active.routes || [];
+    const rf = state.bfRoutesFilter || 'all';
+    const rBase = rList.filter(function (rt) {
+      if (rf === 'api') return String(rt.path || '').startsWith('/api/');
+      if (rf === 'page') return !String(rt.path || '').startsWith('/api/');
+      return true;
+    });
+    const rPg = paginateItems('bf_routes', rBase, 10, function (rt, q) {
+      return (rt.method + ' ' + rt.path + ' ' + rt.purpose).toLowerCase().indexOf(q) !== -1;
+    });
+    tabBody =
+      '<div class="dtf-table-toolbar">' +
+        '<div class="pill-group">' +
+          '<button type="button" class="pill' + (rf === 'all' ? ' active' : '') + '" data-action="bf-routes-filter" data-filter="all">All (' + rList.length + ')</button>' +
+          '<button type="button" class="pill' + (rf === 'page' ? ' active' : '') + '" data-action="bf-routes-filter" data-filter="page">SPA Pages</button>' +
+          '<button type="button" class="pill' + (rf === 'api' ? ' active' : '') + '" data-action="bf-routes-filter" data-filter="api">XHR / API</button>' +
+        '</div>' +
+        renderPagerSearch('bf_routes', rPg.search, 'Search routes or APIs…') +
+      '</div>' +
+      '<div class="table-wrap"><table class="data-table"><thead><tr><th>Method</th><th>Path</th><th>Purpose</th><th>Auth</th><th>Sensitivity</th></tr></thead><tbody>' +
+      rPg.slice.map(function (rt) {
         return '<tr>' +
           '<td><span class="badge badge-accent mono">' + esc(rt.method) + '</span></td>' +
           '<td class="mono" style="font-weight:600;">' + esc(rt.path) + '</td>' +
@@ -1017,35 +1151,56 @@ function renderBrownfield() {
           '<td>' + (rt.authRequired ? '<span class="badge badge-ok">Required</span>' : '<span class="badge badge-slate">Public</span>') + '</td>' +
           '<td>' + (rt.dataSensitivity === 'regulated' ? '<span class="badge badge-gold">Regulated</span>' : '<span class="badge badge-slate">' + esc(humanizeEnum(rt.dataSensitivity)) + '</span>') + '</td>' +
         '</tr>';
-      }).join('') + '</tbody></table></div>';
+      }).join('') + '</tbody></table></div>' +
+      renderPaginationBar('bf_routes', rPg, [10, 20, 50]);
   } else if (tab === 'smells') {
+    const sf = state.bfSmellsFilter || 'all';
+    const smBase = smells.filter(function (sm) {
+      const sv = String(sm.severity || '').toLowerCase();
+      if (sf === 'ch') return sv === 'critical' || sv === 'high';
+      if (sf === 'medium') return sv === 'medium';
+      if (sf === 'low') return sv === 'low';
+      return true;
+    });
+    const smPg = paginateItems('bf_smells', smBase, 8, function (sm, q) {
+      return (sm.code + ' ' + sm.title + ' ' + sm.evidence + ' ' + sm.takeoverAction).toLowerCase().indexOf(q) !== -1;
+    });
     tabBody = smells.length === 0
       ? '<div class="panel-body"><div class="empty-state">' + esc(t('brownfield.noForensicsNotice')) + '</div></div>'
-      : '<div class="panel-body"><div class="bf-smells-grid">' +
-          smells.map(function (sm) {
+      : '<div class="dtf-table-toolbar">' +
+          '<div class="pill-group">' +
+            '<button type="button" class="pill' + (sf === 'all' ? ' active' : '') + '" data-action="bf-smells-filter" data-filter="all">All (' + smells.length + ')</button>' +
+            '<button type="button" class="pill' + (sf === 'ch' ? ' active' : '') + '" data-action="bf-smells-filter" data-filter="ch">Critical / High</button>' +
+            '<button type="button" class="pill' + (sf === 'medium' ? ' active' : '') + '" data-action="bf-smells-filter" data-filter="medium">Medium</button>' +
+            '<button type="button" class="pill' + (sf === 'low' ? ' active' : '') + '" data-action="bf-smells-filter" data-filter="low">Low</button>' +
+          '</div>' +
+          renderPagerSearch('bf_smells', smPg.search, 'Filter smells…') +
+        '</div>' +
+        '<div class="table-wrap"><table class="data-table"><thead><tr><th>Code</th><th>Severity</th><th>Category</th><th>Finding &amp; Evidence</th><th>Takeover Action</th></tr></thead><tbody>' +
+          smPg.slice.map(function (sm) {
             const sev = String(sm.severity || 'medium').toLowerCase();
             const sevCls = (sev === 'critical' || sev === 'high') ? 'badge-err' : sev === 'medium' ? 'badge-warn' : 'badge-info';
-            return '<div class="bf-smell-card sev-' + esc(sev) + '">' +
-              '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">' +
-                '<div style="display:flex;align-items:center;gap:6px;">' +
-                  '<span class="badge ' + sevCls + ' mono">' + esc(sev.toUpperCase()) + '</span>' +
-                  '<span class="mono" style="font-weight:700;font-size:11px;">' + esc(sm.code) + '</span>' +
-                '</div>' +
-                '<span class="badge badge-slate">' + esc(humanizeEnum(sm.category)) + '</span>' +
-              '</div>' +
-              '<div style="font-weight:650;font-size:13px;color:var(--text-primary);">' + esc(sm.title) + '</div>' +
-              '<div class="bf-smell-evidence mono">' + esc(sm.evidence) + '</div>' +
-              '<div class="bf-smell-action"><strong>Takeover Action:</strong> ' + esc(sm.takeoverAction) + '</div>' +
-            '</div>';
+            return '<tr>' +
+              '<td class="mono" style="font-weight:700;white-space:nowrap;">' + esc(sm.code) + '</td>' +
+              '<td><span class="badge ' + sevCls + ' mono">' + esc(sev.toUpperCase()) + '</span></td>' +
+              '<td><span class="badge badge-slate">' + esc(humanizeEnum(sm.category)) + '</span></td>' +
+              '<td><div class="cell-title">' + esc(sm.title) + '</div><div class="cell-sub mono">' + esc(sm.evidence) + '</div></td>' +
+              '<td class="muted" style="font-size:12px;">' + esc(sm.takeoverAction) + '</td>' +
+            '</tr>';
           }).join('') +
-        '</div></div>';
+        '</tbody></table></div>' +
+        renderPaginationBar('bf_smells', smPg, [8, 15, 30]);
   } else if (tab === 'dom') {
+    const domPg = paginateItems('bf_dom', domInv, 10, function (el, q) {
+      return (el.tag + ' ' + el.label + ' ' + el.rawSelector + ' ' + el.recommendedLocator).toLowerCase().indexOf(q) !== -1;
+    });
     tabBody = domInv.length === 0
       ? '<div class="panel-body"><div class="empty-state">' + esc(t('brownfield.noForensicsNotice')) + '</div></div>'
-      : '<div class="table-wrap"><table class="data-table"><thead><tr><th>Element</th><th>Raw Brittle Selector</th><th></th><th>Recommended Playwright Locator</th><th>Testability</th></tr></thead><tbody>' +
-          domInv.map(function (el) {
+      : '<div class="dtf-table-toolbar"><span class="muted" style="font-size:12px;">' + domInv.length + ' hydrated DOM elements inventoried</span>' + renderPagerSearch('bf_dom', domPg.search, 'Filter selectors…') + '</div>' +
+        '<div class="table-wrap"><table class="data-table"><thead><tr><th>Element</th><th>Raw Brittle Selector</th><th></th><th>Recommended Playwright Locator</th><th>Testability</th></tr></thead><tbody>' +
+          domPg.slice.map(function (el) {
             const tb = String(el.testability || 'medium').toLowerCase();
-            const tbCls = (tb === 'high' || tb === 'good' || tb === 'strong') ? 'badge-ok' : (tb === 'low' || tb === 'poor' || tb === 'brittle') ? 'badge-err' : 'badge-warn';
+            const tbCls = (tb === 'resilient' || tb === 'high' || tb === 'good' || tb === 'strong') ? 'badge-ok' : (tb === 'brittle' || tb === 'low' || tb === 'poor') ? 'badge-err' : 'badge-warn';
             return '<tr>' +
               '<td><span class="badge badge-slate mono">&lt;' + esc(el.tag) + '&gt;</span> <span style="font-weight:550;font-size:12px;">' + esc(el.label) + '</span></td>' +
               '<td><span class="qa-diff-old mono" style="display:inline-block;padding:2px 6px;">' + esc(el.rawSelector) + '</span></td>' +
@@ -1054,7 +1209,8 @@ function renderBrownfield() {
               '<td><span class="badge ' + tbCls + '">' + esc(humanizeEnum(el.testability)) + '</span></td>' +
             '</tr>';
           }).join('') +
-        '</tbody></table></div>';
+        '</tbody></table></div>' +
+        renderPaginationBar('bf_dom', domPg, [10, 20, 50]);
   } else if (tab === 'openapi') {
     tabBody = !openApiYaml
       ? '<div class="panel-body"><div class="empty-state">' + esc(t('brownfield.noForensicsNotice')) + '</div></div>'
@@ -1079,40 +1235,42 @@ function renderBrownfield() {
           '<pre class="bf-code-viewer mono"><code>' + esc(erdDdl) + '</code></pre>' +
         '</div>';
   } else {
-    tabBody =
-      '<div class="table-wrap"><table class="data-table"><thead><tr><th>Header</th><th>Status</th><th>Observed</th><th>Recommendation</th></tr></thead><tbody>' +
-      (active.headerChecks || []).map(function (hc) {
-        const cls = hc.status === 'present' ? 'badge-ok' : hc.status === 'missing' ? 'badge-err' : 'badge-warn';
-        return '<tr><td class="mono" style="font-weight:600;">' + esc(hc.header) + '</td><td><span class="badge ' + cls + '">' + esc(humanizeEnum(hc.status)) + '</span></td><td class="mono" style="font-size:11.5px;">' + esc(hc.observedValue) + '</td><td class="muted" style="font-size:12px;">' + esc(hc.recommendation) + '</td></tr>';
-      }).join('') + '</tbody></table></div>' +
-      '<div class="panel-body" style="border-top:1px solid var(--border);">' +
-        '<h3 style="margin:0 0 10px;font-size:13px;font-weight:650;">Inferred ISO 29148 Requirements (' + (active.inferredRequirements || []).length + ')</h3>' +
-        '<div class="bf-req-grid">' +
-          (active.inferredRequirements || []).map(function (rq) {
-            return '<div class="item-card" style="margin:0;">' +
-              '<div class="item-card-head"><span class="mono" style="font-weight:700;">' + esc(rq.code) + '</span><span class="badge badge-info">' + esc(humanizeEnum(rq.category)) + '</span></div>' +
-              '<div style="font-weight:600;margin-bottom:4px;">' + esc(rq.title) + '</div>' +
-              '<div class="muted" style="font-size:12.25px;">' + esc(rq.statement) + '</div>' +
-            '</div>';
-          }).join('') +
+    const hSub = state.bfHeadersSubTab || 'headers';
+    const subBar =
+      '<div class="dtf-table-toolbar">' +
+        '<div class="pill-group">' +
+          '<button type="button" class="pill' + (hSub === 'headers' ? ' active' : '') + '" data-action="bf-headers-subtab" data-sub="headers">Edge Headers (' + (active.headerChecks || []).length + ')</button>' +
+          '<button type="button" class="pill' + (hSub === 'reqs' ? ' active' : '') + '" data-action="bf-headers-subtab" data-sub="reqs">Inferred Reqs (' + (active.inferredRequirements || []).length + ')</button>' +
+          '<button type="button" class="pill' + (hSub === 'qa' ? ' active' : '') + '" data-action="bf-headers-subtab" data-sub="qa">QA Scenarios (' + (active.qaScenarios || []).length + ')</button>' +
         '</div>' +
-      '</div>' +
-      '<div class="panel-body" style="border-top:1px solid var(--border);">' +
-        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">' +
-          '<h3 style="margin:0;font-size:13px;font-weight:650;">Suggested QA Automation &amp; Chaos Scenarios</h3>' +
-          '<button type="button" class="btn btn-sm btn-primary" data-action="bf-stress-qa" data-id="' + esc(active.id) + '">' + icon('zap', 12) + ' ' + esc(t('brownfield.stressTestQaBtn')) + '</button>' +
-        '</div>' +
-        '<div class="bf-req-grid">' +
-          (active.qaScenarios || []).map(function (scItem, sIdx) {
-            return '<div class="item-card" style="margin:0;display:flex;flex-direction:column;gap:6px;">' +
-              '<div style="font-weight:600;">' + esc(scItem.title) + '</div>' +
-              '<div class="mono faint" style="font-size:11px;">' + esc(scItem.persona) + '</div>' +
-              '<div class="muted" style="font-size:12px;flex:1;">' + esc(scItem.intent) + '</div>' +
-              '<div><button type="button" class="btn btn-sm" data-action="bf-send-to-qa" data-idx="' + sIdx + '">' + icon('mousePointer', 12) + ' Send to QA Studio</button></div>' +
-            '</div>';
-          }).join('') +
-        '</div>' +
+        '<button type="button" class="btn btn-sm btn-primary" data-action="bf-stress-qa" data-id="' + esc(active.id) + '">' + icon('zap', 12) + ' ' + esc(t('brownfield.stressTestQaBtn')) + '</button>' +
       '</div>';
+    if (hSub === 'reqs') {
+      const rqPg = paginateItems('bf_reqs', active.inferredRequirements || [], 8, null);
+      tabBody = subBar +
+        '<div class="table-wrap"><table class="data-table"><thead><tr><th>Code</th><th>Category</th><th>Title</th><th>Statement</th></tr></thead><tbody>' +
+        rqPg.slice.map(function (rq) {
+          return '<tr><td class="mono" style="font-weight:700;white-space:nowrap;">' + esc(rq.code) + '</td><td><span class="badge badge-info">' + esc(humanizeEnum(rq.category)) + '</span></td><td class="cell-title">' + esc(rq.title) + '</td><td class="muted" style="font-size:12px;">' + esc(rq.statement) + '</td></tr>';
+        }).join('') +
+        '</tbody></table></div>' + renderPaginationBar('bf_reqs', rqPg, [8, 15, 30]);
+    } else if (hSub === 'qa') {
+      const qaScPg = paginateItems('bf_qasc', active.qaScenarios || [], 8, null);
+      tabBody = subBar +
+        '<div class="table-wrap"><table class="data-table"><thead><tr><th>Scenario</th><th>Persona</th><th>Intent</th><th>Action</th></tr></thead><tbody>' +
+        qaScPg.slice.map(function (scItem, localIdx) {
+          const sIdx = (qaScPg.page - 1) * qaScPg.pageSize + localIdx;
+          return '<tr><td class="cell-title">' + esc(scItem.title) + '</td><td class="mono faint" style="font-size:11px;">' + esc(scItem.persona) + '</td><td class="muted" style="font-size:12px;">' + esc(scItem.intent) + '</td><td><button type="button" class="btn btn-sm" data-action="bf-send-to-qa" data-idx="' + sIdx + '">' + icon('mousePointer', 12) + ' Send to QA</button></td></tr>';
+        }).join('') +
+        '</tbody></table></div>' + renderPaginationBar('bf_qasc', qaScPg, [8, 15, 30]);
+    } else {
+      const hcPg = paginateItems('bf_headers', active.headerChecks || [], 8, null);
+      tabBody = subBar +
+        '<div class="table-wrap"><table class="data-table"><thead><tr><th>Header</th><th>Status</th><th>Observed</th><th>Recommendation</th></tr></thead><tbody>' +
+        hcPg.slice.map(function (hc) {
+          const cls = hc.status === 'present' ? 'badge-ok' : hc.status === 'missing' ? 'badge-err' : 'badge-warn';
+          return '<tr><td class="mono" style="font-weight:600;">' + esc(hc.header) + '</td><td><span class="badge ' + cls + '">' + esc(humanizeEnum(hc.status)) + '</span></td><td class="mono" style="font-size:11.5px;">' + esc(hc.observedValue) + '</td><td class="muted" style="font-size:12px;">' + esc(hc.recommendation) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' + renderPaginationBar('bf_headers', hcPg, [8, 15, 30]);
+    }
   }
 
   const explorer =
@@ -1137,7 +1295,7 @@ function renderBrownfield() {
       tabsBar + tabBody +
     '</div>';
 
-  return renderPageHeader('brownfield', actions) + authBanner + errBanner + formPanel + strip + fullTestBanner + verdictBanner + explorer;
+  return renderPageHeader('brownfield', actions) + errBanner + bfCompactBar + strip + fullTestBanner + verdictBanner + explorer;
 }
 
 /* ==================== 10 · LIVE MONITORING (APM) ==================== */
@@ -1217,15 +1375,18 @@ function renderMonitoring() {
     '</div>';
 
   const incidents = ov.incidents || [];
+  const incPg = paginateItems('apm_incidents', incidents, 8, function (inc, q) {
+    return (inc.code + ' ' + inc.title + ' ' + inc.serviceName + ' ' + inc.errorSignature).toLowerCase().indexOf(q) !== -1;
+  });
   const incidentsPanel =
     '<div class="panel">' +
-      '<div class="panel-header"><h2 class="panel-title">' + icon('shieldAlert', 15) + ' ' + esc(t('monitoring.incidentsTitle')) + '</h2><span class="mono muted">' + incidents.length + ' total · ' + ov.activeIncidentsCount + ' active</span></div>' +
+      '<div class="panel-header"><h2 class="panel-title">' + icon('shieldAlert', 15) + ' ' + esc(t('monitoring.incidentsTitle')) + '</h2>' + renderPagerSearch('apm_incidents', incPg.search, 'Filter incidents…') + '</div>' +
       (incidents.length === 0
         ? '<div class="empty-state">No traced incidents recorded.</div>'
         : '<div class="table-wrap"><table class="data-table"><thead><tr>' +
             '<th>Severity</th><th>Incident / Error Signature</th><th>Service</th><th>Trace ID</th><th>Req Link</th><th>Status</th><th>Actions</th>' +
           '</tr></thead><tbody>' +
-          incidents.map(function (inc) {
+          incPg.slice.map(function (inc) {
             const sevCls = inc.severity === 'sev1' ? 'badge-err' : inc.severity === 'sev2' ? 'badge-warn' : 'badge-info';
             return '<tr>' +
               '<td><span class="badge ' + sevCls + ' mono">' + esc(String(inc.severity || '').toUpperCase()) + '</span></td>' +
@@ -1241,7 +1402,7 @@ function renderMonitoring() {
               '</div></td>' +
             '</tr>';
           }).join('') +
-          '</tbody></table></div>') +
+          '</tbody></table></div>' + renderPaginationBar('apm_incidents', incPg, [8, 15, 30])) +
     '</div>';
 
   return renderPageHeader('monitoring', actions) + errBanner + kpis + chartsRow + servicesGrid + incidentsPanel;

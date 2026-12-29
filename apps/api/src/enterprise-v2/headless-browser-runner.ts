@@ -132,6 +132,7 @@ function normalizeRouteCandidate(raw: string, targetOrigin: string): string | nu
     if (/^\/(?:_nuxt|assets|static|favicon|images|fonts|__nuxt|api\/_auth\/logout|api\/auth\/logout)/i.test(resolved.pathname)) {
       return null;
     }
+    if (resolved.pathname.includes('*')) return null;
     const hydratedPath = resolved.pathname.replace(/:([a-zA-Z0-9_]+)(?:\([^)]*\))?/g, '1').replace(/\(\)/g, '').replace(/\[[^\]]+\]/g, '1');
     const suffix = resolved.hash && resolved.hash.length > 1 ? resolved.hash : '';
     const candidate = `${hydratedPath || '/'}${suffix}`;
@@ -543,9 +544,15 @@ async function runCdpExploration(
 
   const authCfg = options.authConfig;
   const strategy = authCfg?.strategy ?? 'none';
-  const maxPages = clampNum(authCfg?.maxPagesToExplore ?? 10, 1, 25);
-  const totalDeadline = Date.now() + clampNum(options.totalTimeoutMs ?? 28_000, 8_000, 45_000);
+  const maxPages = clampNum(authCfg?.maxPagesToExplore ?? 10, 1, 60);
+  const totalDeadline = Date.now() + clampNum(options.totalTimeoutMs ?? 38_000, 8_000, 120_000);
   const targetOrigin = options.targetUrl.origin;
+
+  const reaStepsLog: string[] = [];
+  const logRea = (phase: 'REASON' | 'ACT' | 'EXPLORE' | 'VERIFY', msg: string) => {
+    if (reaStepsLog.length >= 75) return;
+    reaStepsLog.push(truncStr(options.redact(`[${phase}] ${msg}`), 255));
+  };
 
   // Ephemeral copies wiped after auth step
   let ephemeralUsername = authCfg?.username ?? '';
@@ -583,8 +590,9 @@ async function runCdpExploration(
 
   const addRoute = (method: string, pathStr: string, purpose: string, authRequired: boolean) => {
     const cleanPath = truncStr(pathStr.split('?')[0] || '/', 195);
+    if (cleanPath.includes('*')) return;
     const key = `${method.toUpperCase()} ${cleanPath}`;
-    if (routeSeen.has(key) || discoveredRoutes.length >= 45) return;
+    if (routeSeen.has(key) || discoveredRoutes.length >= 110) return;
     routeSeen.add(key);
     discoveredRoutes.push({
       path: cleanPath,
@@ -699,11 +707,14 @@ async function runCdpExploration(
       if ((resType === 'XHR' || resType === 'Fetch') && urlStr.startsWith(targetOrigin)) {
         try {
           const u = new URL(urlStr);
-          const apiPath = u.pathname.replace(/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '/:id').replace(/\/\d+(?=\/|$)/g, '/:id');
+          const apiPath = u.pathname
+            .replace(/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '/:id')
+            .replace(/\/user\/[^/?#]+/gi, '/user/:userId')
+            .replace(/\/\d+(?=\/|$)/g, '/:id');
           const method = tracked?.method ?? 'GET';
           const key = `${method} ${apiPath}`;
           currentPageApis.add(key);
-          if (observedApiMap.size < 40) {
+          if (observedApiMap.size < 80) {
             observedApiMap.set(key, { method, path: truncStr(apiPath, 195), status });
           }
         } catch {
@@ -763,6 +774,7 @@ async function runCdpExploration(
     if (strategy === 'form_login') {
       if (!ephemeralUsername || !ephemeralPassword) {
         authNote = 'Form login requested without username/password; ran public auth-guard exploration.';
+        logRea('REASON', 'No credentials supplied for form_login; proceeding with unauthenticated auth-guard exploration.');
       } else {
         const loginTargetUrl = authCfg?.loginUrl
           ? new URL(authCfg.loginUrl, targetOrigin).toString()
@@ -770,11 +782,23 @@ async function runCdpExploration(
         const loginAllowed = await options.validateSubRequest(loginTargetUrl).catch(() => false);
         if (!loginAllowed) {
           authNote = 'Login URL blocked by SSRF security policy; login aborted.';
+          logRea('VERIFY', 'Login URL blocked by SSRF guard.');
         } else {
-          await navigateAndSettle(loginTargetUrl, 6000, 1250);
+          const uSel = authCfg?.usernameSelector || '#username, input[autocomplete="username"], input[name*="user" i], input[name*="login" i], input[type="email"], input[type="text"]:not([readonly])';
+          const pSel = authCfg?.passwordSelector || '#password, input[type="password"]';
+          const sSel = authCfg?.submitSelector || 'button[type="submit"], input[type="submit"]';
+          logRea('REASON', `Opening login screen at ${buildRouteDisplayPath(loginTargetUrl, targetOrigin)} (max 1 attempt, zero persistence).`);
+          await navigateAndSettle(loginTargetUrl, 7000, 900);
+          // Poll until username input hydrates on client-rendered SPAs (e.g. Nuxt 3 data-ssr="false")
+          for (let hAttempt = 0; hAttempt < 14 && Date.now() < totalDeadline; hAttempt++) {
+            const ready = await evaluateJson<boolean>(cdp, `Boolean(document.querySelector(${JSON.stringify(uSel)}) || document.querySelector('iframe[src*="recaptcha" i], iframe[src*="turnstile" i], .cf-turnstile, .g-recaptcha, [data-sitekey]'))`);
+            if (ready) break;
+            await sleep(500);
+          }
           const preSnap = await evaluateJson<DomInspectionSnapshot>(cdp, DOM_INSPECTOR_EXPR);
           if (preSnap?.hasCaptcha) {
             authNote = 'CAPTCHA/anti-bot gate detected on login page; halted immediately per policy.';
+            logRea('VERIFY', 'CAPTCHA challenge detected; halted login without bypass.');
             exploredPages.push({
               path: buildRouteDisplayPath(loginTargetUrl, targetOrigin),
               finalPath: truncStr(preSnap.finalPath || '/', 235),
@@ -792,67 +816,93 @@ async function runCdpExploration(
             return finalizeOutput();
           }
 
-          // Optional pre-login click (e.g., IN/EX tab toggle on multi-audience login screens)
-          if (authCfg?.preLoginClickSelector) {
+          // Optional pre-login role tab ("Masuk Sebagai" e.g. Pancaran vs External on Reka UI tabs)
+          if (authCfg?.loginAsRole) {
+            const roleClicked = await evaluateJson<{ text?: string } | null>(
+              cdp,
+              `(() => {
+                const target = ${JSON.stringify(authCfg.loginAsRole)}.trim().toLowerCase();
+                const candidates = Array.from(document.querySelectorAll('[role="tab"], [role="radio"], button, label'));
+                const match = candidates.find(el => {
+                  const tx = (el.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+                  return tx === target;
+                }) || candidates.find(el => {
+                  const tx = (el.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+                  return tx.length > 0 && tx.length < 40 && tx.includes(target) && el.getAttribute('type') !== 'submit';
+                });
+                if (!match) return null;
+                for (const evType of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+                  match.dispatchEvent(new MouseEvent(evType, { bubbles: true, cancelable: true, view: window }));
+                }
+                return { text: (match.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 40) };
+              })()`,
+            );
+            if (roleClicked?.text) {
+              logRea('ACT', `Selected login role tab "${roleClicked.text}" using pointer+mouse sequence.`);
+              await sleep(350);
+            }
+          } else if (authCfg?.preLoginClickSelector) {
             const safePreSel = JSON.stringify(authCfg.preLoginClickSelector);
             await evaluateJson(
               cdp,
-              `(() => { const el = document.querySelector(${safePreSel}); if (el && typeof el.click === 'function') { el.click(); return true; } return false; })()`,
+              `(() => { const el = document.querySelector(${safePreSel}); if (!el) return false; for (const evType of ['pointerdown','mousedown','pointerup','mouseup','click']) { el.dispatchEvent(new MouseEvent(evType, { bubbles: true, cancelable: true, view: window })); } return true; })()`,
             );
-            await sleep(450);
+            logRea('ACT', `Clicked pre-login selector "${authCfg.preLoginClickSelector}".`);
+            await sleep(400);
           }
 
           const maskedUser = maskUsername(ephemeralUsername);
-          const uSel = authCfg?.usernameSelector || '#username, input[autocomplete="username"], input[name*="user" i], input[name*="login" i], input[type="email"], input[type="text"]:not([readonly])';
-          const pSel = authCfg?.passwordSelector || '#password, input[type="password"]';
-          const sSel = authCfg?.submitSelector || 'button[type="submit"], input[type="submit"]';
           const beforeUrl = preSnap?.finalUrl ?? loginTargetUrl;
 
-          // Strictly ONE login attempt — never retry on failure
+          // Strictly ONE login attempt using real CDP keyboard Input.insertText (Vue 3 / VeeValidate / React / HTML safe)
           loginAttempted = true;
-          const fillScript = `(() => {
-            const uEl = document.querySelector(${JSON.stringify(uSel)});
-            const pEl = document.querySelector(${JSON.stringify(pSel)});
-            if (!uEl || !pEl) return { ok: false, reason: 'missing_inputs' };
-            const setVal = (el, val) => {
-              const proto = window.HTMLInputElement && window.HTMLInputElement.prototype;
-              const desc = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : null;
-              if (desc && desc.set) desc.set.call(el, val);
-              else el.value = val;
-              el.dispatchEvent(new Event('input', { bubbles: true }));
-              el.dispatchEvent(new Event('change', { bubbles: true }));
-            };
-            uEl.focus();
-            setVal(uEl, ${JSON.stringify(ephemeralUsername)});
-            pEl.focus();
-            setVal(pEl, ${JSON.stringify(ephemeralPassword)});
-            const btn = document.querySelector(${JSON.stringify(sSel)});
-            if (btn && typeof btn.click === 'function') {
-              btn.click();
-              return { ok: true, submitted: 'button' };
+          const focusUser = await evaluateJson<boolean>(
+            cdp,
+            `(() => { const u = document.querySelector(${JSON.stringify(uSel)}); if (!u) return false; u.focus(); u.value = ''; u.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`,
+          );
+          let submitted = false;
+          if (focusUser) {
+            await cdp.send('Input.insertText', { text: ephemeralUsername });
+            await sleep(200);
+            const focusPass = await evaluateJson<boolean>(
+              cdp,
+              `(() => { const p = document.querySelector(${JSON.stringify(pSel)}); if (!p) return false; p.focus(); p.value = ''; p.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`,
+            );
+            if (focusPass) {
+              await cdp.send('Input.insertText', { text: ephemeralPassword });
+              await sleep(260);
+              const subRes = await evaluateJson<{ ok: boolean }>(
+                cdp,
+                `(() => {
+                  const btn = document.querySelector(${JSON.stringify(sSel)});
+                  if (btn && typeof btn.click === 'function') { btn.click(); return { ok: true }; }
+                  const p = document.querySelector(${JSON.stringify(pSel)});
+                  const form = p ? p.closest('form') : null;
+                  if (form && typeof form.requestSubmit === 'function') { form.requestSubmit(); return { ok: true }; }
+                  if (form && typeof form.submit === 'function') { form.submit(); return { ok: true }; }
+                  return { ok: false };
+                })()`,
+              );
+              submitted = Boolean(subRes?.ok);
             }
-            const form = pEl.closest('form');
-            if (form && typeof form.requestSubmit === 'function') {
-              form.requestSubmit();
-              return { ok: true, submitted: 'form' };
-            }
-            if (form && typeof form.submit === 'function') {
-              form.submit();
-              return { ok: true, submitted: 'form_submit' };
-            }
-            return { ok: false, reason: 'missing_submit' };
-          })()`;
-
-          const fillResult = await evaluateJson<{ ok: boolean; reason?: string }>(cdp, fillScript);
-          // Wipe ephemeral credential strings immediately after issuing the single login submit
+          }
+          // Wipe ephemeral credential strings immediately after single submit
           ephemeralUsername = '';
           ephemeralPassword = '';
 
-          if (!fillResult?.ok) {
-            authNote = `Single-attempt login form probe could not locate fields (${fillResult?.reason ?? 'error'}).`;
+          if (!submitted) {
+            authNote = `Single-attempt login form probe could not locate/submit fields.`;
+            logRea('VERIFY', 'Login form fields or submit control not found.');
           } else {
-            await sleep(1850);
-            const postSnap = await evaluateJson<DomInspectionSnapshot>(cdp, DOM_INSPECTOR_EXPR);
+            logRea('ACT', `Submitted single-attempt login via CDP keyboard Input.insertText as ${maskedUser}.`);
+            let postSnap: DomInspectionSnapshot | null = null;
+            for (let poll = 0; poll < 7 && Date.now() < totalDeadline; poll++) {
+              await sleep(poll === 0 ? 1100 : 800);
+              postSnap = await evaluateJson<DomInspectionSnapshot>(cdp, DOM_INSPECTOR_EXPR);
+              if (postSnap && ((postSnap.finalUrl !== beforeUrl && !isLoginPath(postSnap.finalPath)) || postSnap.hasAlertError)) {
+                break;
+              }
+            }
             const movedAway = Boolean(postSnap && postSnap.finalUrl !== beforeUrl && !isLoginPath(postSnap.finalPath));
             const authApi2xx = Array.from(observedApiMap.values()).some(
               (a) => /login|auth|session|me/i.test(a.path) && a.status >= 200 && a.status < 300,
@@ -862,9 +912,11 @@ async function runCdpExploration(
               (a) => /login|auth/i.test(a.path) && (a.status === 401 || a.status === 403),
             );
             authenticated = !login401 && !postSnap?.hasAlertError && (movedAway || (pwGone && (authApi2xx || currentPageMainStatus < 400)));
+            const roleSuffix = authCfg?.loginAsRole ? ` (role: ${authCfg.loginAsRole})` : '';
             authNote = authenticated
-              ? `Authenticated via single-attempt form login as ${maskedUser} (zero persistence).`
-              : `Single-attempt login rejected for ${maskedUser}; stopped fail-closed without retry.`;
+              ? `Authenticated via single-attempt CDP keyboard login as ${maskedUser}${roleSuffix} (zero persistence).`
+              : `Single-attempt login rejected for ${maskedUser}${roleSuffix}; stopped fail-closed without retry.`;
+            logRea('VERIFY', authNote);
 
             if (postSnap && authenticated) {
               enqueueRoute(postSnap.finalPath);
@@ -872,13 +924,48 @@ async function runCdpExploration(
               if (postSnap.htmlSnippet && !renderedHtmlSample) {
                 renderedHtmlSample = options.redact(postSnap.htmlSnippet.slice(0, 8000));
               }
+              // REA Phase: Expand collapsed sidebar accordions one-by-one to harvest all authenticated sub-menus
+              if (authCfg?.enableReaExploration !== false) {
+                await sleep(800);
+                const accordionMeta = await evaluateJson<{ expanded: number; links: string[] }>(
+                  cdp,
+                  `(() => {
+                    const skipRe = /keluar|logout|sign\\s*out|hapus|delete|ciutkan|toggle|tema|bahasa|profil/i;
+                    const seenTxt = new Set();
+                    const foundLinks = new Set();
+                    const harvest = () => {
+                      for (const a of document.querySelectorAll('a[href]')) {
+                        const h = a.getAttribute('href');
+                        if (h && h.startsWith('/')) foundLinks.add(h);
+                      }
+                    };
+                    harvest();
+                    const triggers = Array.from(document.querySelectorAll('aside button, nav button, [aria-expanded="false"], [data-state="closed"]'));
+                    let count = 0;
+                    for (const b of triggers) {
+                      const txt = (b.textContent || '').replace(/\\s+/g, ' ').trim();
+                      const aria = b.getAttribute('aria-label') || '';
+                      if (!txt || txt.length > 40 || skipRe.test(txt + ' ' + aria) || seenTxt.has(txt)) continue;
+                      seenTxt.add(txt);
+                      if (b.getAttribute('aria-expanded') === 'true' || b.getAttribute('data-state') === 'open') continue;
+                      try { b.click(); count += 1; harvest(); } catch {}
+                    }
+                    return { expanded: count, links: Array.from(foundLinks).slice(0, 80) };
+                  })()`,
+                  6000,
+                );
+                if (accordionMeta) {
+                  for (const lnk of accordionMeta.links) enqueueRoute(lnk);
+                  logRea('EXPLORE', `REA expanded ${accordionMeta.expanded} nav group(s), harvested ${accordionMeta.links.length} authenticated menu links.`);
+                }
+              }
             }
           }
         }
       }
     }
 
-    // Step B: Autonomous Multi-Route Exploration Queue
+    // Step B: Autonomous Multi-Route Exploration Queue (with fast Vue/Nuxt SPA router traversal when authenticated!)
     let queueIdx = 0;
     let lastOriginPath = '';
     while (queueIdx < routeQueue.length && exploredPages.length < maxPages && Date.now() < totalDeadline) {
@@ -892,23 +979,46 @@ async function runCdpExploration(
         reqRoute.includes('#') && lastOriginPath !== '' && fullTarget.split('#')[0] === lastOriginPath.split('#')[0];
 
       let loadMs = 0;
+      let navigatedViaSpaRouter = false;
       if (isSameDocHashNav) {
         currentPageApis.clear();
         currentPageConsoleErrors = 0;
         const t0 = Date.now();
         const hashPart = fullTarget.slice(fullTarget.indexOf('#'));
         await evaluateJson(cdp, `(() => { window.location.hash = ${JSON.stringify(hashPart)}; return true; })()`);
-        await sleep(650);
+        await sleep(550);
         loadMs = Date.now() - t0;
-      } else {
-        loadMs = await navigateAndSettle(fullTarget, 5500, 1050);
+      } else if (authenticated && !reqRoute.includes('#') && exploredPages.length >= 1) {
+        // Attempt in-app SPA Vue Router transition to reuse single hydrated session & avoid edge resets
+        currentPageApis.clear();
+        currentPageConsoleErrors = 0;
+        currentPageMainStatus = 200;
+        const t0 = Date.now();
+        const routerRes = await evaluateJson<{ ok: boolean; path?: string }>(
+          cdp,
+          `(() => {
+            const app = document.querySelector('#__nuxt')?.__vue_app__;
+            const r = app && app.config && app.config.globalProperties ? app.config.globalProperties.$router : null;
+            if (!r || typeof r.push !== 'function') return { ok: false };
+            try { r.push(${JSON.stringify(reqRoute)}); return { ok: true }; } catch { return { ok: false }; }
+          })()`,
+          4000,
+        );
+        if (routerRes?.ok) {
+          navigatedViaSpaRouter = true;
+          await sleep(800);
+          loadMs = Date.now() - t0;
+        }
+      }
+      if (!isSameDocHashNav && !navigatedViaSpaRouter) {
+        loadMs = await navigateAndSettle(fullTarget, 5500, 950);
         lastOriginPath = fullTarget;
       }
 
       let snap = await evaluateJson<DomInspectionSnapshot>(cdp, DOM_INSPECTOR_EXPR);
-      // Allow client-rendered SPAs (e.g. Nuxt/Vue/React) extra bounded hydration time on first load
-      for (let waitAttempt = 0; snap && snap.interactiveCount === 0 && !snap.hasCaptcha && waitAttempt < 5 && Date.now() < totalDeadline; waitAttempt++) {
-        await sleep(500);
+      const maxHydratePolls = navigatedViaSpaRouter ? 2 : 5;
+      for (let waitAttempt = 0; snap && snap.interactiveCount === 0 && !snap.hasCaptcha && waitAttempt < maxHydratePolls && Date.now() < totalDeadline; waitAttempt++) {
+        await sleep(450);
         snap = await evaluateJson<DomInspectionSnapshot>(cdp, DOM_INSPECTOR_EXPR);
       }
       if (!snap) continue;
@@ -934,6 +1044,9 @@ async function runCdpExploration(
         consoleErrors: currentPageConsoleErrors,
         loadMs: clampNum(loadMs, 0, 60_000),
       });
+      if (exploredPages.length <= 20 || gate !== 'authenticated_rendered') {
+        logRea('EXPLORE', `${reqRoute} -> ${snap.finalPath} [${gate}, ${snap.interactiveCount} ctl, ${currentPageApis.size} api, ${loadMs}ms]`);
+      }
 
       if (!renderedHtmlSample && snap.htmlSnippet) {
         renderedHtmlSample = options.redact(snap.htmlSnippet.slice(0, 8000));
@@ -948,11 +1061,11 @@ async function runCdpExploration(
             : gate === 'captcha_halted'
               ? 'Anti-bot/CAPTCHA gate detected — halted safely'
               : `Hydrated DOM rendered (${snap.interactiveCount} controls, ${snap.formsCount} forms)`;
-      addRoute('GET', reqRoute.split('#')[0] === '/' && reqRoute.includes('#') ? reqRoute : reqRoute, purposeText, gate === 'redirected_to_login' || gate === 'authenticated_rendered');
+      addRoute('GET', reqRoute, purposeText, gate === 'redirected_to_login' || gate === 'authenticated_rendered');
 
       for (const el of snap.domElements) {
         const cleanSel = truncStr(options.redact(el.rawSelector), 195);
-        if (!cleanSel || domSeen.has(cleanSel) || domElements.length >= 36) continue;
+        if (!cleanSel || domSeen.has(cleanSel) || domElements.length >= 70) continue;
         domSeen.add(cleanSel);
         domElements.push({
           tag: truncStr(el.tag, 28),
@@ -965,6 +1078,7 @@ async function runCdpExploration(
 
       if (gate === 'captcha_halted') {
         authNote = 'CAPTCHA/anti-bot gate encountered during exploration; halted safely.';
+        logRea('VERIFY', 'CAPTCHA detected mid-crawl; stopped exploration.');
         break;
       }
 
@@ -1020,7 +1134,8 @@ async function runCdpExploration(
       protectedRoutesVerifiedCount,
       authenticatedRoutesUnlockedCount,
       observedApiEndpointsCount: observedApiMap.size,
-      exploredPages: exploredPages.slice(0, 30),
+      exploredPages: exploredPages.slice(0, 80),
+      ...(reaStepsLog.length > 0 ? { reaStepsLog: reaStepsLog.slice(0, 80) } : {}),
     };
     return {
       summary,
@@ -1415,7 +1530,7 @@ async function runHttpCookieJarExploration(
       protectedRoutesVerifiedCount,
       authenticatedRoutesUnlockedCount,
       observedApiEndpointsCount: observedApiMap.size,
-      exploredPages: exploredPages.slice(0, 30),
+      exploredPages: exploredPages.slice(0, 80),
     },
     discoveredRoutes,
     domElements,
