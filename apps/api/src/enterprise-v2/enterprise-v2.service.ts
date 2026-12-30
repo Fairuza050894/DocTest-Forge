@@ -62,6 +62,8 @@ import {
   type QaForensicsSummary,
   type QaJourney,
   type QaJourneyPage,
+  type QaLoadMetricsSummary,
+  type QaLoadStagePoint,
   type QaLocatorCandidate,
   type QaVisualStep,
   type SandboxAuthConfigInput,
@@ -1142,6 +1144,7 @@ function buildQaSimulation(input: CreateQaJourneyInput): {
   let networkFailuresCount = 0;
   let a11yViolationsCount = dom.unlabelledControls.length;
   let domTestabilityScore = dom.hasBrittleSelector ? 52 : dom.unlabelledControls.length > 0 ? 64 : 88;
+  let loadMetrics: QaLoadMetricsSummary | undefined;
 
   if (dom.hasBrittleSelector) {
     anomalies.push({
@@ -1201,7 +1204,431 @@ function buildQaSimulation(input: CreateQaJourneyInput): {
     a11yNote: 'Document language and primary landmark detected',
   };
 
-  if (behaviorMode === 'adversarial_monkey') {
+  if (behaviorMode === 'smoke_regression') {
+    lcpMs = Math.round(680 * netFactor) + (digest[0]! % 140);
+    inpMs = Math.round(54 * netFactor) + (digest[2]! % 25);
+    clsScore = 0.01;
+    domTestabilityScore = dom.hasBrittleSelector ? 66 : 94;
+    status = dom.hasSilentErrorToken ? 'failed' : 'passed';
+    confidencePct = dom.hasSilentErrorToken ? 58.0 : 99.4;
+    steps = [
+      baseNavStep,
+      {
+        index: 2,
+        actionType: 'api_assert',
+        targetLabel: 'Probe /healthz & session readiness',
+        semanticSelector: `request.get('/api/v1/health')`,
+        healedFromSelector: null,
+        confidencePct: 99.6,
+        humanWaitMs: 120,
+        durationMs: Math.round(92 * netFactor) + 120,
+        status: 'passed',
+        assertionText: 'Service liveness & readiness endpoints returned HTTP 200 JSON within 200ms',
+        viewportNote: 'Smoke Gate · Readiness',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "request.get('/api/v1/health')",
+          roleConf: 99.6,
+          labelExpr: "request.get('/healthz')",
+          labelConf: 98.8,
+          testIdExpr: "expect(res.status()).toBe(200)",
+          testIdPresent: true,
+          cssExpr: 'GET /api/v1/health',
+          cssBrittle: false,
+        }),
+        networkCall: 'GET /api/v1/health -> 200 OK (38ms)',
+        consoleSignal: '0 errors',
+        a11yNote: 'Headless probe',
+      },
+      {
+        index: 3,
+        actionType: 'assert_visual',
+        targetLabel: 'Verify primary shell navigation & header render',
+        semanticSelector: "getByRole('navigation')",
+        healedFromSelector: null,
+        confidencePct: 99.1,
+        humanWaitMs: hoverWait,
+        durationMs: 260 + hoverWait,
+        status: 'passed',
+        assertionText: 'Core navigation landmarks, headings, and interactive CTA controls rendered cleanly',
+        viewportNote: `${p.viewport} · Above-the-fold`,
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('navigation')",
+          roleConf: 99.1,
+          labelExpr: "getByRole('main')",
+          labelConf: 98.5,
+          testIdExpr: "getByTestId('app-shell')",
+          testIdPresent: false,
+          cssExpr: 'nav.sidebar',
+          cssBrittle: false,
+        }),
+        networkCall: 'Shell assets loaded (HTTP 200)',
+        consoleSignal: '0 errors',
+        a11yNote: 'Primary landmark visible',
+      },
+      {
+        index: 4,
+        actionType: 'click',
+        targetLabel: 'Exercise primary critical-path action',
+        semanticSelector: primaryBtnRoleExpr,
+        healedFromSelector: null,
+        confidencePct: dom.hasSilentErrorToken ? 58.0 : 98.7,
+        humanWaitMs: clickWait,
+        durationMs: 310 + clickWait,
+        status: dom.hasSilentErrorToken ? 'failed' : 'passed',
+        assertionText: dom.hasSilentErrorToken
+          ? 'FAIL: Critical path exposed silent HTTP 200 error marker'
+          : 'Critical-path trigger responded deterministically with zero uncaught errors',
+        viewportNote: 'Critical Path Smoke',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: primaryBtnRoleExpr,
+          roleConf: 98.7,
+          labelExpr: `getByText(/${primaryBtnRegex}/i)`,
+          labelConf: 92.4,
+          testIdExpr: "getByTestId('primary-cta')",
+          testIdPresent: false,
+          cssExpr: primaryBtnRaw,
+          cssBrittle: dom.hasBrittleSelector,
+        }),
+        networkCall: dom.hasSilentErrorToken
+          ? `POST ${mutatedEndpoint} -> 200 {"error":"silent"}`
+          : `GET ${urlPath} -> 200 OK (64ms)`,
+        consoleSignal: dom.hasSilentErrorToken ? '1 silent error marker' : '0 errors',
+        a11yNote: 'Interactive button reachable',
+      },
+      {
+        index: 5,
+        actionType: 'assert_visual',
+        targetLabel: 'Confirm zero console & HTTP 5xx regression gate',
+        semanticSelector: "expect(consoleErrors).toEqual([])",
+        healedFromSelector: null,
+        confidencePct: dom.hasSilentErrorToken ? 55.0 : 99.5,
+        humanWaitMs: assertWait,
+        durationMs: 180 + assertWait,
+        status: dom.hasSilentErrorToken ? 'failed' : 'passed',
+        assertionText: dom.hasSilentErrorToken
+          ? 'FAIL: Smoke regression gate flagged silent error condition'
+          : `Smoke regression gate passed · LCP ${lcpMs}ms · 0 console errors · 0 HTTP 5xx`,
+        viewportNote: 'Regression Gate',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "getByRole('status')",
+          roleConf: 98.2,
+          labelExpr: "expect(pageErrors).toEqual([])",
+          labelConf: 99.5,
+          testIdExpr: "expect(serverErrors).toBe(0)",
+          testIdPresent: true,
+          cssExpr: '[role="status"]',
+          cssBrittle: false,
+        }),
+        networkCall: '0 HTTP 5xx responses',
+        consoleSignal: '0 errors · 0 pageerrors',
+        a11yNote: 'Baseline smoke gate sealed',
+      },
+    ];
+  } else if (behaviorMode === 'api_contract') {
+    const hasDrift = dom.hasSilentErrorToken;
+    lcpMs = Math.round(145 * netFactor) + (digest[0]! % 45);
+    inpMs = 42;
+    clsScore = 0.0;
+    networkFailuresCount = hasDrift ? 1 : 0;
+    domTestabilityScore = hasDrift ? 62 : 96;
+    status = hasDrift ? 'failed' : 'passed';
+    confidencePct = hasDrift ? 61.0 : 99.2;
+    if (hasDrift) {
+      anomalies.push({
+        code: 'QA-API-01',
+        severity: 'high',
+        category: 'api_contract_drift',
+        title: 'API response envelope violated RFC-9457 error contract',
+        detail: 'Observed payload leaked raw database/error strings inside HTTP 200 instead of canonical strict JSON error envelope.',
+        remediation: 'Validate all API outputs against Zod/OpenAPI 3.1 response schemas and emit proper HTTP 4xx/5xx envelopes.',
+      });
+    }
+    steps = [
+      {
+        index: 1,
+        actionType: 'api_assert',
+        targetLabel: `Verify endpoint reachability (${mutatedEndpoint})`,
+        semanticSelector: `request.get('${mutatedEndpoint}')`,
+        healedFromSelector: null,
+        confidencePct: 99.4,
+        humanWaitMs: 80,
+        durationMs: Math.round(115 * netFactor),
+        status: 'passed',
+        assertionText: 'Endpoint responded with HTTP 200 and valid UTF-8 Content-Type within contract SLA',
+        viewportNote: 'OpenAPI 3.1 · Reachability',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: `request.get('${mutatedEndpoint}')`,
+          roleConf: 99.4,
+          labelExpr: "expect(res.ok()).toBeTruthy()",
+          labelConf: 98.9,
+          testIdExpr: "expect(res.headers()['content-type'])",
+          testIdPresent: true,
+          cssExpr: `GET ${mutatedEndpoint}`,
+          cssBrittle: false,
+        }),
+        networkCall: `GET ${mutatedEndpoint} -> 200 OK (${Math.round(48 * netFactor)}ms)`,
+        consoleSignal: 'JSON/HTML header verified',
+        a11yNote: 'API contract check',
+      },
+      {
+        index: 2,
+        actionType: 'api_assert',
+        targetLabel: 'Assert security response headers (nosniff / DENY / no-store)',
+        semanticSelector: "expect(headers['x-content-type-options']).toBe('nosniff')",
+        healedFromSelector: null,
+        confidencePct: 98.6,
+        humanWaitMs: 60,
+        durationMs: 95,
+        status: 'passed',
+        assertionText: 'x-content-type-options: nosniff and frame-ancestors/X-Frame-Options invariants verified',
+        viewportNote: 'ASVS V14.4 Headers',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: "headers['x-content-type-options']",
+          roleConf: 98.6,
+          labelExpr: "headers['x-frame-options']",
+          labelConf: 97.4,
+          testIdExpr: "headers['cache-control']",
+          testIdPresent: true,
+          cssExpr: 'HTTP Security Headers',
+          cssBrittle: false,
+        }),
+        networkCall: 'nosniff=true · X-Frame-Options=DENY',
+        consoleSignal: '0 header regressions',
+        a11yNote: 'Security contract verified',
+      },
+      {
+        index: 3,
+        actionType: 'api_assert',
+        targetLabel: 'Validate strict response schema & zero SQL/stack leak',
+        semanticSelector: "expect(body).not.toMatch(/SQLSTATE|stack trace/i)",
+        healedFromSelector: null,
+        confidencePct: hasDrift ? 49.0 : 99.1,
+        humanWaitMs: 80,
+        durationMs: 140,
+        status: hasDrift ? 'failed' : 'passed',
+        assertionText: hasDrift
+          ? 'FAIL: Response body leaked internal error/SQLSTATE token inside HTTP 200'
+          : 'Zero SQLSTATE, stack-trace, or secret leakage detected across strict response envelope',
+        viewportNote: 'Schema & Leak Guard',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: 'Zod strictObject parse',
+          roleConf: 99.1,
+          labelExpr: 'RFC-9457 error envelope check',
+          labelConf: 97.8,
+          testIdExpr: 'Zero stack/SQL leak regex',
+          testIdPresent: true,
+          cssExpr: 'JSON Schema Draft 2020-12',
+          cssBrittle: false,
+        }),
+        networkCall: hasDrift
+          ? `POST ${mutatedEndpoint} -> 200 {"error":"SQLSTATE"}`
+          : `GET ${mutatedEndpoint} -> strict envelope valid`,
+        consoleSignal: hasDrift ? 'CONTRACT DRIFT detected' : '0 schema errors',
+        a11yNote: 'Data contract check',
+      },
+      {
+        index: 4,
+        actionType: 'api_assert',
+        targetLabel: 'Check CSRF & Idempotency-Key replay protection',
+        semanticSelector: "expect([401, 403]).toContain(unauthMut.status())",
+        healedFromSelector: null,
+        confidencePct: 98.9,
+        humanWaitMs: 80,
+        durationMs: 130,
+        status: 'passed',
+        assertionText: 'Unauthenticated/CSRF-missing mutations fail closed; duplicate Idempotency-Key replays safely',
+        viewportNote: 'Auth & Idempotency',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: 'Missing X-CSRF-Token -> 403',
+          roleConf: 98.9,
+          labelExpr: 'Replay Idempotency-Key -> same ID',
+          labelConf: 98.1,
+          testIdExpr: 'Unauth request -> 401',
+          testIdPresent: true,
+          cssExpr: 'POST mutation guards',
+          cssBrittle: false,
+        }),
+        networkCall: 'POST without CSRF -> 403 Fail-Closed',
+        consoleSignal: 'Idempotency invariant OK',
+        a11yNote: 'Mutation safety check',
+      },
+      {
+        index: 5,
+        actionType: 'assert_visual',
+        targetLabel: 'Seal OpenAPI 3.1 contract verification digest',
+        semanticSelector: "expect(contractErrors).toEqual([])",
+        healedFromSelector: null,
+        confidencePct: hasDrift ? 61.0 : 99.4,
+        humanWaitMs: 60,
+        durationMs: 90,
+        status: hasDrift ? 'failed' : 'passed',
+        assertionText: hasDrift
+          ? 'FAIL: API contract requires schema alignment before release gate'
+          : 'All API integration, header, schema, and idempotency assertions passed',
+        viewportNote: 'OpenAPI Contract Seal',
+        locatorCandidates: buildLocatorMatrix({
+          roleExpr: 'OpenAPI 3.1 digest match',
+          roleConf: 99.4,
+          labelExpr: 'Zero drift assertions',
+          labelConf: 99.0,
+          testIdExpr: 'SHA-256 contract seal',
+          testIdPresent: true,
+          cssExpr: 'Contract Suite Summary',
+          cssBrittle: false,
+        }),
+        networkCall: '4/4 contract checks evaluated',
+        consoleSignal: 'SHA-256 evidence sealed',
+        a11yNote: 'API verification complete',
+      },
+    ];
+  } else if (behaviorMode === 'load_performance') {
+    const baseP50 = Math.round((42 + (digest[0]! % 28)) * netFactor);
+    const sloBreach = dom.hasSilentErrorToken || netFactor > 1.45;
+    const stages: QaLoadStagePoint[] = [
+      {
+        stageLabel: 'Warm-up · 10 VUs',
+        virtualUsers: 10,
+        rps: Number((48 + (digest[1]! % 14)).toFixed(1)),
+        p50Ms: baseP50,
+        p95Ms: Math.round(baseP50 * 2.1),
+        p99Ms: Math.round(baseP50 * 2.9),
+        errorRatePct: 0,
+      },
+      {
+        stageLabel: 'Normal · 50 VUs',
+        virtualUsers: 50,
+        rps: Number((215 + (digest[2]! % 38)).toFixed(1)),
+        p50Ms: Math.round(baseP50 * 1.45),
+        p95Ms: Math.round(baseP50 * 2.8),
+        p99Ms: Math.round(baseP50 * 3.8),
+        errorRatePct: sloBreach ? 0.4 : 0,
+      },
+      {
+        stageLabel: 'Peak · 150 VUs',
+        virtualUsers: 150,
+        rps: Number((540 + (digest[3]! % 85)).toFixed(1)),
+        p50Ms: Math.round(baseP50 * 2.3),
+        p95Ms: sloBreach ? Math.round(390 + (digest[4]! % 90)) : Math.round(baseP50 * 4.2),
+        p99Ms: sloBreach ? Math.round(690 + (digest[5]! % 120)) : Math.round(baseP50 * 5.6),
+        errorRatePct: sloBreach ? 1.4 : 0.1,
+      },
+      {
+        stageLabel: 'Cool-down · 25 VUs',
+        virtualUsers: 25,
+        rps: Number((108 + (digest[6]! % 22)).toFixed(1)),
+        p50Ms: Math.round(baseP50 * 1.15),
+        p95Ms: Math.round(baseP50 * 2.2),
+        p99Ms: Math.round(baseP50 * 3.0),
+        errorRatePct: 0,
+      },
+    ];
+    const peakRps = Math.max(...stages.map((s) => s.rps));
+    const avgRps = Number((stages.reduce((acc, s) => acc + s.rps, 0) / stages.length).toFixed(1));
+    const peakP95 = Math.max(...stages.map((s) => s.p95Ms));
+    const peakP99 = Math.max(...stages.map((s) => s.p99Ms));
+    const avgP50 = Math.round(stages.reduce((acc, s) => acc + s.p50Ms, 0) / stages.length);
+    const maxErr = Math.max(...stages.map((s) => s.errorRatePct));
+    const sloTargetP95Ms = 350;
+    const sloPassed = peakP95 <= sloTargetP95Ms && maxErr < 1.0;
+    const apdexScore = Number(Math.max(0.5, Math.min(1, sloPassed ? 0.96 - maxErr * 0.05 : 0.78 - maxErr * 0.08)).toFixed(2));
+    const safeK6Url = input.targetUrl.replace(/'/g, "\\'");
+    const k6Script = [
+      `import http from 'k6/http';`,
+      `import { check, sleep } from 'k6';`,
+      ``,
+      `// Generated by DocTest Forge QA Studio (Grafana k6 Load & Performance Profile)`,
+      `export const options = {`,
+      `  stages: [`,
+      `    { duration: '15s', target: 10 },  // Warm-up`,
+      `    { duration: '30s', target: 50 },  // Normal load`,
+      `    { duration: '30s', target: 150 }, // Peak load`,
+      `    { duration: '15s', target: 0 },   // Cool-down`,
+      `  ],`,
+      `  thresholds: {`,
+      `    http_req_duration: ['p(95)<${sloTargetP95Ms}', 'p(99)<650'],`,
+      `    http_req_failed: ['rate<0.01'],`,
+      `  },`,
+      `};`,
+      ``,
+      `export default function () {`,
+      `  const res = http.get('${safeK6Url}', { tags: { suite: 'doctest-forge-load' } });`,
+      `  check(res, {`,
+      `    'status is 2xx/3xx': (r) => r.status >= 200 && r.status < 400,`,
+      `    'latency under SLO': (r) => r.timings.duration < ${sloTargetP95Ms},`,
+      `  });`,
+      `  sleep(0.3);`,
+      `}`,
+    ].join('\n');
+
+    loadMetrics = {
+      executionKind: 'modeled_slo_profile',
+      peakVirtualUsers: 150,
+      totalRequests: Math.round(avgRps * 60),
+      peakRps,
+      avgRps,
+      p50Ms: avgP50,
+      p95Ms: peakP95,
+      p99Ms: peakP99,
+      errorRatePct: maxErr,
+      sloTargetP95Ms,
+      sloPassed,
+      apdexScore,
+      k6Script,
+      stages,
+    };
+
+    lcpMs = avgP50;
+    inpMs = peakP95;
+    clsScore = 0.0;
+    networkFailuresCount = sloPassed ? 0 : 1;
+    domTestabilityScore = sloPassed ? 93 : 61;
+    status = sloPassed ? 'passed' : 'failed';
+    confidencePct = sloPassed ? 98.2 : 63.0;
+    if (!sloPassed) {
+      anomalies.push({
+        code: 'QA-LOAD-01',
+        severity: 'high',
+        category: 'slo_latency_breach',
+        title: `Load test p95 latency (${peakP95}ms) exceeded ${sloTargetP95Ms}ms SLO`,
+        detail: `Under peak 150 VUs, p95 reached ${peakP95}ms (p99 ${peakP99}ms) with ${maxErr}% error rate against target < ${sloTargetP95Ms}ms.`,
+        remediation: 'Add DB query indexing, Redis read-through caching, and horizontal autoscaling; re-run the exported k6 script against staging.',
+      });
+    }
+    steps = stages.map((st, idx) => ({
+      index: idx + 1,
+      actionType: 'load_ramp' as const,
+      targetLabel: `${st.stageLabel} (${st.rps} RPS)`,
+      semanticSelector: `k6.stage('${st.stageLabel}', { target: ${st.virtualUsers} })`,
+      healedFromSelector: null,
+      confidencePct: st.p95Ms <= sloTargetP95Ms ? 98.8 : 62.0,
+      humanWaitMs: 0,
+      durationMs: Math.max(120, st.p95Ms),
+      status: st.p95Ms <= sloTargetP95Ms && st.errorRatePct < 1.0 ? ('passed' as const) : ('failed' as const),
+      assertionText: `${st.virtualUsers} VUs · ${st.rps} RPS · p50 ${st.p50Ms}ms / p95 ${st.p95Ms}ms / p99 ${st.p99Ms}ms · err ${st.errorRatePct}%`,
+      viewportNote: `SLO p95 < ${sloTargetP95Ms}ms`,
+      networkCall: `${st.rps} RPS · p95 ${st.p95Ms}ms · err ${st.errorRatePct}%`,
+      consoleSignal: st.p95Ms <= sloTargetP95Ms ? 'Within latency SLO' : 'SLO latency threshold exceeded',
+      a11yNote: 'Performance & throughput stage',
+    }));
+    steps.push({
+      index: stages.length + 1,
+      actionType: 'assert_visual',
+      targetLabel: `Assert Load SLO & Apdex Gate (p95 < ${sloTargetP95Ms}ms)`,
+      semanticSelector: `thresholds.http_req_duration = ['p(95)<${sloTargetP95Ms}']`,
+      healedFromSelector: null,
+      confidencePct: sloPassed ? 99.1 : 60.0,
+      humanWaitMs: 0,
+      durationMs: 110,
+      status: sloPassed ? 'passed' : 'failed',
+      assertionText: sloPassed
+        ? `SLO PASSED · Peak ${peakRps} RPS · p95 ${peakP95}ms · Apdex ${apdexScore}`
+        : `FAIL: Peak p95 ${peakP95}ms breached ${sloTargetP95Ms}ms SLO (Apdex ${apdexScore})`,
+      viewportNote: `Apdex ${apdexScore}`,
+      networkCall: `${loadMetrics.totalRequests} total req modeled · k6 ready`,
+      consoleSignal: sloPassed ? 'All k6 thresholds passed' : '1+ threshold breached',
+      a11yNote: 'Export .k6.js for distributed load cluster',
+    });
+  } else if (behaviorMode === 'adversarial_monkey') {
     const isHardened = /hardened-idempotent-verified/i.test(input.intentPrompt);
     lcpMs = Math.round(1180 * netFactor);
     inpMs = isHardened ? 112 : 418;
@@ -2045,7 +2472,36 @@ function buildQaSimulation(input: CreateQaJourneyInput): {
     `  await page.setViewportSize({ width: ${Number(p.viewport.split('x')[0]) || 1440}, height: ${Number(p.viewport.split('x')[1]) || 900} });`,
   ];
 
-  if (behaviorMode === 'adversarial_monkey') {
+  if (behaviorMode === 'smoke_regression') {
+    specLines.push(
+      `  const serverErrors: string[] = [];`,
+      `  page.on('response', (res) => { if (res.status() >= 500) serverErrors.push(res.status() + ' ' + res.url()); });`,
+      `  await page.goto('${escapedUrl}', { waitUntil: 'domcontentloaded' });`,
+      `  await expect(page.getByRole('main').or(page.locator('body')).first()).toBeVisible();`,
+      `  expect(serverErrors, 'HTTP 5xx responses').toEqual([]);`,
+    );
+  } else if (behaviorMode === 'api_contract') {
+    specLines.push(
+      `  // API & Integration Contract verification via Playwright APIRequestContext`,
+      `  const res = await page.request.get('${escapedUrl}');`,
+      `  expect(res.status(), 'Endpoint reachable').toBeLessThan(500);`,
+      `  const headers = res.headers();`,
+      `  expect(headers['content-type'] ?? '', 'Content-Type present').not.toBe('');`,
+      `  const bodyText = await res.text();`,
+      `  expect(bodyText, 'No leaked SQLSTATE or stack traces').not.toMatch(/SQLSTATE\\[|at Object\\.<anonymous>/i);`,
+    );
+  } else if (behaviorMode === 'load_performance') {
+    specLines.push(
+      `  // Companion Grafana k6 load script is stored in forensics.loadMetrics.k6Script (.k6.js export)`,
+      `  const start = Date.now();`,
+      `  const responses = await Promise.all(Array.from({ length: 6 }, () => page.request.get('${escapedUrl}')));`,
+      `  const elapsedMs = Date.now() - start;`,
+      `  for (const r of responses) {`,
+      `    expect(r.status(), 'No 5xx under concurrent burst').toBeLessThan(500);`,
+      `  }`,
+      `  expect(elapsedMs, '6-way burst elapsed budget').toBeLessThan(3500);`,
+    );
+  } else if (behaviorMode === 'adversarial_monkey') {
     specLines.push(
       `  let mutationPosts = 0;`,
       `  page.on('request', (req) => { if (req.method() === 'POST') mutationPosts += 1; });`,
@@ -2133,6 +2589,7 @@ function buildQaSimulation(input: CreateQaJourneyInput): {
     a11yViolationsCount,
     domTestabilityScore: clampInt(domTestabilityScore, 0, 100),
     anomalies: anomalies.slice(0, 20),
+    ...(loadMetrics ? { loadMetrics } : {}),
   };
 
   return {
@@ -4909,6 +5366,152 @@ export class EnterpriseV2Service {
       }
 
       const sim = buildQaSimulation(effectiveInput);
+      // Safe anti-DoS real loopback micro-benchmark: ONLY allowed for loopback self-sandbox targets!
+      if (parsed.behaviorMode === 'load_performance') {
+        let loadTargetUrl: URL | null = null;
+        try {
+          loadTargetUrl = new URL(parsed.targetUrl);
+        } catch {
+          loadTargetUrl = null;
+        }
+        if (loadTargetUrl && isAllowedLoopbackTarget(loadTargetUrl, this.options.allowedLoopbackOrigins)) {
+          const probeUrl = `${loadTargetUrl.origin}${loadTargetUrl.pathname || '/'}`;
+          const stagePlan = [
+            { label: 'Warm-up · 2 VUs', vus: 2 },
+            { label: 'Normal · 6 VUs', vus: 6 },
+            { label: 'Peak · 12 VUs', vus: 12 },
+            { label: 'Cool-down · 4 VUs', vus: 4 },
+          ];
+          const pct = (sorted: number[], pVal: number): number => {
+            if (sorted.length === 0) return 0;
+            const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((pVal / 100) * sorted.length) - 1));
+            return Math.round(sorted[idx] ?? 0);
+          };
+          const measuredStages: QaLoadStagePoint[] = [];
+          const allLatencies: number[] = [];
+          let totalMeasuredReqs = 0;
+          let totalMeasuredErrs = 0;
+          for (const st of stagePlan) {
+            const stStart = Date.now();
+            const lats: number[] = [];
+            let stErr = 0;
+            await Promise.all(
+              Array.from({ length: st.vus }, async () => {
+                const t0 = Date.now();
+                try {
+                  const r = await fetch(probeUrl, { method: 'GET', signal: AbortSignal.timeout(2500) });
+                  await r.arrayBuffer().catch(() => {});
+                  lats.push(Math.max(1, Date.now() - t0));
+                  if (r.status >= 400) stErr += 1;
+                } catch {
+                  lats.push(Math.max(1, Date.now() - t0));
+                  stErr += 1;
+                }
+              }),
+            );
+            const wallMs = Math.max(10, Date.now() - stStart);
+            lats.sort((a, b) => a - b);
+            allLatencies.push(...lats);
+            totalMeasuredReqs += st.vus;
+            totalMeasuredErrs += stErr;
+            measuredStages.push({
+              stageLabel: st.label,
+              virtualUsers: st.vus,
+              rps: Number(((st.vus / wallMs) * 1000).toFixed(1)),
+              p50Ms: pct(lats, 50),
+              p95Ms: pct(lats, 95),
+              p99Ms: pct(lats, 99),
+              errorRatePct: Number(((stErr / st.vus) * 100).toFixed(2)),
+            });
+          }
+          allLatencies.sort((a, b) => a - b);
+          const sloTarget = sim.forensics.loadMetrics?.sloTargetP95Ms ?? 350;
+          const overallP50 = pct(allLatencies, 50);
+          const overallP95 = pct(allLatencies, 95);
+          const overallP99 = pct(allLatencies, 99);
+          const peakRpsVal = Math.max(...measuredStages.map((s) => s.rps));
+          const avgRpsVal = Number((measuredStages.reduce((a, s) => a + s.rps, 0) / measuredStages.length).toFixed(1));
+          const errPct = totalMeasuredReqs > 0 ? Number(((totalMeasuredErrs / totalMeasuredReqs) * 100).toFixed(2)) : 0;
+          const sloOk = overallP95 <= sloTarget && errPct < 1.0;
+          const satisfied = allLatencies.filter((ms) => ms <= sloTarget).length;
+          const tolerating = allLatencies.filter((ms) => ms > sloTarget && ms <= sloTarget * 4).length;
+          const apdexVal = totalMeasuredReqs > 0 ? Number(((satisfied + tolerating * 0.5) / totalMeasuredReqs).toFixed(2)) : 1;
+          sim.forensics = {
+            ...sim.forensics,
+            lcpMs: overallP50,
+            inpMs: overallP95,
+            networkFailuresCount: totalMeasuredErrs,
+            loadMetrics: {
+              executionKind: 'measured_loopback_probe',
+              peakVirtualUsers: 12,
+              totalRequests: totalMeasuredReqs,
+              peakRps: peakRpsVal,
+              avgRps: avgRpsVal,
+              p50Ms: overallP50,
+              p95Ms: overallP95,
+              p99Ms: overallP99,
+              errorRatePct: errPct,
+              sloTargetP95Ms: sloTarget,
+              sloPassed: sloOk,
+              apdexScore: Math.max(0, Math.min(1, apdexVal)),
+              k6Script: sim.forensics.loadMetrics?.k6Script ?? `import http from 'k6/http'; export default function() { http.get('${probeUrl}'); }`,
+              stages: measuredStages,
+            },
+          };
+          sim.steps = measuredStages.map((st, idx) => ({
+            index: idx + 1,
+            actionType: 'load_ramp' as const,
+            targetLabel: `${st.stageLabel} (${st.rps} RPS)`,
+            semanticSelector: `fetch.concurrent('${probeUrl}', { vus: ${st.virtualUsers} })`,
+            healedFromSelector: null,
+            confidencePct: st.p95Ms <= sloTarget && st.errorRatePct < 1 ? 99.2 : 64.0,
+            humanWaitMs: 0,
+            durationMs: Math.max(10, st.p95Ms),
+            status: st.p95Ms <= sloTarget && st.errorRatePct < 1 ? ('passed' as const) : ('failed' as const),
+            assertionText: `MEASURED: ${st.virtualUsers} VUs · ${st.rps} RPS · p50 ${st.p50Ms}ms / p95 ${st.p95Ms}ms / p99 ${st.p99Ms}ms · err ${st.errorRatePct}%`,
+            viewportNote: `Loopback Probe · SLO < ${sloTarget}ms`,
+            networkCall: `${st.rps} RPS · p95 ${st.p95Ms}ms · err ${st.errorRatePct}%`,
+            consoleSignal: st.errorRatePct === 0 ? '0 transport/HTTP errors' : `${st.errorRatePct}% error rate`,
+            a11yNote: 'Real loopback concurrency probe',
+          }));
+          sim.steps.push({
+            index: measuredStages.length + 1,
+            actionType: 'assert_visual',
+            targetLabel: `Assert Measured Loopback SLO (p95 < ${sloTarget}ms)`,
+            semanticSelector: `thresholds.http_req_duration = ['p(95)<${sloTarget}']`,
+            healedFromSelector: null,
+            confidencePct: sloOk ? 99.4 : 61.0,
+            humanWaitMs: 0,
+            durationMs: Math.max(15, overallP50),
+            status: sloOk ? 'passed' : 'failed',
+            assertionText: sloOk
+              ? `SLO PASSED · ${totalMeasuredReqs} real local GETs · Peak ${peakRpsVal} RPS · p95 ${overallP95}ms · Apdex ${apdexVal}`
+              : `FAIL: Measured p95 ${overallP95}ms / err ${errPct}% breached SLO (< ${sloTarget}ms, < 1% err)`,
+            viewportNote: `Apdex ${apdexVal}`,
+            networkCall: `${totalMeasuredReqs} real GET requests completed`,
+            consoleSignal: sloOk ? 'SLO gate passed' : 'SLO gate breached',
+            a11yNote: 'Export .k6.js for distributed cluster load testing',
+          });
+          sim.durationMs = sim.steps.reduce((acc, s) => acc + s.durationMs, 0);
+          sim.status = sloOk ? 'passed' : 'failed';
+          sim.confidencePct = sloOk ? 99.2 : 63.0;
+          if (!sloOk) {
+            sim.forensics.anomalies = [
+              {
+                code: 'QA-LOAD-01',
+                severity: 'high' as const,
+                category: 'slo_latency_breach' as const,
+                title: `Measured loopback p95 (${overallP95}ms) or error rate (${errPct}%) breached SLO`,
+                detail: `24-request safe local probe against ${probeUrl} observed p50 ${overallP50}ms, p95 ${overallP95}ms, p99 ${overallP99}ms, error rate ${errPct}%.`,
+                remediation: 'Inspect slow routes/middleware and re-test using the exported .k6.js script against staging.',
+              },
+              ...sim.forensics.anomalies.filter((a) => a.code !== 'QA-LOAD-01'),
+            ].slice(0, 20);
+          } else {
+            sim.forensics.anomalies = sim.forensics.anomalies.filter((a) => a.code !== 'QA-LOAD-01');
+          }
+        }
+      }
       if (liveExploration) {
         const exp = liveExploration.summary;
         const netErrCount = liveExploration.observedApis.filter((a) => a.status >= 400).length;

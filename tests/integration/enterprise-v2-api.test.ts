@@ -1034,4 +1034,83 @@ describe('Enterprise V2 API — Tenants, QA Studio, Brownfield, APM & Native PDF
       else process.env.CHROME_DISABLE = prev;
     }
   });
+
+  it('supports smoke_regression, api_contract, and load_performance with anti-DoS loopback guard', async () => {
+    const persona = {
+      humanLabel: 'QA Performance Engineer',
+      typingWpm: 68,
+      dwellMsMin: 300,
+      dwellMsMax: 600,
+      viewport: '1440x900',
+      locale: 'en-SG',
+      mouseJitter: 'focused',
+      networkProfile: 'fiber_apac',
+    };
+
+    const smokeRes = await fetch(`${baseUrl}/api/v1/projects/${projectAId}/qa-journeys`, {
+      method: 'POST',
+      headers: headers(adminACookie, randomUUID()),
+      body: JSON.stringify({
+        title: 'Smoke Critical Entry Check',
+        targetUrl: `${mockAuthOrigin}/`,
+        intentPrompt: 'Verify entry page loads with HTTP 200 and zero console or 5xx errors.',
+        behaviorMode: 'smoke_regression',
+        personaProfile: persona,
+      }),
+    });
+    expect(smokeRes.status).toBe(201);
+    const smoke = QaJourneySchema.parse(await smokeRes.json());
+    expect(smoke.behaviorMode).toBe('smoke_regression');
+    expect(smoke.steps.length).toBeGreaterThanOrEqual(5);
+
+    const apiRes = await fetch(`${baseUrl}/api/v1/projects/${projectAId}/qa-journeys`, {
+      method: 'POST',
+      headers: headers(adminACookie, randomUUID()),
+      body: JSON.stringify({
+        title: 'API Contract & Header Audit',
+        targetUrl: `${mockAuthOrigin}/api/data`,
+        intentPrompt: 'Validate strict JSON envelope, security headers, and zero SQLSTATE leaks.',
+        behaviorMode: 'api_contract',
+        personaProfile: persona,
+      }),
+    });
+    expect(apiRes.status).toBe(201);
+    const apiJourney = QaJourneySchema.parse(await apiRes.json());
+    expect(apiJourney.behaviorMode).toBe('api_contract');
+    expect(apiJourney.steps.some((s) => s.actionType === 'api_assert')).toBe(true);
+
+    const localLoadRes = await fetch(`${baseUrl}/api/v1/projects/${projectAId}/qa-journeys`, {
+      method: 'POST',
+      headers: headers(adminACookie, randomUUID()),
+      body: JSON.stringify({
+        title: 'Loopback Load Micro-Probe',
+        targetUrl: `${mockAuthOrigin}/`,
+        intentPrompt: 'Measure real loopback VU ramp throughput and p50/p95/p99 latencies.',
+        behaviorMode: 'load_performance',
+        personaProfile: persona,
+      }),
+    });
+    expect(localLoadRes.status).toBe(201);
+    const localLoad = QaJourneySchema.parse(await localLoadRes.json());
+    expect(localLoad.behaviorMode).toBe('load_performance');
+    expect(localLoad.forensics?.loadMetrics?.executionKind).toBe('measured_loopback_probe');
+    expect(localLoad.forensics?.loadMetrics?.stages.length).toBeGreaterThanOrEqual(4);
+    expect(localLoad.forensics?.loadMetrics?.k6Script).toContain('http_req_duration');
+
+    const extLoadRes = await fetch(`${baseUrl}/api/v1/projects/${projectAId}/qa-journeys`, {
+      method: 'POST',
+      headers: headers(adminACookie, randomUUID()),
+      body: JSON.stringify({
+        title: 'External Modeled Load Profile',
+        targetUrl: 'https://load-target.example.com/api/v1/health',
+        intentPrompt: 'Generate modeled k6 SLO load profile without flooding external host.',
+        behaviorMode: 'load_performance',
+        personaProfile: persona,
+      }),
+    });
+    expect(extLoadRes.status).toBe(201);
+    const extLoad = QaJourneySchema.parse(await extLoadRes.json());
+    expect(extLoad.forensics?.loadMetrics?.executionKind).toBe('modeled_slo_profile');
+    expect(extLoad.forensics?.loadMetrics?.stages.length).toBe(4);
+  });
 });

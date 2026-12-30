@@ -3966,10 +3966,10 @@ components:
       enum: [passed, healed, failed]
     QaStepActionType:
       type: string
-      enum: [navigate, hover, click, type_human, wait_dwell, assert_visual, double_click_race, keyboard_tab, paste_boundary, back_nav_probe, network_throttle]
+      enum: [navigate, hover, click, type_human, wait_dwell, assert_visual, double_click_race, keyboard_tab, paste_boundary, back_nav_probe, network_throttle, api_assert, load_ramp]
     QaBehaviorMode:
       type: string
-      enum: [standard_journey, adversarial_monkey, accessibility_keyboard, slow_network_chaos, exploratory_crawler]
+      enum: [smoke_regression, standard_journey, api_contract, load_performance, adversarial_monkey, accessibility_keyboard, slow_network_chaos, exploratory_crawler]
     QaLocatorStrategy:
       type: string
       enum: [aria_role, label_text, test_id, css_xpath]
@@ -3995,7 +3995,7 @@ components:
           $ref: '#/components/schemas/QaLocatorStatus'
     QaAnomalyCategory:
       type: string
-      enum: [race_condition, missing_idempotency, unhandled_exception, a11y_violation, brittle_dom, silent_200_error]
+      enum: [race_condition, missing_idempotency, unhandled_exception, a11y_violation, brittle_dom, silent_200_error, slo_latency_breach, api_contract_drift]
     QaAnomalySeverity:
       type: string
       enum: [critical, high, medium, low]
@@ -4199,6 +4199,101 @@ components:
             $ref: '#/components/schemas/QaAnomalyFinding'
         exploration:
           $ref: '#/components/schemas/AuthExplorationSummary'
+        loadMetrics:
+          $ref: '#/components/schemas/QaLoadMetricsSummary'
+    QaLoadStagePoint:
+      type: object
+      additionalProperties: false
+      required: [stageLabel, virtualUsers, rps, p50Ms, p95Ms, p99Ms, errorRatePct]
+      properties:
+        stageLabel:
+          type: string
+          minLength: 1
+          maxLength: 60
+        virtualUsers:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        rps:
+          type: number
+          minimum: 0
+          maximum: 100000
+        p50Ms:
+          type: integer
+          minimum: 0
+          maximum: 120000
+        p95Ms:
+          type: integer
+          minimum: 0
+          maximum: 120000
+        p99Ms:
+          type: integer
+          minimum: 0
+          maximum: 120000
+        errorRatePct:
+          type: number
+          minimum: 0
+          maximum: 100
+    QaLoadMetricsSummary:
+      type: object
+      additionalProperties: false
+      required: [executionKind, peakVirtualUsers, totalRequests, peakRps, avgRps, p50Ms, p95Ms, p99Ms, errorRatePct, sloTargetP95Ms, sloPassed, apdexScore, k6Script, stages]
+      properties:
+        executionKind:
+          type: string
+          enum: [measured_loopback_probe, modeled_slo_profile]
+        peakVirtualUsers:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        totalRequests:
+          type: integer
+          minimum: 1
+          maximum: 10000000
+        peakRps:
+          type: number
+          minimum: 0
+          maximum: 100000
+        avgRps:
+          type: number
+          minimum: 0
+          maximum: 100000
+        p50Ms:
+          type: integer
+          minimum: 0
+          maximum: 120000
+        p95Ms:
+          type: integer
+          minimum: 0
+          maximum: 120000
+        p99Ms:
+          type: integer
+          minimum: 0
+          maximum: 120000
+        errorRatePct:
+          type: number
+          minimum: 0
+          maximum: 100
+        sloTargetP95Ms:
+          type: integer
+          minimum: 1
+          maximum: 120000
+        sloPassed:
+          type: boolean
+        apdexScore:
+          type: number
+          minimum: 0
+          maximum: 1
+        k6Script:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        stages:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/QaLoadStagePoint'
     EscalateQaJourneyInput:
       type: object
       additionalProperties: false

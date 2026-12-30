@@ -64,16 +64,21 @@ function qaActionLabel(act) {
     paste_boundary: 'PASTE',
     back_nav_probe: 'BACK',
     network_throttle: '4G',
+    api_assert: 'API',
+    load_ramp: 'LOAD',
   };
   return map[act] || String(act || 'STEP').slice(0, 4).toUpperCase();
 }
 
 const QA_BEHAVIOR_MODES = [
-  { key: 'standard_journey', code: 'STD', labelKey: 'qa.modeStandard', badgeCls: 'badge-info' },
-  { key: 'adversarial_monkey', code: 'RACE', labelKey: 'qa.modeMonkey', badgeCls: 'badge-err' },
-  { key: 'accessibility_keyboard', code: 'WCAG', labelKey: 'qa.modeA11y', badgeCls: 'badge-gold' },
+  { key: 'smoke_regression', code: 'SMOKE', labelKey: 'qa.modeSmoke', badgeCls: 'badge-ok' },
+  { key: 'standard_journey', code: 'E2E', labelKey: 'qa.modeStandard', badgeCls: 'badge-info' },
+  { key: 'api_contract', code: 'API', labelKey: 'qa.modeApi', badgeCls: 'badge-info' },
+  { key: 'load_performance', code: 'LOAD', labelKey: 'qa.modeLoad', badgeCls: 'badge-gold' },
+  { key: 'adversarial_monkey', code: 'STRESS', labelKey: 'qa.modeMonkey', badgeCls: 'badge-err' },
   { key: 'slow_network_chaos', code: '4G', labelKey: 'qa.modeSlow4g', badgeCls: 'badge-warn' },
-  { key: 'exploratory_crawler', code: 'DOM', labelKey: 'qa.modeExplorer', badgeCls: 'badge-slate' },
+  { key: 'accessibility_keyboard', code: 'WCAG', labelKey: 'qa.modeA11y', badgeCls: 'badge-gold' },
+  { key: 'exploratory_crawler', code: 'CRAWL', labelKey: 'qa.modeExplorer', badgeCls: 'badge-slate' },
 ];
 
 const QA_CASE_PRESETS = {
@@ -325,6 +330,26 @@ function renderQaReplaySvgOverlay(activeStep) {
       '<text x="213" y="30" text-anchor="middle" font-size="8.5" font-family="ui-monospace,monospace" font-weight="700" fill="var(--warn-text)">BOUNDARY PASTE</text>' +
     '</svg>';
   }
+  if (act === 'load_ramp') {
+    return '<svg class="qa-svg-overlay" viewBox="0 0 280 120" preserveAspectRatio="none" aria-hidden="true">' +
+      '<rect x="26" y="78" width="42" height="24" rx="2" fill="var(--accent-soft)" stroke="var(--accent-border)"/>' +
+      '<rect x="82" y="56" width="42" height="46" rx="2" fill="var(--accent-soft)" stroke="var(--accent-border)"/>' +
+      '<rect x="138" y="24" width="42" height="78" rx="2" fill="var(--gold-soft)" stroke="var(--gold-border)"/>' +
+      '<rect x="194" y="64" width="42" height="38" rx="2" fill="var(--accent-soft)" stroke="var(--accent-border)"/>' +
+      '<line x1="16" y1="36" x2="260" y2="36" stroke="var(--ok-bar)" stroke-width="1.2" stroke-dasharray="4 3"/>' +
+      '<rect x="176" y="10" width="90" height="17" rx="3" fill="var(--info-bg)" stroke="var(--info-border)"/>' +
+      '<text x="221" y="22" text-anchor="middle" font-size="8.5" font-family="ui-monospace,monospace" font-weight="700" fill="var(--info-text)">VU RAMP · k6</text>' +
+    '</svg>';
+  }
+  if (act === 'api_assert') {
+    return '<svg class="qa-svg-overlay" viewBox="0 0 280 120" preserveAspectRatio="none" aria-hidden="true">' +
+      '<rect x="14" y="22" width="76" height="24" rx="4" fill="var(--info-bg)" stroke="var(--info-border)"/>' +
+      '<text x="52" y="37" text-anchor="middle" font-size="8.5" font-family="ui-monospace,monospace" font-weight="700" fill="var(--info-text)">REQ JSON</text>' +
+      '<line x1="90" y1="34" x2="178" y2="34" stroke="var(--accent-bright)" stroke-width="1.6" stroke-dasharray="4 3"/>' +
+      '<rect x="180" y="22" width="84" height="24" rx="4" fill="var(--ok-bg)" stroke="var(--ok-border)"/>' +
+      '<text x="222" y="37" text-anchor="middle" font-size="8.5" font-family="ui-monospace,monospace" font-weight="700" fill="var(--ok-text)">200 SCHEMA</text>' +
+    '</svg>';
+  }
   return '<svg class="qa-svg-overlay" viewBox="0 0 280 120" preserveAspectRatio="none" aria-hidden="true">' +
     '<path d="M18,18 C64,26 96,60 144,74" fill="none" stroke="var(--accent-bright)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.72"/>' +
     '<circle cx="52" cy="30" r="2" fill="var(--accent-bright)" opacity="0.65"/>' +
@@ -355,6 +380,8 @@ function qaHumanActionVerb(act) {
         paste_boundary: 'Tempel Teks',
         back_nav_probe: 'Tombol Kembali',
         network_throttle: 'Simulasi 4G',
+        api_assert: 'Asersi API',
+        load_ramp: 'Beban VU (k6)',
       }
     : {
         navigate: 'Open Page',
@@ -368,6 +395,8 @@ function qaHumanActionVerb(act) {
         paste_boundary: 'Paste Test',
         back_nav_probe: 'Browser Back',
         network_throttle: 'Slow 4G',
+        api_assert: 'API Assert',
+        load_ramp: 'Load Ramp (k6)',
       };
   return map[act] || humanizeEnum(act || 'step');
 }
@@ -382,7 +411,171 @@ function qaHumanResultBadge(st, healedCount) {
   return '<span class="badge badge-ok">✓ ' + esc(state.lang === 'id' ? 'Lulus' : 'Passed') + '</span>';
 }
 
-/* ==================== 05 · QA BEHAVIOR STUDIO (TESTACCINO-SIMPLE) ==================== */
+function renderQaLoadChartSvg(lm, revealedCount, darkTheme) {
+  const stages = lm && Array.isArray(lm.stages) ? lm.stages : [];
+  if (stages.length === 0) return '';
+  const shown = revealedCount === null || revealedCount === undefined ? stages.length : Math.max(0, Math.min(stages.length, revealedCount));
+  const w = 520;
+  const h = 152;
+  const padL = 42;
+  const padR = 40;
+  const padT = 18;
+  const padB = 28;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const maxVu = Math.max(10, ...stages.map(function (s) { return Number(s.virtualUsers || 1); }));
+  const sloMs = Number(lm.sloTargetP95Ms || 350);
+  const maxMs = Math.max(sloMs * 1.25, 100, ...stages.map(function (s) { return Number(s.p95Ms || 0); }));
+  const slotW = plotW / stages.length;
+  const barW = Math.min(54, slotW * 0.52);
+  const bg = darkTheme ? '#0B1220' : 'var(--bg-surface)';
+  const gridCol = darkTheme ? '#1E293B' : 'var(--border)';
+  const lblCol = darkTheme ? '#94A3B8' : 'var(--text-muted)';
+  const barFill = darkTheme ? 'rgba(37, 99, 235, 0.35)' : 'var(--accent-soft)';
+  const barStroke = darkTheme ? '#3B82F6' : 'var(--accent)';
+  const lineCol = darkTheme ? '#38BDF8' : '#0F3D7A';
+  const sloY = padT + plotH - (sloMs / maxMs) * plotH;
+
+  let bars = '';
+  const pts = [];
+  let labels = '';
+  stages.forEach(function (st, idx) {
+    const cx = padL + idx * slotW + slotW / 2;
+    const shortLbl = String(st.stageLabel || ('S' + (idx + 1))).split('·')[0].trim();
+    labels += '<text x="' + cx.toFixed(1) + '" y="' + (h - 9) + '" text-anchor="middle" font-size="9.5" fill="' + lblCol + '">' + esc(shortLbl) + ' (' + esc(st.virtualUsers) + ' VU)</text>';
+    if (idx < shown) {
+      const bh = Math.max(4, (Number(st.virtualUsers || 1) / maxVu) * plotH);
+      const by = padT + plotH - bh;
+      const py = padT + plotH - (Number(st.p95Ms || 0) / maxMs) * plotH;
+      const isHot = Number(st.p95Ms || 0) > sloMs;
+      bars += '<rect x="' + (cx - barW / 2).toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + (isHot ? 'rgba(239,68,68,0.32)' : barFill) + '" stroke="' + (isHot ? '#EF4444' : barStroke) + '" stroke-width="1"/>';
+      pts.push({ x: cx, y: py, ms: st.p95Ms, rps: st.rps, isHot: isHot });
+    }
+  });
+  let poly = '';
+  if (pts.length >= 2) {
+    poly = '<polyline points="' + pts.map(function (pt) { return pt.x.toFixed(1) + ',' + pt.y.toFixed(1); }).join(' ') + '" fill="none" stroke="' + lineCol + '" stroke-width="2" stroke-linejoin="round"/>';
+  }
+  const dots = pts.map(function (pt) {
+    return '<circle cx="' + pt.x.toFixed(1) + '" cy="' + pt.y.toFixed(1) + '" r="3.5" fill="' + (pt.isHot ? '#EF4444' : lineCol) + '" stroke="' + bg + '" stroke-width="1.2"/>' +
+      '<text x="' + pt.x.toFixed(1) + '" y="' + Math.max(11, pt.y - 7).toFixed(1) + '" text-anchor="middle" font-family="ui-monospace,monospace" font-size="9" font-weight="700" fill="' + (pt.isHot ? '#EF4444' : (darkTheme ? '#E2E8F0' : 'var(--text-primary)')) + '">' + esc(pt.ms) + 'ms</text>';
+  }).join('');
+
+  return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="100%" style="display:block;background:' + bg + ';border-radius:6px;border:1px solid ' + gridCol + ';" role="img" aria-label="Load test VU ramp and p95 latency chart">' +
+    '<line x1="' + padL + '" y1="' + padT + '" x2="' + (w - padR) + '" y2="' + padT + '" stroke="' + gridCol + '" stroke-width="0.8"/>' +
+    '<line x1="' + padL + '" y1="' + (padT + plotH / 2).toFixed(1) + '" x2="' + (w - padR) + '" y2="' + (padT + plotH / 2).toFixed(1) + '" stroke="' + gridCol + '" stroke-width="0.8"/>' +
+    '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (w - padR) + '" y2="' + (padT + plotH) + '" stroke="' + gridCol + '" stroke-width="1"/>' +
+    '<line x1="' + padL + '" y1="' + sloY.toFixed(1) + '" x2="' + (w - padR) + '" y2="' + sloY.toFixed(1) + '" stroke="#10B981" stroke-width="1.1" stroke-dasharray="4 3"/>' +
+    '<text x="' + (w - padR + 4) + '" y="' + (sloY + 3).toFixed(1) + '" font-family="ui-monospace,monospace" font-size="8.5" fill="#10B981">SLO</text>' +
+    '<text x="' + (padL - 5) + '" y="' + (padT + 4) + '" text-anchor="end" font-family="ui-monospace,monospace" font-size="8.5" fill="' + lblCol + '">' + esc(maxVu) + 'u</text>' +
+    '<text x="' + (padL - 5) + '" y="' + (padT + plotH) + '" text-anchor="end" font-family="ui-monospace,monospace" font-size="8.5" fill="' + lblCol + '">0</text>' +
+    bars + poly + dots + labels +
+  '</svg>';
+}
+
+function renderQaLiveStreamTheater(activeJourney) {
+  const ls = state.qaLiveStream;
+  if (!ls || !ls.open) return '';
+  const modeMeta = qaModeMeta(ls.behaviorMode || 'standard_journey');
+  const totalSteps = Math.max(1, Number(ls.totalSteps || 5));
+  const curIdx = Math.max(0, Math.min(totalSteps, Number(ls.currentStep || 0)));
+  const pct = ls.sealed ? 100 : Math.min(98, Math.round((curIdx / totalSteps) * 100));
+  const dotCls = ls.error ? 'err' : ls.sealed ? 'sealed' : 'active';
+  const barCls = ls.error ? 'err' : ls.sealed ? 'ok' : '';
+  const statusLbl = ls.error ? 'FAILED' : ls.sealed ? 'STREAM SEALED' : 'LIVE STREAM';
+  const elapsedSec = ((Number(ls.elapsedMs || 0)) / 1000).toFixed(1) + 's';
+  const curStep = ls.activeStep || null;
+  const isLoad = ls.behaviorMode === 'load_performance';
+  const lm = ls.loadMetrics || null;
+  const stagesCount = lm && Array.isArray(lm.stages) ? lm.stages.length : 0;
+  const activeStageIdx = stagesCount > 0 ? Math.max(0, Math.min(stagesCount - 1, curIdx - 1)) : 0;
+  const activeStage = stagesCount > 0 ? lm.stages[activeStageIdx] : null;
+  const revealedLoadStages = ls.sealed ? stagesCount : Math.min(stagesCount, curIdx);
+
+  const focusSpots = [
+    { l: '6%', t: '12%', w: '88%', h: '20%' },
+    { l: '6%', t: '40%', w: '28%', h: '48%' },
+    { l: '38%', t: '40%', w: '56%', h: '26%' },
+    { l: '38%', t: '70%', w: '32%', h: '20%' },
+    { l: '72%', t: '70%', w: '22%', h: '20%' },
+  ];
+  const sp = focusSpots[(curIdx > 0 ? curIdx - 1 : 0) % focusSpots.length];
+  const fTone = curStep && curStep.status === 'failed' ? 'err' : (curStep && (curStep.status === 'healed' || curStep.healedFromSelector) ? 'warn' : (ls.sealed ? 'ok' : ''));
+  const cursorLeft = (parseFloat(sp.l) + parseFloat(sp.w) * 0.68).toFixed(1) + '%';
+  const cursorTop = (parseFloat(sp.t) + parseFloat(sp.h) * 0.56).toFixed(1) + '%';
+
+  let stageHtml = '';
+  if (isLoad && lm) {
+    stageHtml =
+      renderQaLoadChartSvg(lm, revealedLoadStages, true) +
+      '<div class="qa-live-kpis">' +
+        '<div class="qa-live-kpi"><div class="qa-live-kpi-lbl">Virtual Users</div><div class="qa-live-kpi-val tnum">' + esc(activeStage ? activeStage.virtualUsers : lm.peakVirtualUsers) + ' VU</div></div>' +
+        '<div class="qa-live-kpi"><div class="qa-live-kpi-lbl">Throughput</div><div class="qa-live-kpi-val tnum">' + esc(activeStage ? activeStage.rps : lm.peakRps) + ' RPS</div></div>' +
+        '<div class="qa-live-kpi"><div class="qa-live-kpi-lbl">p95 / p99</div><div class="qa-live-kpi-val tnum">' + esc(activeStage ? (activeStage.p95Ms + ' / ' + activeStage.p99Ms + 'ms') : (lm.p95Ms + ' / ' + lm.p99Ms + 'ms')) + '</div></div>' +
+        '<div class="qa-live-kpi"><div class="qa-live-kpi-lbl">Error Rate</div><div class="qa-live-kpi-val tnum" style="color:' + ((activeStage ? activeStage.errorRatePct : lm.errorRatePct) > 0.5 ? '#FCA5A5' : '#6EE7B7') + ';">' + esc(activeStage ? activeStage.errorRatePct : lm.errorRatePct) + '%</div></div>' +
+      '</div>';
+  } else {
+    stageHtml =
+      '<div class="qa-live-viewport">' +
+        '<div class="qa-live-chrome">' +
+          '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+            '<span class="qa-live-dots"><span></span><span></span><span></span></span>' +
+            '<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px;">' + esc(ls.targetUrl || 'http://127.0.0.1:3001') + '</span>' +
+          '</div>' +
+          '<span>' + esc(curStep ? qaActionLabel(curStep.actionType) : (ls.running ? 'INIT' : 'READY')) + '</span>' +
+        '</div>' +
+        '<div class="qa-live-canvas">' +
+          '<div class="qa-live-wf-row"><div class="qa-live-wf-block"></div><div class="qa-live-wf-block"></div><div class="qa-live-wf-block"></div></div>' +
+          '<div class="qa-live-wf-main">' +
+            '<div class="qa-live-wf-line" style="width:48%;"></div>' +
+            '<div class="qa-live-wf-line" style="width:78%;"></div>' +
+            '<div class="qa-live-wf-line" style="width:62%;"></div>' +
+            '<div style="font-family:var(--font-mono);font-size:10.5px;color:#93C5FD;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(curStep ? curStep.targetLabel : (ls.phaseText || 'Preparing isolated execution session…')) + '</div>' +
+          '</div>' +
+          '<div class="qa-live-focus ' + fTone + '" style="left:' + sp.l + ';top:' + sp.t + ';width:' + sp.w + ';height:' + sp.h + ';"></div>' +
+          '<div class="qa-live-cursor" style="left:' + cursorLeft + ';top:' + cursorTop + ';"></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="qa-live-assert">' +
+        '<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;">' + esc(curStep ? curStep.assertionText : (ls.digest ? ('Sealed SHA-256: ' + shortHash(ls.digest, 18) + '…') : (ls.phaseText || 'Dispatching checks against target…'))) + '</span>' +
+        '<span class="qa-live-pill">' + esc(curStep ? (Math.round(Number(curStep.confidencePct || 98)) + '%') : (ls.sealed ? 'SEALED' : 'LIVE')) + '</span>' +
+      '</div>';
+  }
+
+  const logRows = (ls.logs || []).slice(-18).map(function (entry) {
+    return '<div class="qa-live-log-row">' +
+      '<span class="qa-live-log-ts">' + esc(entry.ts) + '</span>' +
+      '<span class="qa-live-log-tag ' + esc(entry.lvl || '') + '">' + esc(entry.tag) + '</span>' +
+      '<span>' + esc(entry.msg) + '</span>' +
+    '</div>';
+  }).join('');
+
+  const replayId = ls.journeyId || (activeJourney ? activeJourney.id : '');
+  return '<div class="qa-live-theater" role="region" aria-label="Live QA Execution Stream">' +
+    '<div class="qa-live-head">' +
+      '<div class="qa-live-head-left">' +
+        '<span class="qa-live-dot ' + dotCls + '"></span>' +
+        '<span class="qa-live-status-lbl">' + esc(statusLbl) + '</span>' +
+        '<span class="qa-live-pill accent">' + esc(modeMeta.code) + '</span>' +
+        (ls.suiteLabel ? '<span class="qa-live-pill">' + esc(ls.suiteLabel) + '</span>' : '') +
+        '<span class="qa-live-title">' + esc(ls.title || 'Live Automation Run') + '</span>' +
+      '</div>' +
+      '<div class="qa-live-head-right">' +
+        '<span class="qa-live-pill tnum">' + esc(elapsedSec) + '</span>' +
+        '<span class="qa-live-pill tnum">' + esc(curIdx + ' / ' + totalSteps) + '</span>' +
+        (ls.sealed && replayId ? '<button type="button" class="qa-live-btn" data-action="qa-replay-live" data-id="' + esc(replayId) + '">▶ Replay</button>' : '') +
+        '<button type="button" class="qa-live-btn" data-action="qa-close-live">Close</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="qa-live-bar"><div class="qa-live-bar-fill ' + barCls + '" style="width:' + pct + '%;"></div></div>' +
+    '<div class="qa-live-grid">' +
+      '<div class="qa-live-stage">' + stageHtml + '</div>' +
+      '<div class="qa-live-log" id="qa-live-log-body">' + (logRows || '<div class="qa-live-log-row"><span class="qa-live-log-ts">--:--</span><span class="qa-live-log-tag">INIT</span><span>Streaming telemetry ready…</span></div>') + '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+/* ==================== 05 · QA BEHAVIOR STUDIO (FULL 8-TYPE MATRIX + LIVE STREAM) ==================== */
 
 function renderQaStudio() {
   const canRun = can('execution:run');
@@ -542,21 +735,23 @@ function renderQaStudio() {
         '</div>' +
         '<div class="dtf-compact-actions">' +
           '<button type="button" class="btn btn-sm" data-action="download-qa-full-suite" title="Download combined Playwright suite">' + icon('download', 12) + ' ' + esc(isId ? 'Unduh Suite (.spec.ts)' : 'Export Suite') + '</button>' +
-          '<button type="button" class="btn btn-sm" data-action="qa-run-full-suite"' + (canRun && !state.qaRunning ? '' : ' disabled') + '>' + icon(state.qaSuiteProgress ? 'refresh' : 'zap', 12, state.qaSuiteProgress ? 'spin' : '') + ' ' + esc(state.qaSuiteProgress ? (state.qaSuiteProgress.step + '/' + state.qaSuiteProgress.total + ' ' + state.qaSuiteProgress.label) : (isId ? 'Jalankan Suite 4-Mode' : 'Run Full 4-Mode Suite')) + '</button>' +
+          '<button type="button" class="btn btn-sm" data-action="qa-run-full-suite"' + (canRun && !state.qaRunning ? '' : ' disabled') + '>' + icon(state.qaSuiteProgress && !state.qaSuiteProgress.done ? 'refresh' : 'zap', 12, state.qaSuiteProgress && !state.qaSuiteProgress.done ? 'spin' : '') + ' ' + esc(state.qaSuiteProgress && !state.qaSuiteProgress.done ? (state.qaSuiteProgress.current + '/' + state.qaSuiteProgress.total + ' ' + state.qaSuiteProgress.label) : (isId ? 'Jalankan Suite 6-Jenis' : 'Run Full 6-Type Suite')) + '</button>' +
           '<button type="button" class="btn btn-sm btn-primary" data-action="qa-toggle-composer"' + (canRun ? '' : ' disabled') + '>' + icon('plus', 12) + ' ' + esc(isId ? 'Buat Tes Baru' : 'New Test') + '</button>' +
         '</div>' +
       '</div>'
     : composerPanel;
 
-  const qaSuiteProgHtml = state.qaSuiteProgress
+  const qaSuiteProgHtml = state.qaSuiteProgress && !state.qaSuiteProgress.done
     ? '<div class="qa-suite-progress" role="status">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;">' +
-          '<strong>' + icon('refresh', 13, 'spin') + ' ' + esc(isId ? 'Menjalankan Full Automation Suite: ' : 'Running Full 4-Mode Automation Suite: ') + esc(state.qaSuiteProgress.label) + '</strong>' +
-          '<span class="mono tnum">' + esc(state.qaSuiteProgress.step) + ' / ' + esc(state.qaSuiteProgress.total) + '</span>' +
+          '<strong>' + icon('refresh', 13, 'spin') + ' ' + esc(isId ? 'Menjalankan Full 6-Type QA Suite: ' : 'Running Full 6-Type QA Automation Suite: ') + esc(state.qaSuiteProgress.label) + '</strong>' +
+          '<span class="mono tnum">' + esc(state.qaSuiteProgress.current) + ' / ' + esc(state.qaSuiteProgress.total) + '</span>' +
         '</div>' +
-        '<div class="meter-track" style="height:6px;margin:6px 0 0;"><div class="meter-fill" style="width:' + Math.round((state.qaSuiteProgress.step / Math.max(1, state.qaSuiteProgress.total)) * 100) + '%;"></div></div>' +
+        '<div class="meter-track" style="height:6px;margin:6px 0 0;"><div class="meter-fill" style="width:' + Math.round((state.qaSuiteProgress.current / Math.max(1, state.qaSuiteProgress.total)) * 100) + '%;"></div></div>' +
       '</div>'
     : '';
+
+  const qaLiveHtml = renderQaLiveStreamTheater(activeJourney);
 
   const qaPassedRuns = journeys.filter(function (j) { return j.status !== 'failed'; }).length;
   const qaPassRate = journeys.length > 0 ? Math.round((qaPassedRuns / journeys.length) * 100) : 0;
@@ -572,7 +767,23 @@ function renderQaStudio() {
       '<div class="kpi-card kpi-compact ' + (qaBugsSum > 0 ? 'kpi-err' : 'kpi-ok') + '"><div class="kpi-label">' + esc(isId ? 'Bug / Anomali' : 'Bugs Caught') + '</div><div class="kpi-value tnum ' + (qaBugsSum > 0 ? 'kpi-err-text' : 'kpi-ok-text') + '">' + qaBugsSum + '</div><div class="kpi-sub">' + esc(isId ? 'Siap eskalasi ke Red Team' : 'Ready to escalate to RT') + '</div></div>' +
     '</div>';
 
-  const qaRunsPg = paginateItems('qa_runs', journeys, 5, function (j, q) {
+  const qaModeFilter = state.qaModeFilter || 'all';
+  const filteredJourneys = qaModeFilter === 'all'
+    ? journeys
+    : journeys.filter(function (j) { return (j.behaviorMode || 'standard_journey') === qaModeFilter; });
+  const qaTypeStrip =
+    '<div class="qa-type-strip" role="group" aria-label="Filter QA automation types">' +
+      '<button type="button" class="qa-type-chip' + (qaModeFilter === 'all' ? ' active' : '') + '" data-action="qa-filter-mode" data-mode="all">' +
+        '<span>' + esc(isId ? 'Semua Jenis' : 'All Types') + '</span><span class="qa-chip-cnt">' + journeys.length + '</span>' +
+      '</button>' +
+      QA_BEHAVIOR_MODES.map(function (m) {
+        const cnt = journeys.filter(function (j) { return (j.behaviorMode || 'standard_journey') === m.key; }).length;
+        return '<button type="button" class="qa-type-chip' + (qaModeFilter === m.key ? ' active' : '') + '" data-action="qa-filter-mode" data-mode="' + esc(m.key) + '">' +
+          '<span>' + esc(m.code) + '</span><span class="qa-chip-cnt">' + cnt + '</span>' +
+        '</button>';
+      }).join('') +
+    '</div>';
+  const qaRunsPg = paginateItems('qa_runs', filteredJourneys, 5, function (j, q) {
     return (j.title + ' ' + j.targetUrl + ' ' + (j.behaviorMode || '') + ' ' + j.status).toLowerCase().indexOf(q) !== -1;
   });
   const journeyStrip =
@@ -580,10 +791,11 @@ function renderQaStudio() {
       '<div class="dtf-table-toolbar">' +
         '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
           '<h2 class="panel-title" style="margin:0;">' + icon('activity', 14) + ' ' + esc(isId ? 'Riwayat Pengujian' : 'Test Runs') + '</h2>' +
-          '<span class="badge badge-slate mono tnum">' + journeys.length + '</span>' +
+          '<span class="badge badge-slate mono tnum">' + filteredJourneys.length + ' / ' + journeys.length + '</span>' +
         '</div>' +
         renderPagerSearch('qa_runs', qaRunsPg.search, isId ? 'Cari pengujian…' : 'Filter tests…') +
       '</div>' +
+      qaTypeStrip +
       '<div class="table-wrap"><table class="data-table"><thead><tr>' +
         '<th>' + esc(isId ? 'Skenario & Website' : 'Test Scenario & URL') + '</th>' +
         '<th>' + esc(isId ? 'Gaya Uji' : 'Test Style') + '</th>' +
@@ -645,6 +857,8 @@ function renderQaStudio() {
         '<div class="qa-mini-stat"><span>' + esc(isId ? 'Kecepatan' : 'Load Speed') + '</span><strong class="mono tnum">' + esc(lcpHuman) + '</strong></div>' +
         '<div class="qa-mini-stat"><span>' + esc(isId ? 'Auto-Healed' : 'Auto-Healed') + '</span><strong class="mono tnum">' + healedTotal + '</strong></div>' +
         '<div class="qa-mini-stat"><span>' + esc(isId ? 'Bug' : 'Bugs') + '</span><strong class="mono tnum" style="color:' + (anomalies.length > 0 ? 'var(--err-text)' : 'var(--ok-text)') + ';">' + anomalies.length + '</strong></div>' +
+        '<button type="button" class="btn btn-sm" data-action="qa-replay-live" data-id="' + esc(activeJourney.id) + '" title="Replay steps inside Live Execution Stream">▶ ' + esc(isId ? 'Live Stream' : 'Live Replay') + '</button>' +
+        (fx && fx.loadMetrics ? '<button type="button" class="btn btn-sm" data-action="download-qa-k6" data-id="' + esc(activeJourney.id) + '" title="Download Grafana k6 load test script">' + icon('download', 12) + ' .k6.js</button>' : '') +
         '<button type="button" class="btn btn-sm" data-action="download-qa-spec" data-id="' + esc(activeJourney.id) + '">' + icon('download', 12) + ' .spec.ts</button>' +
         (anomalies.length > 0 || activeJourney.status === 'failed'
           ? '<button type="button" class="btn btn-sm btn-primary" data-action="qa-escalate" data-id="' + esc(activeJourney.id) + '"' + (canRun && !state.qaEscalating ? '' : ' disabled') + '>' +
@@ -673,7 +887,7 @@ function renderQaStudio() {
     const netCall = activeStep && activeStep.networkCall ? String(activeStep.networkCall) : '';
     const conSig = activeStep && activeStep.consoleSignal ? String(activeStep.consoleSignal) : '';
     const netErrTone = /\\b(4\\d\\d|5\\d\\d|timeout|abort|fail|sqlstate|dup)/i.test(netCall);
-    const conErrTone = /error|exception|uncaught|trap|fail|csp|cors/i.test(conSig);
+    const conErrTone = !/^\\s*0\\b/i.test(conSig) && !/\\b0\\s+(transport|console|runtime|schema|header|error)/i.test(conSig) && /error|exception|uncaught|trap|fail|csp|cors|breach|drift/i.test(conSig);
     const confPct = activeStep ? Math.round(Number(activeStep.confidencePct || 0)) : 0;
     const vpText = activeJourney.personaProfile ? activeJourney.personaProfile.viewport : '1440x900';
     const ctaExtraCls = activeStep
@@ -835,8 +1049,34 @@ function renderQaStudio() {
       '</div>';
   }
 
-  const reportCard = '<div class="panel">' + reportHeader + reportTabs + reportBody + '</div>';
-  return renderPageHeader('qa', actions) + errBanner + qaLauncher + qaSuiteProgHtml + qaSuiteKpis + journeyStrip + reportCard;
+  const loadPanel = fx && fx.loadMetrics
+    ? (function () {
+        const lm = fx.loadMetrics;
+        const kindBadge = lm.executionKind === 'measured_loopback_probe'
+          ? '<span class="badge badge-ok">Measured Loopback Probe</span>'
+          : '<span class="badge badge-info">Modeled SLO Profile · k6 Ready</span>';
+        return '<div class="qa-load-panel">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">' +
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+              '<strong style="font-size:13px;">' + esc(isId ? 'Profil Beban & Performa (VU Ramp · RPS · p50/p95/p99)' : 'Load & Performance Telemetry (VU Ramp · RPS · p50/p95/p99)') + '</strong>' +
+              kindBadge +
+              '<span class="badge ' + (lm.sloPassed ? 'badge-ok' : 'badge-err') + '">' + esc(lm.sloPassed ? 'SLO PASSED' : 'SLO BREACHED') + '</span>' +
+            '</div>' +
+            '<button type="button" class="btn btn-sm" data-action="download-qa-k6" data-id="' + esc(activeJourney.id) + '">' + icon('download', 12) + ' Export Grafana .k6.js</button>' +
+          '</div>' +
+          '<div class="qa-load-kpis">' +
+            '<div class="qa-load-kpi"><div class="qa-load-kpi-lbl">Peak VUs</div><div class="qa-load-kpi-val tnum">' + esc(lm.peakVirtualUsers) + '</div><div class="qa-load-kpi-sub">' + esc(lm.totalRequests) + ' total reqs</div></div>' +
+            '<div class="qa-load-kpi"><div class="qa-load-kpi-lbl">Peak / Avg RPS</div><div class="qa-load-kpi-val tnum">' + esc(lm.peakRps) + '</div><div class="qa-load-kpi-sub">avg ' + esc(lm.avgRps) + ' req/s</div></div>' +
+            '<div class="qa-load-kpi"><div class="qa-load-kpi-lbl">p50 / p95 / p99</div><div class="qa-load-kpi-val tnum" style="font-size:14px;">' + esc(lm.p50Ms + ' / ' + lm.p95Ms + ' / ' + lm.p99Ms + 'ms') + '</div><div class="qa-load-kpi-sub">target p95 &lt; ' + esc(lm.sloTargetP95Ms) + 'ms</div></div>' +
+            '<div class="qa-load-kpi"><div class="qa-load-kpi-lbl">Error Rate</div><div class="qa-load-kpi-val tnum" style="color:' + (lm.errorRatePct >= 1 ? 'var(--err-text)' : 'var(--ok-text)') + ';">' + esc(lm.errorRatePct) + '%</div><div class="qa-load-kpi-sub">budget &lt; 1.0%</div></div>' +
+            '<div class="qa-load-kpi"><div class="qa-load-kpi-lbl">Apdex Score</div><div class="qa-load-kpi-val tnum">' + esc(Number(lm.apdexScore).toFixed(2)) + '</div><div class="qa-load-kpi-sub">' + esc(lm.sloPassed ? 'Healthy throughput' : 'Needs tuning') + '</div></div>' +
+          '</div>' +
+          renderQaLoadChartSvg(lm, null, false) +
+        '</div>';
+      })()
+    : '';
+  const reportCard = '<div class="panel">' + reportHeader + loadPanel + reportTabs + reportBody + '</div>';
+  return renderPageHeader('qa', actions) + errBanner + qaLauncher + qaSuiteProgHtml + qaLiveHtml + qaSuiteKpis + journeyStrip + reportCard;
 }
 
 /* ==================== 06 · BROWNFIELD DISCOVERY (PROJECT-SCOPED & CLEAN) ==================== */

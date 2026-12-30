@@ -65,11 +65,16 @@ export const QaStepActionTypeSchema = z.enum([
   'paste_boundary',
   'back_nav_probe',
   'network_throttle',
+  'api_assert',
+  'load_ramp',
 ]);
 export type QaStepActionType = z.infer<typeof QaStepActionTypeSchema>;
 
 export const QaBehaviorModeSchema = z.enum([
+  'smoke_regression',
   'standard_journey',
+  'api_contract',
+  'load_performance',
   'adversarial_monkey',
   'accessibility_keyboard',
   'slow_network_chaos',
@@ -108,6 +113,8 @@ export const QaAnomalyCategorySchema = z.enum([
   'a11y_violation',
   'brittle_dom',
   'silent_200_error',
+  'slo_latency_breach',
+  'api_contract_drift',
 ]);
 export type QaAnomalyCategory = z.infer<typeof QaAnomalyCategorySchema>;
 
@@ -195,6 +202,35 @@ export const AuthExplorationSummarySchema = z.strictObject({
 });
 export type AuthExplorationSummary = z.infer<typeof AuthExplorationSummarySchema>;
 
+export const QaLoadStagePointSchema = z.strictObject({
+  stageLabel: z.string().min(1).max(60),
+  virtualUsers: z.number().int().min(1).max(10000),
+  rps: z.number().min(0).max(100000),
+  p50Ms: z.number().int().min(0).max(120000),
+  p95Ms: z.number().int().min(0).max(120000),
+  p99Ms: z.number().int().min(0).max(120000),
+  errorRatePct: z.number().min(0).max(100),
+});
+export type QaLoadStagePoint = z.infer<typeof QaLoadStagePointSchema>;
+
+export const QaLoadMetricsSummarySchema = z.strictObject({
+  executionKind: z.enum(['measured_loopback_probe', 'modeled_slo_profile']),
+  peakVirtualUsers: z.number().int().min(1).max(10000),
+  totalRequests: z.number().int().min(1).max(10000000),
+  peakRps: z.number().min(0).max(100000),
+  avgRps: z.number().min(0).max(100000),
+  p50Ms: z.number().int().min(0).max(120000),
+  p95Ms: z.number().int().min(0).max(120000),
+  p99Ms: z.number().int().min(0).max(120000),
+  errorRatePct: z.number().min(0).max(100),
+  sloTargetP95Ms: z.number().int().min(1).max(120000),
+  sloPassed: z.boolean(),
+  apdexScore: z.number().min(0).max(1),
+  k6Script: z.string().min(1).max(20000),
+  stages: z.array(QaLoadStagePointSchema).min(1).max(12),
+});
+export type QaLoadMetricsSummary = z.infer<typeof QaLoadMetricsSummarySchema>;
+
 export const QaForensicsSummarySchema = z.strictObject({
   lcpMs: z.number().int().min(0),
   clsScore: z.number().min(0).max(10),
@@ -205,6 +241,7 @@ export const QaForensicsSummarySchema = z.strictObject({
   domTestabilityScore: z.number().int().min(0).max(100),
   anomalies: z.array(QaAnomalyFindingSchema).max(20),
   exploration: AuthExplorationSummarySchema.optional(),
+  loadMetrics: QaLoadMetricsSummarySchema.optional(),
 });
 export type QaForensicsSummary = z.infer<typeof QaForensicsSummarySchema>;
 

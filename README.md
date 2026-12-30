@@ -7,11 +7,16 @@ tenant provisioning (`POST /api/v1/tenants`), source intake and SHA-256
 provenance verification, requirements authoring with evidence citations,
 7-kind design and test traceability with visual **C4 / PostgreSQL 17 ERD /
 Zero-Trust Sequence** SVG diagrams (+ live DDL-to-ERD parser) and live RTM
-staleness detection, **QA Human-Behavior, Chaos & Exploratory Studio** with 5
-behavior modes (incl. `135ms` double-click race, WCAG keyboard audit, slow 4G
-chaos, zero-docs DOM explorer), **1-Click Full 4-Mode QA Suite** runner with
-suite KPI strip, 4-strategy ranked self-healing locator matrix,
-Web Vitals/anomaly forensics, combined Playwright `.spec.ts` suite export, and 1-click defect
+staleness detection, **QA Automation & Human-Behavior Studio** with the complete **8-type QA
+automation matrix** (`smoke_regression`, `standard_journey` E2E UI,
+`api_contract`, `load_performance` with Grafana `.k6.js` export & safe
+loopback-only micro-benchmarking, `adversarial_monkey` `135ms` double-click
+race, `slow_network_chaos` 4G, `accessibility_keyboard` WCAG, and
+`exploratory_crawler`), **1-Click Full 6-Type QA Suite** runner, **Live
+Execution Stream Theater** (`Sovereign Live Stage` with progressive VU/p95 SVG
+chart & timestamped monospace log), suite KPI strip, 4-strategy ranked
+self-healing locator matrix, Web Vitals/anomaly forensics, combined Playwright
+`.spec.ts` suite export, and 1-click defect
 escalation (`POST /api/v1/qa-journeys/{id}/escalate`), **Authorized Brownfield Forensic Takeover & Authenticated CDP Crawler Lab**
 dissecting HTML/PHP/jQuery DOM dumps, HAR traces, OpenAPI specs, cURL scripts,
 and authorized live HTTPS/sandbox SPAs via a **2-Tier Engine** (Headless

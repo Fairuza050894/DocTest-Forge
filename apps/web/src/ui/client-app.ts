@@ -622,6 +622,10 @@ const state = {
   qaRunning: false,
   qaEscalating: false,
   qaSuiteProgress: null,
+  qaModeFilter: 'all',
+  qaLiveStream: null,
+  qaLiveTimer: null,
+  qaLiveRunToken: 0,
   qaShowDomSnippet: false,
   qaDraft: {
     title: 'Verify Primary Workflow & Approval Gate',
@@ -1470,6 +1474,34 @@ function getProjectDomainContext() {
       : 'Open the main screen, verify the transaction approval button works smoothly, and confirm the summary renders with zero console or API errors.',
     qaTemplates: [
       {
+        id: 'qris_load',
+        label: isId ? 'Load Test (k6)' : 'Load Test (k6)',
+        title: isId ? 'Uji Beban & SLO Settlement QRIS (k6)' : 'QRIS Settlement Load & SLO Test (k6)',
+        targetUrl: 'http://127.0.0.1:3001/',
+        intentPrompt: isId
+          ? 'Jalankan ramp beban virtual users untuk mengukur throughput RPS, latensi p50/p95/p99, error rate, dan hasilkan skrip Grafana k6.'
+          : 'Run staged virtual user ramp to measure RPS throughput, p50/p95/p99 latency, error rate, and generate a Grafana k6 script.',
+        behaviorMode: 'load_performance',
+        authStrategy: 'none',
+        enableDeepBrowserCrawl: false,
+        maxPagesToExplore: 6,
+        profilePreset: 'apac_officer',
+      },
+      {
+        id: 'qris_api',
+        label: isId ? 'Kontrak API' : 'API Contract',
+        title: isId ? 'Uji Kontrak API & Keamanan Header QRIS' : 'QRIS API Contract & Security Headers',
+        targetUrl: 'http://127.0.0.1:3001/api/v1/health',
+        intentPrompt: isId
+          ? 'Verifikasi kontrak JSON, header keamanan nosniff/DENY, perlindungan CSRF/Idempotency, dan bebas bocor SQLSTATE.'
+          : 'Verify strict JSON envelope, nosniff/DENY security headers, CSRF/Idempotency guards, and zero SQLSTATE leaks.',
+        behaviorMode: 'api_contract',
+        authStrategy: 'none',
+        enableDeepBrowserCrawl: false,
+        maxPagesToExplore: 6,
+        profilePreset: 'apac_officer',
+      },
+      {
         id: 'qris_approve',
         label: isId ? 'Persetujuan Settlement' : 'Settlement Approval',
         title: isId ? 'Verifikasi Persetujuan Settlement QRIS' : 'Verify QRIS Settlement Approval Flow',
@@ -1575,6 +1607,9 @@ function syncProjectScopedState() {
   state.bfHeadersSubTab = 'headers';
   state.qaShowDomSnippet = false;
   state.qaSuiteProgress = null;
+  state.qaModeFilter = 'all';
+  clearQaLiveTimer();
+  state.qaLiveStream = null;
   state.apmSelectedServiceId = null;
   state.apmLivePoll = false;
   clearApmPoll();
@@ -1879,6 +1914,120 @@ function clearApmPoll() {
   }
 }
 
+function clearQaLiveTimer() {
+  state.qaLiveRunToken = (state.qaLiveRunToken || 0) + 1;
+  if (state.qaLiveTimer) {
+    clearInterval(state.qaLiveTimer);
+    state.qaLiveTimer = null;
+  }
+}
+
+function scrollQaLiveLog() {
+  setTimeout(function () {
+    const el = document.getElementById('qa-live-log-body');
+    if (el) el.scrollTop = el.scrollHeight;
+  }, 15);
+}
+
+function beginQaLiveSession(meta) {
+  clearQaLiveTimer();
+  const startedAt = Date.now();
+  state.qaLiveStream = {
+    open: true,
+    running: true,
+    sealed: false,
+    error: false,
+    journeyId: meta.journeyId || null,
+    behaviorMode: meta.behaviorMode || 'standard_journey',
+    title: meta.title || 'Automated Test',
+    targetUrl: meta.targetUrl || '',
+    suiteLabel: meta.suiteLabel || '',
+    phaseText: meta.phaseText || 'Initializing isolated runner…',
+    totalSteps: meta.totalSteps || 5,
+    currentStep: 0,
+    elapsedMs: 0,
+    activeStep: null,
+    loadMetrics: meta.loadMetrics || null,
+    digest: '',
+    logs: [{ ts: nowTimeStamp(), lvl: '', tag: 'INIT', msg: (meta.title || 'Test') + ' → ' + (meta.targetUrl || '') }],
+  };
+  render();
+  scrollQaLiveLog();
+  state.qaLiveTimer = setInterval(function () {
+    if (!state.qaLiveStream || !state.qaLiveStream.running) return;
+    state.qaLiveStream.elapsedMs = Date.now() - startedAt;
+    if (state.qaLiveStream.currentStep < Math.min(2, state.qaLiveStream.totalSteps - 1) && state.qaLiveStream.elapsedMs > 300) {
+      state.qaLiveStream.currentStep = 1;
+      state.qaLiveStream.phaseText = meta.behaviorMode === 'load_performance'
+        ? 'Warming virtual user pool & probing latency SLO…'
+        : 'Launching isolated assertion runner…';
+    }
+    if (state.view === 'qa') render();
+  }, 280);
+  return startedAt;
+}
+
+async function streamQaJourneySteps(journey, startedAt, stepDelayMs, keepExistingLogs) {
+  clearQaLiveTimer();
+  if (!journey) return;
+  const myToken = state.qaLiveRunToken;
+  const steps = Array.isArray(journey.steps) ? journey.steps : [];
+  const total = Math.max(1, steps.length);
+  const lm = journey.forensics && journey.forensics.loadMetrics ? journey.forensics.loadMetrics : null;
+  const prevLogs = keepExistingLogs && state.qaLiveStream && Array.isArray(state.qaLiveStream.logs) ? state.qaLiveStream.logs.slice(0, 4) : [];
+  state.qaLiveStream = {
+    open: true,
+    running: true,
+    sealed: false,
+    error: false,
+    journeyId: journey.id,
+    behaviorMode: journey.behaviorMode || 'standard_journey',
+    title: journey.title,
+    targetUrl: journey.targetUrl,
+    suiteLabel: keepExistingLogs && state.qaLiveStream ? (state.qaLiveStream.suiteLabel || '') : '',
+    totalSteps: total,
+    currentStep: 0,
+    elapsedMs: Math.max(100, Date.now() - startedAt),
+    activeStep: null,
+    loadMetrics: lm,
+    digest: '',
+    logs: prevLogs.length > 0 ? prevLogs : [{ ts: nowTimeStamp(), lvl: '', tag: 'START', msg: journey.title + ' (' + total + ' steps)' }],
+  };
+  for (let i = 0; i < steps.length; i++) {
+    if (!state.qaLiveStream || !state.qaLiveStream.open || state.qaLiveRunToken !== myToken) return;
+    const st = steps[i];
+    const lvl = st.status === 'failed' ? 'err' : (st.status === 'healed' || st.healedFromSelector ? 'warn' : 'ok');
+    const tag = st.actionType === 'load_ramp' ? 'LOAD' : st.actionType === 'api_assert' ? 'API' : (st.healedFromSelector ? 'HEAL' : (st.status === 'failed' ? 'FAIL' : 'STEP'));
+    state.qaLiveStream.currentStep = i + 1;
+    state.qaLiveStream.activeStep = st;
+    state.qaLiveStream.elapsedMs = Math.max(100, Date.now() - startedAt);
+    state.qaLiveStream.logs.push({
+      ts: nowTimeStamp(),
+      lvl: lvl,
+      tag: tag + ' ' + (i + 1),
+      msg: st.targetLabel + (st.networkCall ? ' · ' + st.networkCall : ''),
+    });
+    if (state.view === 'qa') render();
+    scrollQaLiveLog();
+    if (stepDelayMs > 0) await sleep(stepDelayMs);
+  }
+  if (state.qaLiveStream && state.qaLiveStream.open && state.qaLiveRunToken === myToken) {
+    state.qaLiveStream.running = false;
+    state.qaLiveStream.sealed = true;
+    state.qaLiveStream.error = journey.status === 'failed';
+    state.qaLiveStream.digest = journey.evidenceDigest || '';
+    state.qaLiveStream.elapsedMs = Math.max(state.qaLiveStream.elapsedMs, Date.now() - startedAt);
+    state.qaLiveStream.logs.push({
+      ts: nowTimeStamp(),
+      lvl: journey.status === 'failed' ? 'err' : 'seal',
+      tag: 'SEALED',
+      msg: humanizeEnum(journey.status) + ' · SHA-256 ' + shortHash(journey.evidenceDigest || '', 16) + '…',
+    });
+    if (state.view === 'qa') render();
+    scrollQaLiveLog();
+  }
+}
+
 function scheduleApmPollIfNeeded() {
   clearApmPoll();
   if (state.view !== 'monitoring' || !state.apmLivePoll || !state.activeProjectId) return;
@@ -2055,6 +2204,7 @@ async function loadTenantResources() {
 async function loadActiveViewData() {
   clearSourcePoll();
   if (state.view !== 'monitoring') clearApmPoll();
+  if (state.view !== 'qa') clearQaLiveTimer();
   if (!state.activeProjectId) {
     state.summary = null;
     state.sources = [];
@@ -4782,7 +4932,12 @@ async function onRunQaJourney() {
     payload.authConfig = qaAuth;
   }
   state.qaRunning = true;
-  render();
+  const qaStartedAt = beginQaLiveSession({
+    behaviorMode: payload.behaviorMode,
+    title: payload.title,
+    targetUrl: payload.targetUrl,
+    totalSteps: payload.behaviorMode === 'load_performance' ? 5 : 6,
+  });
   try {
     const created = await api('POST', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/qa-journeys', {
       idempotent: true,
@@ -4799,10 +4954,17 @@ async function onRunQaJourney() {
     state.selectedQaStepIndex = pickDefaultQaStepIndex(created);
     getPagerState('qa_runs', 5).page = 1;
     getPagerState('qa_steps', 8).page = Math.floor(state.selectedQaStepIndex / getPagerState('qa_steps', 8).pageSize) + 1;
-    pushToast('ok', 'QA Test Complete', created.title + ' · ' + humanizeEnum(created.status));
     await loadQaJourneys();
+    await streamQaJourneySteps(created, qaStartedAt, 260, true);
+    pushToast('ok', 'QA Test Complete', created.title + ' · ' + humanizeEnum(created.status));
     render();
   } catch (err) {
+    clearQaLiveTimer();
+    if (state.qaLiveStream) {
+      state.qaLiveStream.running = false;
+      state.qaLiveStream.error = true;
+      state.qaLiveStream.logs.push({ ts: nowTimeStamp(), lvl: 'err', tag: 'ERROR', msg: err && err.message ? err.message : 'Run failed' });
+    }
     state.qaRunning = false;
     handleApiError(err, 'QA Test Failed');
     render();
@@ -5577,6 +5739,28 @@ async function handleAction(action, btn) {
       downloadBlob(slugFileName(j.title, 'qa-journey') + '.spec.ts', j.playwrightSpec || '', 'text/plain;charset=utf-8');
       pushToast('ok', 'Playwright Spec Exported', j.title);
     }
+  } else if (action === 'qa-filter-mode') {
+    state.qaModeFilter = btn.getAttribute('data-mode') || 'all';
+    getPagerState('qa_runs', 5).page = 1;
+    render();
+  } else if (action === 'qa-close-live') {
+    clearQaLiveTimer();
+    state.qaLiveStream = null;
+    render();
+  } else if (action === 'qa-replay-live') {
+    const jId = btn.getAttribute('data-id');
+    const j = (state.qaJourneys || []).find(function (x) { return x.id === jId; });
+    if (j) {
+      await streamQaJourneySteps(j, Date.now(), 320);
+    }
+  } else if (action === 'download-qa-k6') {
+    const jId = btn.getAttribute('data-id');
+    const j = (state.qaJourneys || []).find(function (x) { return x.id === jId; });
+    const k6 = j && j.forensics && j.forensics.loadMetrics ? j.forensics.loadMetrics.k6Script : '';
+    if (j && k6) {
+      downloadBlob(slugFileName(j.title, 'load-test') + '.k6.js', k6, 'application/javascript;charset=utf-8');
+      pushToast('ok', 'Grafana k6 Script Exported', j.title);
+    }
   } else if (action === 'download-qa-full-suite') {
     const allJ = state.qaJourneys || [];
     if (allJ.length > 0) {
@@ -5596,12 +5780,15 @@ async function handleAction(action, btn) {
     if (!state.activeProjectId || state.qaRunning) return;
     const ctx = getProjectDomainContext();
     const prj = activeProject();
-    const targetUrl = state.qaDraft.targetUrl || ctx.defaultUrl || 'http://127.0.0.1:3001/#overview';
+    const uiUrl = state.qaDraft.targetUrl || ctx.defaultUrl || 'http://127.0.0.1:3001/#overview';
+    const baseOrigin = uiUrl.indexOf('http://127.0.0.1:3001') === 0 ? 'http://127.0.0.1:3001' : '';
     const modes = [
-      { key: 'standard_journey', label: 'Normal Human Flow', prompt: 'Verify core user flow, form validation, readable headings, and clean console output on ' + (prj ? prj.name : targetUrl) + '.' },
-      { key: 'adversarial_monkey', label: 'Double-Click Stress', prompt: 'Stress primary submit and navigation controls with rapid 135ms double-click bursts and boundary inputs on ' + (prj ? prj.name : targetUrl) + '.' },
-      { key: 'accessibility_keyboard', label: 'Keyboard A11y', prompt: 'Audit sequential Tab focus rings, Escape modal dismissal, and ARIA control labels on ' + (prj ? prj.name : targetUrl) + '.' },
-      { key: 'slow_network_chaos', label: 'Slow 4G Chaos', prompt: 'Simulate throttled 4G latency and verify loading guards, retry behavior, and zero duplicate submits on ' + (prj ? prj.name : targetUrl) + '.' },
+      { key: 'smoke_regression', url: uiUrl, label: 'Smoke & Regression', prompt: 'Verify critical entry render, readiness health probe, and zero HTTP 5xx regressions on ' + (prj ? prj.name : uiUrl) + '.' },
+      { key: 'standard_journey', url: uiUrl, label: 'Functional E2E UI', prompt: 'Verify core user flow, form validation, readable headings, and clean console output on ' + (prj ? prj.name : uiUrl) + '.' },
+      { key: 'api_contract', url: baseOrigin ? baseOrigin + '/api/v1/health' : uiUrl, label: 'API & Contract Test', prompt: 'Validate strict JSON envelope, security headers, CSRF/Idempotency guards, and zero SQLSTATE leaks on ' + (prj ? prj.name : uiUrl) + '.' },
+      { key: 'load_performance', url: baseOrigin ? baseOrigin + '/' : uiUrl, label: 'Load & Performance (k6)', prompt: 'Measure staged VU ramp, RPS throughput, p50/p95/p99 latency, and SLO Apdex score with Grafana k6 script on ' + (prj ? prj.name : uiUrl) + '.' },
+      { key: 'adversarial_monkey', url: uiUrl, label: 'Stress & Race (135ms)', prompt: 'Stress primary submit and navigation controls with rapid 135ms double-click bursts and boundary inputs on ' + (prj ? prj.name : uiUrl) + '.' },
+      { key: 'accessibility_keyboard', url: uiUrl, label: 'Accessibility (WCAG)', prompt: 'Audit sequential Tab focus rings, Escape modal dismissal, and ARIA control labels on ' + (prj ? prj.name : uiUrl) + '.' },
     ];
     state.qaRunning = true;
     state.qaSuiteProgress = { current: 0, total: modes.length, label: modes[0].label, done: false };
@@ -5611,12 +5798,18 @@ async function handleAction(action, btn) {
       for (let i = 0; i < modes.length; i++) {
         const md = modes[i];
         state.qaSuiteProgress = { current: i + 1, total: modes.length, label: md.label, done: false };
-        render();
+        const stStarted = beginQaLiveSession({
+          behaviorMode: md.key,
+          title: (prj ? prj.name.split(' ')[0] : 'App') + ' — ' + md.label,
+          targetUrl: md.url,
+          suiteLabel: 'Suite ' + (i + 1) + '/' + modes.length,
+          totalSteps: md.key === 'load_performance' ? 5 : 6,
+        });
         const created = await api('POST', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/qa-journeys', {
           idempotent: true,
           body: {
             title: (prj ? prj.name.split(' ')[0] : 'App') + ' — ' + md.label,
-            targetUrl: targetUrl,
+            targetUrl: md.url,
             intentPrompt: md.prompt,
             behaviorMode: md.key,
             personaProfile: {
@@ -5627,19 +5820,21 @@ async function handleAction(action, btn) {
               viewport: state.qaDraft.viewport || '1440x900',
               locale: state.qaDraft.locale || 'en-SG',
               mouseJitter: state.qaDraft.mouseJitter || 'focused',
-              networkProfile: md.key === 'slow_network_chaos' ? 'mobile_4g_id' : (state.qaDraft.networkProfile || 'fiber_apac'),
+              networkProfile: state.qaDraft.networkProfile || 'fiber_apac',
             },
           },
         });
         if (created && created.id) {
           state.selectedQaJourneyId = created.id;
           passed += 1;
+          await streamQaJourneySteps(created, stStarted, 160, true);
         }
       }
-      state.qaSuiteProgress = { current: modes.length, total: modes.length, label: 'All 4 modes completed', done: true };
+      state.qaSuiteProgress = { current: modes.length, total: modes.length, label: 'All 6 types completed', done: true };
       await Promise.all([loadQaJourneys(), loadSummary()]);
-      pushToast('ok', 'Full 4-Mode QA Suite Complete', passed + '/' + modes.length + ' journeys executed & persisted.');
+      pushToast('ok', 'Full 6-Type QA Suite Complete', passed + '/' + modes.length + ' automation suites executed & sealed.');
     } catch (err) {
+      clearQaLiveTimer();
       handleApiError(err, 'QA Suite Failed');
     } finally {
       state.qaRunning = false;

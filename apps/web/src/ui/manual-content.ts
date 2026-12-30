@@ -905,7 +905,10 @@ const MANUAL_CONTENT: { en: ManualLocale; id: ManualLocale } = {
             table: {
               headers: ['Behavior Mode / Profile Field', 'Values / Bounds', 'Behavioral & Chaos Purpose'],
               rows: [
-                ['standard_journey', 'STD · Human cadence', 'Baseline end-to-end journey with realistic dwell and locator fallback.'],
+                ['smoke_regression', 'SMOKE · Critical path', 'Entry render, /api/v1/health readiness check, and zero HTTP 5xx regression gate.'],
+                ['api_contract', 'API · Integration contract', 'Strict JSON schema check, security headers (nosniff/DENY), CSRF/idempotency, and SQLSTATE leak guard.'],
+                ['load_performance', 'LOAD · k6 VU Ramp & SLO', 'Staged virtual-user ramp measuring RPS, p50/p95/p99, error %, Apdex, and Grafana .k6.js export (real loopback micro-probe only on self-sandbox; modeled SLO profile on external URLs).'],
+                ['standard_journey', 'E2E UI · Human cadence', 'Baseline end-to-end journey with realistic dwell and locator fallback.'],
                 ['adversarial_monkey', 'RACE · Chaos & race', 'Rapid double_click_race (135ms), paste_boundary payloads, and back_nav_probe checks.'],
                 ['accessibility_keyboard', 'WCAG · Keyboard audit', 'Sequential keyboard_tab traversal, focus-ring visibility, and Escape dismissal probes.'],
                 ['slow_network_chaos', '4G · Throttled chaos', 'Injects network_throttle latency spikes to surface double-submit and timeout gaps.'],
@@ -920,7 +923,7 @@ const MANUAL_CONTENT: { en: ManualLocale; id: ManualLocale } = {
             bullets: [
               '11-Action Visual Filmstrip: Supports navigate (NAV), hover (HOV), click (CLK), type_human (TYP), wait_dwell (DWL), assert_visual (AST), double_click_race (DBL-RACE), keyboard_tab (TAB), paste_boundary (PASTE), back_nav_probe (BACK), and network_throttle (4G). The studio focuses the first failed step, then first healed step.',
               '3-Pane Forensic Trace Inspector: Combines (1) inline SVG replay overlay with Bezier pointer curves, concentric double-click ripples, focus-ring highlights, and networkCall/consoleSignal trap footer; (2) 4-strategy locatorCandidates matrix (ARIA Role, Label, data-testid, CSS/XPath with confidence % and Selected/Fallback/Missing/Brittle status) plus a11yNote; and (3) detected anomaly cards above downloadable Playwright .spec.ts.',
-              '1-Click Full 4-Mode Suite & Combined Export: Run Normal, Double-Click Stress, Keyboard A11y, and Slow 4G journeys sequentially with a 4-tile QA Suite KPI strip, non-empty Load Speed telemetry fallback, and combined Playwright suite export (.spec.ts).',
+              '1-Click Full 6-Type Suite, Live Execution Stream & k6 Export: Run Smoke, Functional E2E UI, API Contract, Load & Performance (k6), Race Stress, and WCAG A11y sequentially through the dark-slate Sovereign Live Execution Stream Theater (also replayable on any saved run with zero DB writes).',
               '1-Click Defect Escalation: POST /api/v1/qa-journeys/{journeyId}/escalate (CSRF + Idempotency-Key) converts detected anomalies into a traceable Test Case artifact and a Red Team RT-### security finding.',
               'Operational Honesty: Filmstrips, Web Vitals, self-healing matrices, and chaos anomalies run as deterministic built-in simulations rather than outbound Chromium clusters; export generated .spec.ts files into real CI runners for live browser testing.',
             ],
@@ -1340,7 +1343,10 @@ curl -sS -X POST "http://127.0.0.1:3100/api/v1/projects/<PROJECT_UUID>/brownfiel
             table: {
               headers: ['Mode Perilaku / Medan Profil', 'Nilai / Batas', 'Tujuan Perilaku & Chaos'],
               rows: [
-                ['standard_journey', 'STD · Ritme manusia', 'Perjalanan ujung-ke-ujung dasar dengan jeda baca realistis dan fallback lokator.'],
+                ['smoke_regression', 'SMOKE · Jalur kritis', 'Render halaman awal, probe /api/v1/health, dan gerbang nol HTTP 5xx.'],
+                ['api_contract', 'API · Kontrak integrasi', 'Validasi skema JSON ketat, header keamanan (nosniff/DENY), CSRF/idempotensi, dan cegah bocor SQLSTATE.'],
+                ['load_performance', 'LOAD · k6 VU Ramp & SLO', 'Ramp virtual user bertahap (RPS, p50/p95/p99, error %, Apdex) + ekspor Grafana .k6.js (micro-probe loopback nyata hanya di self-sandbox; profil SLO terukur pada URL eksternal).'],
+                ['standard_journey', 'E2E UI · Ritme manusia', 'Perjalanan ujung-ke-ujung dasar dengan jeda baca realistis dan fallback lokator.'],
                 ['adversarial_monkey', 'RACE · Chaos & balapan', 'Uji klik-ganda cepat double_click_race (135md), paste_boundary, dan back_nav_probe.'],
                 ['accessibility_keyboard', 'WCAG · Audit keyboard', 'Navigasi keyboard_tab berurutan, visibilitas fokus, dan uji penutupan Escape.'],
                 ['slow_network_chaos', '4G · Chaos jaringan', 'Lonjakan latensi network_throttle untuk mengungkap duplikasi kirim dan timeout.'],
@@ -1355,7 +1361,7 @@ curl -sS -X POST "http://127.0.0.1:3100/api/v1/projects/<PROJECT_UUID>/brownfiel
             bullets: [
               'Filmstrip Visual 11-Aksi: Mendukung navigate (NAV), hover (HOV), click (CLK), type_human (TYP), wait_dwell (DWL), assert_visual (AST), double_click_race (DBL-RACE), keyboard_tab (TAB), paste_boundary (PASTE), back_nav_probe (BACK), dan network_throttle (4G). Fokus otomatis jatuh ke langkah gagal pertama, lalu langkah healed pertama.',
               'Inspektor Forensik 3 Panel: (1) Wireframe replay SVG dengan kurva Bezier kursor, riak konsentris klik-ganda, sorotan fokus, serta footer networkCall/consoleSignal; (2) matriks locatorCandidates 4-strategi (ARIA Role, Label, data-testid, CSS/XPath dengan % keyakinan dan status Selected/Fallback/Missing/Brittle) serta a11yNote; dan (3) kartu anomali di atas .spec.ts siap unduh.',
-              'Suite Penuh 4-Mode 1-Klik & Ekspor Gabungan: Jalankan Normal, Double-Click Stress, Keyboard A11y, dan Slow 4G secara berurutan dengan strip KPI Suite QA 4-kotak, fallback telemetri Kecepatan Muat non-kosong, dan ekspor gabungan Playwright (.spec.ts).',
+              'Suite Penuh 6-Jenis 1-Klik, Live Execution Stream & Ekspor k6: Jalankan Smoke, E2E UI, Kontrak API, Load & Performa (k6), Race Stress, dan WCAG A11y secara berurutan lewat Teater Live Execution Stream bergaya dark-slate (juga dapat diputar ulang pada run tersimpan tanpa menulis ulang DB).',
               'Eskalasi Defek 1-Klik: POST /api/v1/qa-journeys/{journeyId}/escalate (CSRF + Idempotency-Key) mengubah anomali menjadi artefak Test Case terlacak dan temuan keamanan Red Team RT-###.',
               'Kejujuran Operasional: Filmstrip, Web Vitals, matriks swa-pulih, dan anomali chaos berjalan sebagai simulasi deterministik internal tanpa klaster Chromium keluar; ekspor .spec.ts ke runner CI nyata untuk pengujian browser produksi.',
             ],
