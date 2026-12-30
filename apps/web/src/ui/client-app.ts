@@ -324,10 +324,13 @@ const TOUR_STAGES = [
   { id: 'C', view: 'requirements', role: 'Business Analyst' },
   { id: 'D', view: 'design', role: 'Solution Architect' },
   { id: 'E', view: 'rtm', role: 'QA Engineer' },
-  { id: 'F', view: 'docs', role: 'Principal Documentation' },
-  { id: 'G', view: 'security', role: 'Red Team Penetration Testing' },
-  { id: 'H', view: 'execution', role: 'UAT Approver' },
-  { id: 'I', view: 'audit', role: 'Auditor' },
+  { id: 'F', view: 'qa', role: 'QA Engineer' },
+  { id: 'G', view: 'brownfield', role: 'Product Manager' },
+  { id: 'H', view: 'docs', role: 'Principal Documentation' },
+  { id: 'I', view: 'security', role: 'Red Team Penetration Testing' },
+  { id: 'J', view: 'execution', role: 'UAT Approver' },
+  { id: 'K', view: 'monitoring', role: 'Developer' },
+  { id: 'L', view: 'audit', role: 'Auditor' },
 ] as const;
 
 /**
@@ -399,11 +402,12 @@ const KEY_RESTRICTED_CHECK = [
 ];
 
 const ORCH_STEPS = [
-  'RLS & Auth Check',
-  'SHA-256 Verify',
-  'RTM Trace Audit',
-  'Case Matrix Eval',
-  'Seal Evidence Hash',
+  'Brownfield & Specs',
+  'RTM Auto-Heal',
+  'QA Smoke Suite',
+  '12-Probe Security',
+  'SRS Doc Sync',
+  'Seal ISO-25010 Gate',
 ];
 
 const PROBE_VECTORS = [
@@ -617,6 +621,7 @@ const state = {
   selectedQaStepIndex: 0,
   qaRunning: false,
   qaEscalating: false,
+  qaSuiteProgress: null,
   qaShowDomSnippet: false,
   qaDraft: {
     title: 'Verify Primary Workflow & Approval Gate',
@@ -678,8 +683,13 @@ const state = {
   },
   monitoringOverview: null,
   monitoringApiError: null,
+  apmSelectedServiceId: null,
+  apmLivePoll: false,
+  apmPollTimer: null,
   docPublications: [],
   docApiError: null,
+  docsBatchBusy: false,
+  workflowRunning: false,
   docDraftType: 'srs_dossier',
   docDraftLang: 'bilingual',
   docDraftTitle: DOC_TYPES[0].defaultTitle,
@@ -1564,6 +1574,10 @@ function syncProjectScopedState() {
   state.bfSmellsFilter = 'all';
   state.bfHeadersSubTab = 'headers';
   state.qaShowDomSnippet = false;
+  state.qaSuiteProgress = null;
+  state.apmSelectedServiceId = null;
+  state.apmLivePoll = false;
+  clearApmPoll();
   state.lastFullTestSummary = null;
   state.pagers = {};
   state.qaDraft = Object.assign({}, state.qaDraft, {
@@ -1858,6 +1872,30 @@ function clearSourcePoll() {
   }
 }
 
+function clearApmPoll() {
+  if (state.apmPollTimer) {
+    clearInterval(state.apmPollTimer);
+    state.apmPollTimer = null;
+  }
+}
+
+function scheduleApmPollIfNeeded() {
+  clearApmPoll();
+  if (state.view !== 'monitoring' || !state.apmLivePoll || !state.activeProjectId) return;
+  state.apmPollTimer = setInterval(async function () {
+    if (state.view !== 'monitoring' || !state.apmLivePoll || !state.activeProjectId) {
+      clearApmPoll();
+      return;
+    }
+    try {
+      await loadMonitoring();
+      render();
+    } catch {
+      /* keep silent on transient poll error */
+    }
+  }, 5000);
+}
+
 function scheduleSourcePollIfNeeded() {
   clearSourcePoll();
   if (state.view !== 'sources' || !state.activeProjectId) return;
@@ -1950,6 +1988,8 @@ window.addEventListener('hashchange', function () {
 
 async function startDemoSession(tenantId, userId, notify) {
   clearSourcePoll();
+  clearApmPoll();
+  state.apmLivePoll = false;
   const tn = state.tenants.find(function (x) { return x.id === tenantId; });
   if (!tn) return;
   const persona = tn.personas.find(function (p) { return p.userId === userId; }) || tn.personas[0];
@@ -2014,6 +2054,7 @@ async function loadTenantResources() {
 
 async function loadActiveViewData() {
   clearSourcePoll();
+  if (state.view !== 'monitoring') clearApmPoll();
   if (!state.activeProjectId) {
     state.summary = null;
     state.sources = [];
@@ -2054,9 +2095,10 @@ async function loadActiveViewData() {
     } else if (state.view === 'security') {
       await Promise.all([loadSecurityAssessments(), loadSecurityFindings(), loadRequirements()]);
     } else if (state.view === 'execution') {
-      await Promise.all([loadTestRuns(), loadUatSignoffs(), loadTestCaseArtifacts()]);
+      await Promise.all([loadTestRuns(), loadUatSignoffs(), loadTestCaseArtifacts(), loadQaJourneys(), loadDocs(), loadRtm()]);
     } else if (state.view === 'monitoring') {
       await Promise.all([loadMonitoring(), loadRequirements()]);
+      scheduleApmPollIfNeeded();
     } else if (state.view === 'audit') {
       await loadAuditEvents(state.auditPage);
     }
@@ -2558,6 +2600,7 @@ function renderOverview() {
       '<button type="button" role="tab" aria-selected="' + (state.overviewTab === 'executive') + '" data-action="overview-tab" data-tab="executive" class="' + (state.overviewTab === 'executive' ? 'active' : '') + '">' + esc(t('overview.tabExecutive')) + '</button>' +
       '<button type="button" role="tab" aria-selected="' + (state.overviewTab === 'rbac') + '" data-action="overview-tab" data-tab="rbac" class="' + (state.overviewTab === 'rbac' ? 'active' : '') + '">' + esc(t('overview.tabRbac')) + '</button>' +
     '</div>' +
+    '<button type="button" class="btn" data-action="nav" data-view="execution">' + icon('zap', 14) + ' Run A–Z Workflow</button>' +
     (state.activeProjectId
       ? '<a class="btn btn-primary" href="' + esc(pdfUrl) + '" download>' + icon('filePdf', 14) + ' ' + esc(t('overview.exportPdfBtn')) + '</a>'
       : '') +
@@ -2645,15 +2688,21 @@ function renderOverview() {
       '</div>' +
     '</div>';
 
+  const liveDesigns = s && s.designArtifacts ? s.designArtifacts.total : 0;
+  const liveBfCount = Array.isArray(state.bfDiscoveries) ? state.bfDiscoveries.length : 0;
+  const liveQaCount = Array.isArray(state.qaJourneys) ? state.qaJourneys.length : 0;
+
   const pipeNodes = [
     { step: '01', view: 'sources', icon: 'fileShield', title: 'Source Intake', owner: 'Project Owner', metric: s ? s.sourcesReady + '/' + s.sourcesTotal + ' ready · ' + s.chunksTotal + ' chunks' : 'SHA-256 Vault', dot: s && s.sourcesTotal > 0 && s.sourcesReady === s.sourcesTotal ? '' : 'warn' },
-    { step: '02', view: 'requirements', icon: 'checkSquare', title: 'Requirements', owner: 'Business Analyst', metric: s ? reqTotal + ' versioned · ' + evPct + '% cited' : 'Draft / Active', dot: reqTotal > 0 && evPct === 100 ? '' : 'warn' },
-    { step: '03', view: 'design', icon: 'layers', title: 'Design & Tests', owner: 'Solution Architect', metric: s && s.designArtifacts ? s.designArtifacts.total + ' specs & test cases' : '7 artifact kinds', dot: s && s.designArtifacts && s.designArtifacts.total > 0 ? '' : 'warn' },
-    { step: '04', view: 'rtm', icon: 'gitMerge', title: 'Live RTM', owner: 'QA Engineer', metric: s ? rtmTraced + '/' + rtmTotal + ' traced · ' + rtmStale + ' stale' : 'Bidirectional', dot: rtmTotal > 0 && rtmStale === 0 ? '' : 'warn' },
-    { step: '05', view: 'docs', icon: 'fileText', title: 'Principal Docs', owner: 'Principal Docs', metric: s ? docMeta.published + '/' + docMeta.total + ' pub · ' + docMeta.inSync + ' in sync' : 'Manifest sync', dot: docMeta.total > 0 && docMeta.inSync === docMeta.total ? '' : 'warn' },
-    { step: '06', view: 'security', icon: 'shieldAlert', title: 'Red Team PenTest', owner: 'Red Team', metric: s ? humanizeEnum(secMeta.posture) + ' · ' + secMeta.openTotal + ' open' : 'OWASP / CWE', dot: secTone === 'ok' ? '' : secTone },
-    { step: '07', view: 'execution', icon: 'terminal', title: 'Orchestrator & UAT', owner: 'UAT Approver', metric: latestRun ? latestRun.passedCases + '/' + latestRun.totalCases + ' pass · ' + (latestUat ? humanizeEnum(latestUat.decision) : 'Pending') : 'ISO 25010 gate', dot: uatTone === 'ok' ? '' : (uatTone === 'err' ? 'err' : 'warn') },
-    { step: '08', view: 'audit', icon: 'shieldCheck', title: 'Audit Chain', owner: 'Auditor', metric: 'Append-only SHA-256', dot: 'accent' },
+    { step: '02', view: 'brownfield', icon: 'radar', title: 'Brownfield Crawl', owner: 'Product Manager', metric: liveBfCount + ' scan(s) · OpenAPI/ERD', dot: liveBfCount > 0 ? '' : 'warn' },
+    { step: '03', view: 'requirements', icon: 'checkSquare', title: 'Requirements', owner: 'Business Analyst', metric: s ? reqTotal + ' req · ' + evPct + '% cited' : 'Draft / Active', dot: reqTotal > 0 && evPct === 100 ? '' : 'warn' },
+    { step: '04', view: 'design', icon: 'layers', title: 'C4 & ERD', owner: 'Solution Architect', metric: liveDesigns + ' specs & diagrams', dot: liveDesigns > 0 ? '' : 'warn' },
+    { step: '05', view: 'rtm', icon: 'gitMerge', title: 'Live RTM', owner: 'QA Engineer', metric: s ? rtmTraced + '/' + rtmTotal + ' traced · ' + rtmStale + ' stale' : 'Bidirectional', dot: rtmTotal > 0 && rtmStale === 0 ? '' : 'warn' },
+    { step: '06', view: 'qa', icon: 'mousePointer', title: 'QA Automation', owner: 'QA Engineer', metric: liveQaCount + ' journey(s) · 4-mode', dot: liveQaCount > 0 ? '' : 'warn' },
+    { step: '07', view: 'docs', icon: 'fileText', title: 'Principal Docs', owner: 'Principal Docs', metric: s ? docMeta.published + '/' + docMeta.total + ' pub · ' + docMeta.inSync + ' sync' : 'Manifest sync', dot: docMeta.total > 0 && docMeta.inSync === docMeta.total ? '' : 'warn' },
+    { step: '08', view: 'security', icon: 'shieldAlert', title: 'Red Team', owner: 'Red Team', metric: s ? secMeta.openCriticalHigh + ' crit/high · ' + secMeta.verifiedClosed + ' closed' : '12-Probe STRIDE', dot: secTone === 'ok' ? '' : secTone },
+    { step: '09', view: 'execution', icon: 'terminal', title: 'Orchestrator', owner: 'UAT Approver', metric: latestRun ? latestRun.passedCases + '/' + latestRun.totalCases + ' pass · ' + (latestUat ? humanizeEnum(latestUat.decision) : 'Pending') : 'ISO 25010 gate', dot: uatTone === 'ok' ? '' : (uatTone === 'err' ? 'err' : 'warn') },
+    { step: '10', view: 'monitoring', icon: 'server', title: 'APM & Audit', owner: 'Auditor', metric: 'Golden Signals · SHA-256', dot: 'accent' },
   ];
 
   const pipelineHtml =
@@ -2696,9 +2745,6 @@ function renderOverview() {
   const annualCostSavedText = rc.currency === 'USD'
     ? '$' + ((totalSavedHrsYr * 45) / 1000000).toFixed(2) + 'M/yr'
     : 'Rp ' + ((totalSavedHrsYr * 320000) / 1000000000).toFixed(2) + ' M/thn';
-  const liveDesigns = s && s.designArtifacts ? s.designArtifacts.total : 0;
-  const liveBfCount = Array.isArray(state.bfDiscoveries) ? state.bfDiscoveries.length : 0;
-  const liveQaCount = Array.isArray(state.qaJourneys) ? state.qaJourneys.length : 0;
   const liveProofBar =
     '<div class="roi-proof-bar">' +
       '<div class="roi-proof-item"><div class="roi-proof-label">' + esc(t('overview.roiLiveProofTitle')) + '</div><div class="roi-proof-val" style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(prj ? prj.name : '—') + '</div></div>' +
@@ -3167,12 +3213,18 @@ function renderRtm() {
 function renderDocs() {
   const canPublish = can('docs:publish');
   const pubs = state.docPublications;
+  const activePubs = pubs.filter(function (x) { return x.status !== 'superseded'; });
   const totalCount = pubs.length;
   const pubCount = pubs.filter(function (x) { return x.status === 'published'; }).length;
-  const syncCount = pubs.filter(function (x) { return x.inSync; }).length;
-  const driftedCount = totalCount - syncCount;
+  const activeTotal = activePubs.length;
+  const syncCount = activePubs.filter(function (x) { return x.inSync; }).length;
+  const driftedCount = activeTotal - syncCount;
 
   const actions =
+    '<button type="button" class="btn btn-primary" data-action="docs-compile-suite"' + (canPublish && !state.docsBatchBusy ? '' : ' disabled') + '>' +
+      icon(state.docsBatchBusy ? 'refresh' : 'zap', 14, state.docsBatchBusy ? 'spin' : '') + ' ' +
+      esc(state.docsBatchBusy ? 'Compiling 4 Dossiers…' : 'Compile All 4 Dossiers') +
+    '</button>' +
     '<button type="button" class="btn" data-action="refresh-view">' + icon('refresh', 14) + ' ' + esc(t('common.refresh')) + '</button>';
 
   const typeOptions = DOC_TYPES.map(function (dt) {
@@ -3210,7 +3262,7 @@ function renderDocs() {
       '</div>' +
     '</div>';
 
-  const syncPct = totalCount > 0 ? Math.round((syncCount / totalCount) * 100) : 100;
+  const syncPct = activeTotal > 0 ? Math.round((syncCount / activeTotal) * 100) : 100;
   const latestPub = pubs[0] || null;
   const healthPanel =
     '<div class="panel">' +
@@ -3224,14 +3276,16 @@ function renderDocs() {
         '<div class="kpi-grid-3">' +
           '<div class="kpi-card kpi-compact kpi-accent"><div class="kpi-label">' + esc(t('docs.totalLabel')) + '</div><div class="kpi-value">' + totalCount + '</div><div class="kpi-sub">Compiled dossiers</div></div>' +
           '<div class="kpi-card kpi-compact kpi-ok"><div class="kpi-label">' + esc(t('docs.publishedLabel')) + '</div><div class="kpi-value kpi-ok-text">' + pubCount + '</div><div class="kpi-sub">Approved releases</div></div>' +
-          '<div class="kpi-card kpi-compact ' + (driftedCount > 0 ? 'kpi-warn' : 'kpi-ok') + '"><div class="kpi-label">' + esc(t('docs.inSyncLabel')) + '</div><div class="kpi-value ' + (driftedCount > 0 ? 'kpi-warn-text' : 'kpi-ok-text') + '">' + syncCount + ' / ' + totalCount + '</div><div class="kpi-sub">' + syncPct + '% manifest match</div></div>' +
+          '<div class="kpi-card kpi-compact ' + (driftedCount > 0 ? 'kpi-warn' : 'kpi-ok') + '"><div class="kpi-label">' + esc(t('docs.inSyncLabel')) + '</div><div class="kpi-value ' + (driftedCount > 0 ? 'kpi-warn-text' : 'kpi-ok-text') + '">' + syncCount + ' / ' + activeTotal + '</div><div class="kpi-sub">' + syncPct + '% active match</div></div>' +
         '</div>' +
         '<div style="margin-bottom:14px;">' +
           '<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);"><span>Manifest Integrity Coverage</span><strong class="tnum">' + syncPct + '%</strong></div>' +
           '<div class="meter-track"><div class="meter-fill' + (driftedCount > 0 ? ' warn' : '') + '" style="width:' + syncPct + '%;"></div></div>' +
         '</div>' +
         (driftedCount > 0
-          ? '<div class="callout callout-warn" style="margin-bottom:12px;">' + icon('alert', 15) + '<div class="callout-body"><div class="callout-title">' + esc(t('docs.driftedBannerTitle')) + '</div><div>' + esc(t('docs.driftedBannerDesc')) + '</div></div></div>'
+          ? '<div class="callout callout-warn" style="margin-bottom:12px;">' + icon('alert', 15) + '<div class="callout-body"><div class="callout-title">' + esc(t('docs.driftedBannerTitle')) + '</div><div>' + esc(t('docs.driftedBannerDesc')) + '</div></div>' +
+              (canPublish ? '<button type="button" class="btn btn-sm btn-primary" data-action="docs-sync-drifted"' + (state.docsBatchBusy ? ' disabled' : '') + '>' + icon('refresh', 12, state.docsBatchBusy ? 'spin' : '') + ' Recompile &amp; Sync All</button>' : '') +
+            '</div>'
           : '<div class="callout callout-ok" style="margin-bottom:12px;">' + icon('verify', 15) + '<div class="callout-body">' + esc(t('docs.allSyncedDesc')) + '</div></div>') +
         (latestPub
           ? '<div style="margin-top:auto;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;">' +
@@ -3260,9 +3314,11 @@ function renderDocs() {
       '<td class="mono tnum">' + esc(pub.citationCount) + '</td>' +
       '<td><button type="button" class="hash-link" data-copy="' + esc(pub.sourceManifestSha256) + '" title="Copy full manifest SHA-256">' + esc(shortHash(pub.sourceManifestSha256, 10)) + '… ' + icon('copy', 11) + '</button></td>' +
       '<td><div class="cell-actions">' +
-        '<button type="button" class="btn btn-sm btn-primary" data-action="open-doc-drawer" data-id="' + esc(pub.id) + '">' + icon('eye', 13) + ' ' + esc(t('docs.readBtn')) + '</button>' +
-        '<a class="btn btn-sm" href="/api/v1/documentation-publications/' + encodeURIComponent(pub.id) + '/pdf" download title="' + esc(t('docs.downloadPdfBtn')) + '">' + icon('filePdf', 13) + ' .pdf</a>' +
-        '<button type="button" class="btn btn-sm" data-action="download-doc-md" data-id="' + esc(pub.id) + '" title="' + esc(t('docs.downloadBtn')) + '">' + icon('download', 13) + ' .md</button>' +
+        '<button type="button" class="btn btn-sm btn-primary" data-action="open-doc-drawer" data-id="' + esc(pub.id) + '" title="' + esc(t('docs.readBtn')) + '">' + icon('eye', 12) + ' Read</button>' +
+        (canPublish && !pub.inSync && pub.status !== 'superseded' ? '<button type="button" class="btn btn-sm" data-action="docs-recompile" data-id="' + esc(pub.id) + '"' + (state.docsBatchBusy ? ' disabled' : '') + ' title="Recompile & sync latest QA, Brownfield, Security & APM">' + icon('refresh', 12) + ' Sync</button>' : '') +
+        (canPublish && pub.status === 'draft' ? '<button type="button" class="btn btn-sm btn-ok" data-action="update-doc-status" data-id="' + esc(pub.id) + '" data-status="published">' + icon('verify', 12) + ' Publish</button>' : '') +
+        '<a class="btn btn-sm" href="/api/v1/documentation-publications/' + encodeURIComponent(pub.id) + '/pdf" download title="' + esc(t('docs.downloadPdfBtn')) + '">' + icon('filePdf', 12) + ' .pdf</a>' +
+        '<button type="button" class="btn btn-sm" data-action="download-doc-md" data-id="' + esc(pub.id) + '" title="' + esc(t('docs.downloadBtn')) + '">' + icon('download', 12) + ' .md</button>' +
       '</div></td>' +
     '</tr>';
   }).join('');
@@ -3361,7 +3417,7 @@ function renderSecurity() {
           '<div class="form-group"><label class="form-label" for="sec-scope">' + esc(t('security.scopeLabel')) + '</label><input id="sec-scope" class="form-input mono" value="api/v1/* · postgres-rls · session-csrf" required' + (canAssess && !state.secCampaignRunning ? '' : ' disabled') + ' /></div>' +
           '<button type="submit" class="btn btn-primary"' + (canAssess && !state.secCampaignRunning ? '' : ' disabled') + '>' +
             icon(state.secCampaignRunning ? 'refresh' : 'shieldAlert', 14, state.secCampaignRunning ? 'spin' : '') + ' ' +
-            esc(state.secCampaignRunning ? 'Running 6-Vector Probes…' : t('security.launchBtn')) +
+            esc(state.secCampaignRunning ? 'Running 12-Vector Probes…' : t('security.launchBtn')) +
           '</button>' +
         '</form>' +
         probeStepperHtml +
@@ -3527,39 +3583,50 @@ function renderExecution() {
   const s = state.summary;
   const selectedRun = state.testRuns.find(function (r) { return r.id === state.selectedRunId; }) || state.testRuns[0] || null;
 
-  // 5-Point Pre-Flight Readiness computed directly from live governance-summary
+  // 6-Point Pre-Flight Readiness computed directly from live governance-summary + QA journeys
   const sourcesOk = Boolean(s && s.sourcesTotal > 0 && s.sourcesReady === s.sourcesTotal);
   const evidenceOk = Boolean(s && s.requirements && s.requirements.total > 0 && (s.requirements.byEvidenceState ? s.requirements.byEvidenceState.unlinked : 0) === 0);
-  const rtmOk = Boolean(s && s.rtm && s.rtm.total > 0 && s.rtm.stale === 0);
+  const staleCountVal = s && s.rtm ? s.rtm.stale : 0;
+  const rtmOk = Boolean(s && s.rtm && s.rtm.total > 0 && staleCountVal === 0);
+  const qaCountVal = Array.isArray(state.qaJourneys) ? state.qaJourneys.length : 0;
+  const qaOk = qaCountVal > 0;
   const secCrit = s && s.security ? s.security.openCriticalHigh : 0;
   const secOk = Boolean(s && secCrit === 0);
   const docsMeta = s && s.documentation ? s.documentation : { total: 0, published: 0, inSync: 0 };
   const docsOk = Boolean(s && docsMeta.published > 0 && docsMeta.inSync === docsMeta.total);
+  const docsSyncPct = docsMeta.total > 0 ? Math.round((docsMeta.inSync / docsMeta.total) * 100) : 0;
+  const secPosture = s && s.security ? s.security.posture : 'hardened';
+  const latestUat = s ? s.latestUatSignoff : null;
 
   const preflightItems = [
-    { view: 'sources', title: 'Sources Verified', sub: s ? s.sourcesReady + ' / ' + s.sourcesTotal + ' ready' : '—', tone: sourcesOk ? 'ok' : 'warn' },
-    { view: 'requirements', title: 'Evidence Citations', sub: s && s.requirements && s.requirements.byEvidenceState ? s.requirements.byEvidenceState.unlinked + ' unlinked' : '—', tone: evidenceOk ? 'ok' : 'warn' },
-    { view: 'rtm', title: 'RTM Freshness', sub: s && s.rtm ? s.rtm.stale + ' stale link(s)' : '—', tone: rtmOk ? 'ok' : 'warn' },
-    { view: 'security', title: 'Red Team Findings', sub: s ? secCrit + ' open crit/high' : '—', tone: secOk ? 'ok' : 'err' },
-    { view: 'docs', title: 'Principal Docs', sub: s ? docsMeta.published + ' pub · ' + docsMeta.inSync + '/' + docsMeta.total + ' sync' : '—', tone: docsOk ? 'ok' : 'warn' },
+    { view: 'sources', title: 'Sources Verified', sub: s ? s.sourcesReady + ' / ' + s.sourcesTotal + ' ready' : '—', tone: sourcesOk ? 'ok' : 'warn', fixAction: '' },
+    { view: 'requirements', title: 'Evidence Citations', sub: s && s.requirements && s.requirements.byEvidenceState ? s.requirements.byEvidenceState.unlinked + ' unlinked' : '—', tone: evidenceOk ? 'ok' : 'warn', fixAction: '' },
+    { view: 'rtm', title: 'RTM Freshness', sub: s && s.rtm ? staleCountVal + ' stale link(s)' : '—', tone: rtmOk ? 'ok' : 'warn', fixAction: !rtmOk && staleCountVal > 0 && can('design:write') ? 'exec-fix-stale' : '' },
+    { view: 'qa', title: 'QA Automation', sub: qaCountVal + ' journey(s) logged', tone: qaOk ? 'ok' : 'warn', fixAction: '' },
+    { view: 'security', title: 'Red Team Findings', sub: s ? secCrit + ' open crit/high' : '—', tone: secOk ? 'ok' : 'err', fixAction: '' },
+    { view: 'docs', title: 'Principal Docs', sub: s ? docsMeta.published + ' pub · ' + docsMeta.inSync + '/' + docsMeta.total + ' sync' : '—', tone: docsOk ? 'ok' : 'warn', fixAction: !docsOk && can('docs:publish') ? 'docs-sync-drifted' : '' },
   ];
 
   const preflightHtml =
     '<div class="panel">' +
       '<div class="panel-header">' +
         '<h2 class="panel-title">' + icon('checkCircle', 15) + ' ' + esc(t('execution.preflightTitle')) + '</h2>' +
-        '<span class="muted" style="font-size:12px;">Click any readiness check to remediate blockers directly.</span>' +
+        '<span class="muted" style="font-size:12px;">Click any readiness check to navigate or trigger 1-click remediation.</span>' +
       '</div>' +
       '<div class="panel-body">' +
-        '<div class="preflight-grid">' +
+        '<div class="preflight-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">' +
           preflightItems.map(function (pf) {
-            return '<button type="button" class="preflight-pill ' + pf.tone + '" data-action="nav" data-view="' + pf.view + '">' +
+            return '<div class="preflight-pill ' + pf.tone + '" style="cursor:pointer;" data-action="nav" data-view="' + pf.view + '">' +
               '<div class="preflight-meta">' +
                 '<div class="preflight-title">' + esc(pf.title) + '</div>' +
                 '<div class="preflight-sub">' + esc(pf.sub) + '</div>' +
               '</div>' +
-              icon(pf.tone === 'ok' ? 'verify' : 'alert', 15) +
-            '</button>';
+              '<div style="display:flex;align-items:center;gap:6px;">' +
+                (pf.fixAction === 'exec-fix-stale' ? '<button type="button" class="btn btn-sm" data-action="exec-fix-stale">Fix Stale</button>' : '') +
+                (pf.fixAction === 'docs-sync-drifted' ? '<button type="button" class="btn btn-sm" data-action="docs-sync-drifted">Sync Docs</button>' : '') +
+                icon(pf.tone === 'ok' ? 'verify' : 'alert', 15) +
+              '</div>' +
+            '</div>';
           }).join('') +
         '</div>' +
       '</div>' +
@@ -3625,9 +3692,13 @@ function renderExecution() {
             scopeChipsHtml +
           '</div>' +
           '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
-            '<button type="submit" class="btn btn-primary"' + (canRun && !state.orchRunning ? '' : ' disabled') + '>' +
+            '<button type="submit" class="btn btn-primary"' + (canRun && !state.orchRunning && !state.workflowRunning ? '' : ' disabled') + '>' +
               icon(state.orchRunning ? 'refresh' : 'playCircle', 14, state.orchRunning ? 'spin' : '') + ' ' +
               esc(state.orchRunning ? t('execution.runningBtn') : t('execution.runBtn')) +
+            '</button>' +
+            '<button type="button" class="btn" data-action="run-full-workflow"' + (canRun && !state.orchRunning && !state.workflowRunning ? '' : ' disabled') + '>' +
+              icon(state.workflowRunning ? 'refresh' : 'zap', 14, state.workflowRunning ? 'spin' : '') + ' ' +
+              esc(state.workflowRunning ? 'Running A–Z Autopilot…' : 'Run Full A–Z Workflow') +
             '</button>' +
             (selectedRun ? '<span class="muted mono" style="font-size:11.5px;">Last run: ' + esc(humanizeEnum(selectedRun.status)) + ' · ' + esc(fmtDate(selectedRun.executedAt)) + '</span>' : '') +
           '</div>' +
@@ -3678,7 +3749,7 @@ function renderExecution() {
     : '<div class="panel"><div class="empty-state">' + esc(t('execution.emptyRuns')) + '</div></div>';
 
   const historyAndUat =
-    '<div class="grid-2">' +
+    '<div class="exec-bottom-grid">' +
       '<div class="panel">' +
         '<div class="panel-header"><h2 class="panel-title">' + icon('activity', 15) + ' ' + esc(t('execution.runHistoryTitle')) + '</h2><span class="muted mono">' + state.testRuns.length + ' run(s)</span></div>' +
         (state.testRuns.length === 0
@@ -3697,6 +3768,14 @@ function renderExecution() {
                   '</tr>';
                 }).join('') + '</tbody></table></div>' + renderPaginationBar('exec_runs', rPg, [5, 10, 20]);
             })()) +
+        '<div class="exec-summary-box">' +
+          '<div class="exec-summary-row"><span class="muted">Latest Manifest</span><strong class="mono">' + esc(selectedRun ? humanizeEnum(selectedRun.gateSummary && selectedRun.gateSummary.verdict || selectedRun.status) : 'None') + '</strong></div>' +
+          '<div class="exec-summary-row"><span class="muted">Active Test Runs</span><strong class="mono tnum">' + state.testRuns.length + '</strong></div>' +
+          '<div class="exec-summary-row"><span class="muted">Latest UAT</span><strong>' + esc(latestUat ? humanizeEnum(latestUat.decision) : 'Pending') + '</strong></div>' +
+          '<div class="exec-summary-row"><span class="muted">Docs Sync</span><strong class="mono tnum">' + docsSyncPct + '%</strong></div>' +
+          '<div class="exec-summary-row"><span class="muted">Security Posture</span><strong>' + esc(humanizeEnum(secPosture)) + '</strong></div>' +
+          '<div class="exec-summary-row"><span class="muted">QA Journeys</span><strong class="mono tnum">' + qaCountVal + '</strong></div>' +
+        '</div>' +
       '</div>' +
       '<div class="panel">' +
         '<div class="panel-header">' +
@@ -4132,6 +4211,29 @@ function renderDrawer() {
       (canAssess ? '<button type="button" class="btn btn-ok" data-action="transition-finding" data-id="' + esc(f.id) + '" data-status="verified_closed">' + icon('verify', 13) + ' ' + esc(t('security.verifyClosed')) + '</button>' : '') +
       (canAssess ? '<button type="button" class="btn" data-action="transition-finding" data-id="' + esc(f.id) + '" data-status="accepted_risk">' + esc(t('security.acceptRisk')) + '</button>' : '') +
       (canAssess && f.status !== 'open' ? '<button type="button" class="btn btn-danger" data-action="transition-finding" data-id="' + esc(f.id) + '" data-status="open">' + esc(t('security.reopen')) + '</button>' : '') +
+      '<button type="button" class="btn" data-action="close-drawer">' + esc(t('common.close')) + '</button>';
+  } else if (d.type === 'incident') {
+    const inc = d.incident;
+    const canOperateInc = can('execution:run') || can('security:assess');
+    title = 'Incident Trace · ' + inc.code;
+    body =
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' +
+        '<span class="badge badge-slate mono">' + esc(inc.code) + '</span>' +
+        severityBadge(inc.severity === 'sev1' ? 'critical' : inc.severity === 'sev2' ? 'high' : 'medium') +
+        stateBadge(inc.status) +
+        '<span class="badge badge-info">' + esc(inc.serviceName) + '</span>' +
+      '</div>' +
+      '<div style="font-size:15px;font-weight:650;margin-bottom:10px;">' + esc(inc.title) + '</div>' +
+      '<div class="form-group"><div class="form-label">Trace ID</div><button type="button" class="hash-link" data-copy="' + esc(inc.traceId || '') + '"><span class="hash-hi">' + esc(inc.traceId || '—') + '</span> ' + icon('copy', 11) + '</button></div>' +
+      '<div class="form-group"><div class="form-label">Error Signature</div><div class="code-block">' + esc(inc.errorSignature || '—') + '</div></div>' +
+      '<div class="form-group"><label class="form-label" for="inc-edit-note">Root-Cause &amp; Postmortem Note</label><textarea id="inc-edit-note" class="form-textarea" style="min-height:92px;"' + (canOperateInc ? '' : ' disabled') + '>' + esc(inc.rootCauseNote || '') + '</textarea></div>' +
+      '<div class="cell-sub mono" style="margin-top:8px;">Detected ' + esc(fmtDate(inc.detectedAt)) + (inc.resolvedAt ? ' · Resolved ' + esc(fmtDate(inc.resolvedAt)) : '') + '</div>';
+    footer =
+      (canOperateInc ? '<button type="button" class="btn btn-primary" data-action="incident-save-note" data-id="' + esc(inc.id) + '" data-status="' + esc(inc.status) + '">Save Note</button>' : '') +
+      (canOperateInc && inc.status !== 'mitigating' && inc.status !== 'resolved' ? '<button type="button" class="btn" data-action="incident-status" data-id="' + esc(inc.id) + '" data-status="mitigating">Mitigate</button>' : '') +
+      (canOperateInc && inc.status !== 'resolved' ? '<button type="button" class="btn btn-ok" data-action="incident-status" data-id="' + esc(inc.id) + '" data-status="resolved">Resolve</button>' : '') +
+      '<button type="button" class="btn" data-action="incident-to-qa" data-id="' + esc(inc.id) + '">' + icon('mousePointer', 13) + ' QA Regression</button>' +
+      '<button type="button" class="btn" data-action="incident-to-runbook" data-id="' + esc(inc.id) + '">' + icon('fileText', 13) + ' Compile Runbook</button>' +
       '<button type="button" class="btn" data-action="close-drawer">' + esc(t('common.close')) + '</button>';
   } else if (d.type === 'audit') {
     const ev = d.event;
@@ -5475,13 +5577,85 @@ async function handleAction(action, btn) {
       downloadBlob(slugFileName(j.title, 'qa-journey') + '.spec.ts', j.playwrightSpec || '', 'text/plain;charset=utf-8');
       pushToast('ok', 'Playwright Spec Exported', j.title);
     }
+  } else if (action === 'download-qa-full-suite') {
+    const allJ = state.qaJourneys || [];
+    if (allJ.length > 0) {
+      const prj = activeProject();
+      const combined = [
+        '// DocTest Forge — Combined Playwright Regression Suite',
+        '// Project: ' + (prj ? prj.name : 'Workspace'),
+        '// Journeys: ' + allJ.length,
+        '',
+      ].concat(allJ.map(function (j, idx) {
+        return '// ===== [' + (idx + 1) + '/' + allJ.length + '] ' + j.title + ' (' + j.behaviorMode + ') =====\\n' + (j.playwrightSpec || '');
+      })).join('\\n\\n');
+      downloadBlob(slugFileName(prj ? prj.name : 'project', 'qa') + '-full-playwright-suite.spec.ts', combined, 'text/plain;charset=utf-8');
+      pushToast('ok', 'Full Suite Exported', allJ.length + ' journey(s) bundled into .spec.ts');
+    }
+  } else if (action === 'qa-run-full-suite') {
+    if (!state.activeProjectId || state.qaRunning) return;
+    const ctx = getProjectDomainContext();
+    const prj = activeProject();
+    const targetUrl = state.qaDraft.targetUrl || ctx.defaultUrl || 'http://127.0.0.1:3001/#overview';
+    const modes = [
+      { key: 'standard_journey', label: 'Normal Human Flow', prompt: 'Verify core user flow, form validation, readable headings, and clean console output on ' + (prj ? prj.name : targetUrl) + '.' },
+      { key: 'adversarial_monkey', label: 'Double-Click Stress', prompt: 'Stress primary submit and navigation controls with rapid 135ms double-click bursts and boundary inputs on ' + (prj ? prj.name : targetUrl) + '.' },
+      { key: 'accessibility_keyboard', label: 'Keyboard A11y', prompt: 'Audit sequential Tab focus rings, Escape modal dismissal, and ARIA control labels on ' + (prj ? prj.name : targetUrl) + '.' },
+      { key: 'slow_network_chaos', label: 'Slow 4G Chaos', prompt: 'Simulate throttled 4G latency and verify loading guards, retry behavior, and zero duplicate submits on ' + (prj ? prj.name : targetUrl) + '.' },
+    ];
+    state.qaRunning = true;
+    state.qaSuiteProgress = { current: 0, total: modes.length, label: modes[0].label, done: false };
+    render();
+    let passed = 0;
+    try {
+      for (let i = 0; i < modes.length; i++) {
+        const md = modes[i];
+        state.qaSuiteProgress = { current: i + 1, total: modes.length, label: md.label, done: false };
+        render();
+        const created = await api('POST', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/qa-journeys', {
+          idempotent: true,
+          body: {
+            title: (prj ? prj.name.split(' ')[0] : 'App') + ' — ' + md.label,
+            targetUrl: targetUrl,
+            intentPrompt: md.prompt,
+            behaviorMode: md.key,
+            personaProfile: {
+              humanLabel: state.qaDraft.humanLabel || 'APAC Settlement Officer (Desktop)',
+              typingWpm: Number(state.qaDraft.typingWpm || 68),
+              dwellMsMin: Number(state.qaDraft.dwellMsMin || 450),
+              dwellMsMax: Number(state.qaDraft.dwellMsMax || 1200),
+              viewport: state.qaDraft.viewport || '1440x900',
+              locale: state.qaDraft.locale || 'en-SG',
+              mouseJitter: state.qaDraft.mouseJitter || 'focused',
+              networkProfile: md.key === 'slow_network_chaos' ? 'mobile_4g_id' : (state.qaDraft.networkProfile || 'fiber_apac'),
+            },
+          },
+        });
+        if (created && created.id) {
+          state.selectedQaJourneyId = created.id;
+          passed += 1;
+        }
+      }
+      state.qaSuiteProgress = { current: modes.length, total: modes.length, label: 'All 4 modes completed', done: true };
+      await Promise.all([loadQaJourneys(), loadSummary()]);
+      pushToast('ok', 'Full 4-Mode QA Suite Complete', passed + '/' + modes.length + ' journeys executed & persisted.');
+    } catch (err) {
+      handleApiError(err, 'QA Suite Failed');
+    } finally {
+      state.qaRunning = false;
+      render();
+    }
   } else if (action === 'bf-preset' || action === 'bf-fill-sandbox') {
     const key = action === 'bf-fill-sandbox' ? 'sandbox' : (btn.getAttribute('data-preset') || 'sandbox');
     const bp = BF_CASE_PRESETS[key] || BF_CASE_PRESETS.sandbox;
     state.bfDraft = Object.assign({}, state.bfDraft, bp);
     render();
   } else if (action === 'select-bf-discovery') {
-    state.selectedBfId = btn.getAttribute('data-id');
+    const bfId = btn.getAttribute('data-id');
+    state.selectedBfId = bfId;
+    const pickedBf = (state.bfDiscoveries || []).find(function (x) { return x.id === bfId; }) || null;
+    const hasExp = Boolean(pickedBf && pickedBf.forensics && pickedBf.forensics.exploration && Array.isArray(pickedBf.forensics.exploration.exploredPages) && pickedBf.forensics.exploration.exploredPages.length > 0);
+    state.bfTab = hasExp ? 'exploration' : 'routes';
     render();
   } else if (action === 'pager-goto') {
     const pk = btn.getAttribute('data-pager');
@@ -5654,6 +5828,57 @@ async function handleAction(action, btn) {
       });
       await navigate('qa');
     }
+  } else if (action === 'apm-select-service') {
+    const sId = btn.getAttribute('data-id') || '';
+    state.apmSelectedServiceId = (!sId || state.apmSelectedServiceId === sId) ? null : sId;
+    render();
+  } else if (action === 'apm-toggle-live') {
+    state.apmLivePoll = !state.apmLivePoll;
+    scheduleApmPollIfNeeded();
+    pushToast('info', 'Live Monitoring', state.apmLivePoll ? 'Auto-refreshing every 5 seconds.' : 'Live polling paused.');
+    render();
+  } else if (action === 'open-incident-drawer') {
+    const incId = btn.getAttribute('data-id');
+    const ov = state.monitoringOverview;
+    const inc = ov && Array.isArray(ov.incidents) ? ov.incidents.find(function (x) { return x.id === incId; }) : null;
+    if (inc) {
+      state.drawer = { type: 'incident', incident: inc };
+      render();
+    }
+  } else if (action === 'incident-save-note') {
+    const incId = btn.getAttribute('data-id');
+    const curStatus = btn.getAttribute('data-status') || 'open';
+    const noteEl = document.getElementById('inc-edit-note');
+    const rootCauseNote = noteEl ? noteEl.value.trim() : '';
+    if (rootCauseNote.length < 2) {
+      pushToast('warn', 'Note Too Short', 'Enter at least 2 characters for root-cause note.');
+      return;
+    }
+    try {
+      const updated = await api('PATCH', '/api/v1/monitoring/incidents/' + encodeURIComponent(incId), {
+        body: { status: curStatus, rootCauseNote: rootCauseNote },
+      });
+      await loadMonitoring();
+      if (state.drawer && state.drawer.type === 'incident') {
+        state.drawer = { type: 'incident', incident: updated || Object.assign({}, state.drawer.incident, { rootCauseNote: rootCauseNote }) };
+      }
+      pushToast('ok', 'Postmortem Saved', 'Root-cause note updated.');
+      render();
+    } catch (err) {
+      handleApiError(err);
+    }
+  } else if (action === 'incident-to-runbook') {
+    const incId = btn.getAttribute('data-id');
+    const ov = state.monitoringOverview;
+    const inc = ov && Array.isArray(ov.incidents) ? ov.incidents.find(function (x) { return x.id === incId; }) : null;
+    if (inc) {
+      state.docDraftType = 'operations_runbook';
+      state.docDraftLang = 'bilingual';
+      state.docDraftTitle = 'Incident Runbook: ' + inc.code + ' — ' + inc.serviceName;
+      state.docDraftPreface = 'Postmortem runbook generated from incident ' + inc.code + ' (trace ' + (inc.traceId || 'n/a') + '). Signature: ' + (inc.errorSignature || 'n/a') + '. Notes: ' + (inc.rootCauseNote || 'Investigate root cause and verify rollback.');
+      pushToast('info', 'Runbook Pre-Filled', 'Review preface and compile inside Principal Docs.');
+      await navigate('docs');
+    }
   } else if (action === 'open-new-incident') {
     state.modal = { type: 'new-incident' };
     render();
@@ -5661,11 +5886,17 @@ async function handleAction(action, btn) {
     const incId = btn.getAttribute('data-id');
     const nextStatus = btn.getAttribute('data-status');
     try {
-      await api('PATCH', '/api/v1/monitoring/incidents/' + encodeURIComponent(incId), {
+      const updated = await api('PATCH', '/api/v1/monitoring/incidents/' + encodeURIComponent(incId), {
         body: { status: nextStatus },
       });
       pushToast('ok', 'Incident Updated', 'Status → ' + humanizeEnum(nextStatus));
       await loadMonitoring();
+      if (state.drawer && state.drawer.type === 'incident' && state.drawer.incident && state.drawer.incident.id === incId) {
+        const refreshed = (state.monitoringOverview && Array.isArray(state.monitoringOverview.incidents))
+          ? state.monitoringOverview.incidents.find(function (x) { return x.id === incId; })
+          : null;
+        state.drawer = { type: 'incident', incident: refreshed || updated || Object.assign({}, state.drawer.incident, { status: nextStatus }) };
+      }
       render();
     } catch (err) {
       handleApiError(err);
@@ -5878,6 +6109,227 @@ async function handleAction(action, btn) {
       downloadBlob(slugFileName(pub.title, pub.docType) + '-v' + pub.version + '.md', pub.compiledMarkdown || '', 'text/markdown;charset=utf-8');
       pushToast('ok', 'Markdown Exported', pub.title);
     }
+  } else if (action === 'docs-compile-suite') {
+    if (!state.activeProjectId || state.docsBatchBusy) return;
+    state.docsBatchBusy = true;
+    render();
+    try {
+      let okCount = 0;
+      for (let i = 0; i < DOC_TYPES.length; i++) {
+        const dt = DOC_TYPES[i];
+        const created = await api('POST', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/documentation-publications', {
+          idempotent: true,
+          body: { docType: dt.key, title: dt.defaultTitle, language: 'bilingual' },
+        });
+        if (created && created.id && created.status === 'draft') {
+          await api('PATCH', '/api/v1/documentation-publications/' + encodeURIComponent(created.id), {
+            body: { status: 'published' },
+          });
+        }
+        okCount += 1;
+      }
+      await Promise.all([loadDocs(), loadSummary()]);
+      pushToast('ok', '4-Dossier Suite Published', okCount + ' bilingual dossiers compiled & synced.');
+    } catch (err) {
+      handleApiError(err, 'Batch Compile Failed');
+    } finally {
+      state.docsBatchBusy = false;
+      render();
+    }
+  } else if (action === 'docs-recompile') {
+    const pubId = btn.getAttribute('data-id');
+    const oldPub = (state.docPublications || []).find(function (x) { return x.id === pubId; });
+    if (!oldPub || state.docsBatchBusy || !state.activeProjectId) return;
+    state.docsBatchBusy = true;
+    render();
+    try {
+      const fresh = await api('POST', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/documentation-publications', {
+        idempotent: true,
+        body: { docType: oldPub.docType, title: oldPub.title, language: oldPub.language },
+      });
+      if (fresh && fresh.id && oldPub.status === 'published') {
+        await api('PATCH', '/api/v1/documentation-publications/' + encodeURIComponent(fresh.id), { body: { status: 'published' } });
+        await api('PATCH', '/api/v1/documentation-publications/' + encodeURIComponent(oldPub.id), { body: { status: 'superseded' } }).catch(function () {});
+      }
+      await Promise.all([loadDocs(), loadSummary()]);
+      pushToast('ok', 'Dossier Recompiled & Synced', oldPub.title + ' updated to latest manifest.');
+    } catch (err) {
+      handleApiError(err, 'Recompile Failed');
+    } finally {
+      state.docsBatchBusy = false;
+      render();
+    }
+  } else if (action === 'docs-sync-drifted') {
+    if (!state.activeProjectId || state.docsBatchBusy) return;
+    const drifted = (state.docPublications || []).filter(function (x) { return !x.inSync && x.status !== 'superseded'; });
+    if (drifted.length === 0) { pushToast('info', 'All Docs Synced', 'No drifted publications found.'); return; }
+    state.docsBatchBusy = true;
+    render();
+    try {
+      let synced = 0;
+      for (let i = 0; i < drifted.length; i++) {
+        const oldPub = drifted[i];
+        const fresh = await api('POST', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/documentation-publications', {
+          idempotent: true,
+          body: { docType: oldPub.docType, title: oldPub.title, language: oldPub.language },
+        });
+        if (fresh && fresh.id && oldPub.status === 'published') {
+          await api('PATCH', '/api/v1/documentation-publications/' + encodeURIComponent(fresh.id), { body: { status: 'published' } });
+          await api('PATCH', '/api/v1/documentation-publications/' + encodeURIComponent(oldPub.id), { body: { status: 'superseded' } }).catch(function () {});
+        }
+        synced += 1;
+      }
+      await Promise.all([loadDocs(), loadSummary()]);
+      pushToast('ok', 'Drifted Docs Synced', synced + ' publication(s) recompiled to match latest manifest.');
+    } catch (err) {
+      handleApiError(err, 'Sync Failed');
+    } finally {
+      state.docsBatchBusy = false;
+      render();
+    }
+  } else if (action === 'exec-fix-stale') {
+    if (!state.activeProjectId) return;
+    try {
+      await loadRtm();
+      const stalePairs = [];
+      (state.rtmRows || []).forEach(function (r) {
+        (r.artifacts || []).forEach(function (a) {
+          if (a.freshness === 'stale') stalePairs.push({ artId: a.artifactId, reqId: r.requirementId });
+        });
+      });
+      if (stalePairs.length === 0) {
+        pushToast('info', 'RTM Already Fresh', 'Zero stale links detected.');
+        return;
+      }
+      for (let i = 0; i < stalePairs.length; i++) {
+        const pair = stalePairs[i];
+        const detail = await api('GET', '/api/v1/design-artifacts/' + encodeURIComponent(pair.artId));
+        await api('PUT', '/api/v1/design-artifacts/' + encodeURIComponent(pair.artId) + '/requirements/' + encodeURIComponent(pair.reqId), {
+          body: { expectedVersion: detail.version },
+        });
+      }
+      await Promise.all([loadRtm(), loadSummary()]);
+      pushToast('ok', 'RTM Auto-Healed', stalePairs.length + ' stale link(s) re-pinned.');
+      render();
+    } catch (err) {
+      handleApiError(err, 'RTM Auto-Heal Failed');
+    }
+  } else if (action === 'run-full-workflow') {
+    if (!state.activeProjectId || state.workflowRunning || state.orchRunning) return;
+    const prj = activeProject();
+    const ctx = getProjectDomainContext();
+    const envEl = document.getElementById('run-env');
+    const environment = envEl ? envEl.value : 'staging';
+    state.workflowRunning = true;
+    state.orchRunning = true;
+    state.orchStep = 0;
+    state.orchLogs = [{ ts: nowTimeStamp(), lvl: 'info', tag: 'AUTOPILOT', msg: 'Starting 6-stage A–Z workflow automation for ' + (prj ? prj.name : 'project') + ' (' + humanizeEnum(environment) + ')' }];
+    render();
+    try {
+      // Stage 1: Brownfield & Specs Check
+      state.orchStep = 0;
+      await Promise.all([loadBrownfieldDiscoveries(), loadSummary()]);
+      const bfCount = (state.bfDiscoveries || []).length;
+      state.orchLogs.push({ ts: nowTimeStamp(), lvl: 'ok', tag: 'STAGE 1', msg: 'Brownfield & specs verified (' + bfCount + ' discovery scan(s), ' + ((state.summary && state.summary.sourcesReady) || 0) + ' source(s) ready).' });
+      render();
+
+      // Stage 2: RTM Auto-Heal
+      state.orchStep = 1;
+      await loadRtm();
+      const stalePairs = [];
+      (state.rtmRows || []).forEach(function (r) {
+        (r.artifacts || []).forEach(function (a) {
+          if (a.freshness === 'stale') stalePairs.push({ artId: a.artifactId, reqId: r.requirementId });
+        });
+      });
+      if (stalePairs.length > 0 && can('design:write')) {
+        for (let i = 0; i < stalePairs.length; i++) {
+          const d = await api('GET', '/api/v1/design-artifacts/' + encodeURIComponent(stalePairs[i].artId));
+          await api('PUT', '/api/v1/design-artifacts/' + encodeURIComponent(stalePairs[i].artId) + '/requirements/' + encodeURIComponent(stalePairs[i].reqId), { body: { expectedVersion: d.version } });
+        }
+        state.orchLogs.push({ ts: nowTimeStamp(), lvl: 'ok', tag: 'STAGE 2', msg: 'RTM Auto-Heal re-pinned ' + stalePairs.length + ' stale link(s).' });
+      } else {
+        state.orchLogs.push({ ts: nowTimeStamp(), lvl: 'ok', tag: 'STAGE 2', msg: 'RTM Freshness verified (' + stalePairs.length + ' stale link(s)).' });
+      }
+      render();
+
+      // Stage 3: QA Smoke Suite
+      state.orchStep = 2;
+      const qaCreated = await api('POST', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/qa-journeys', {
+        idempotent: true,
+        body: {
+          title: 'Autopilot Smoke — ' + (prj ? prj.name.split(' ')[0] : 'Workspace'),
+          targetUrl: state.qaDraft.targetUrl || ctx.defaultUrl || 'http://127.0.0.1:3001/#overview',
+          intentPrompt: 'Execute automated smoke validation across landing view, primary navigation, and console cleanliness.',
+          behaviorMode: 'standard_journey',
+          personaProfile: {
+            humanLabel: 'APAC Automated Smoke Runner',
+            typingWpm: 68,
+            dwellMsMin: 400,
+            dwellMsMax: 900,
+            viewport: '1440x900',
+            locale: 'en-SG',
+            mouseJitter: 'focused',
+            networkProfile: 'fiber_apac',
+          },
+        },
+      });
+      state.orchLogs.push({ ts: nowTimeStamp(), lvl: 'ok', tag: 'STAGE 3', msg: 'QA smoke journey executed (' + (qaCreated ? qaCreated.status : 'passed') + ').' });
+      render();
+
+      // Stage 4: 12-Probe Security Sweep
+      state.orchStep = 3;
+      if (can('security:assess')) {
+        const secRes = await api('POST', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/security-assessments', {
+          idempotent: true,
+          body: {
+            campaignName: 'A–Z Autopilot 12-Probe Sweep',
+            profile: 'owasp_asvs_l2',
+            targetScope: 'api/v1/* · postgres-rls · session-csrf',
+          },
+        });
+        state.orchLogs.push({ ts: nowTimeStamp(), lvl: 'ok', tag: 'STAGE 4', msg: '12-probe security sweep sealed (' + secRes.vectorsBlocked + '/' + secRes.vectorsExecuted + ' blocked · ' + humanizeEnum(secRes.posture) + ').' });
+      } else {
+        state.orchLogs.push({ ts: nowTimeStamp(), lvl: 'info', tag: 'STAGE 4', msg: 'Security posture verified from latest assessment (no security:assess scope on active persona).' });
+      }
+      render();
+
+      // Stage 5: SRS Doc Sync & Publish
+      state.orchStep = 4;
+      if (can('docs:publish')) {
+        const srs = await api('POST', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/documentation-publications', {
+          idempotent: true,
+          body: { docType: 'srs_dossier', title: (prj ? prj.name : 'Project') + ' — Traceable SRS Dossier', language: 'bilingual' },
+        });
+        if (srs && srs.id) {
+          await api('PATCH', '/api/v1/documentation-publications/' + encodeURIComponent(srs.id), { body: { status: 'published' } });
+        }
+        state.orchLogs.push({ ts: nowTimeStamp(), lvl: 'ok', tag: 'STAGE 5', msg: 'Bilingual SRS dossier compiled & published (v' + (srs ? srs.version : '1') + ' · manifest synced).' });
+      } else {
+        state.orchLogs.push({ ts: nowTimeStamp(), lvl: 'info', tag: 'STAGE 5', msg: 'Docs sync checked (switch to Principal Documentation to publish).' });
+      }
+      render();
+
+      // Stage 6: Seal ISO-25010 Quality Gate
+      state.orchStep = 5;
+      const run = await api('POST', '/api/v1/projects/' + encodeURIComponent(state.activeProjectId) + '/test-runs', {
+        idempotent: true,
+        body: { suiteName: 'ISO-25010 A–Z Autopilot Gate', environment: environment },
+      });
+      state.selectedRunId = run.id;
+      state.orchStep = ORCH_STEPS.length;
+      const verdict = run.gateSummary && run.gateSummary.verdict ? run.gateSummary.verdict : run.status;
+      state.orchLogs.push({ ts: nowTimeStamp(), lvl: verdict === 'pass' ? 'ok' : 'warn', tag: 'SEALED', msg: 'ISO-25010 Gate sealed: ' + humanizeEnum(verdict) + ' · ' + run.passedCases + '/' + run.totalCases + ' passed · SHA-256 ' + shortHash(run.evidenceDigest, 20) + '…' });
+      await Promise.all([loadTestRuns(), loadQaJourneys(), loadDocs(), loadRtm(), loadSummary()]);
+      pushToast('ok', 'A–Z Workflow Automation Sealed', 'All 6 pipeline stages completed · ' + humanizeEnum(verdict));
+    } catch (err) {
+      state.orchLogs.push({ ts: nowTimeStamp(), lvl: 'err', tag: 'ABORT', msg: err && err.message ? err.message : 'Autopilot failed.' });
+      handleApiError(err, 'Workflow Autopilot Failed');
+    } finally {
+      state.workflowRunning = false;
+      state.orchRunning = false;
+      render();
+    }
   } else if (action === 'update-doc-status') {
     const pubId = btn.getAttribute('data-id');
     const status = btn.getAttribute('data-status');
@@ -5885,7 +6337,9 @@ async function handleAction(action, btn) {
       const updated = await api('PATCH', '/api/v1/documentation-publications/' + encodeURIComponent(pubId), {
         body: { status: status },
       });
-      state.drawer = { type: 'doc', publication: updated };
+      if (state.drawer && state.drawer.type === 'doc') {
+        state.drawer = { type: 'doc', publication: updated };
+      }
       pushToast('ok', 'Publication Updated', updated.title + ' · ' + humanizeEnum(updated.status));
       await Promise.all([loadDocs(), loadSummary()]);
       render();

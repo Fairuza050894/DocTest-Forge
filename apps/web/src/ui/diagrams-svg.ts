@@ -96,7 +96,7 @@ ${SHARED_SVG_DEFS}
   <rect width="422" height="82" rx="5" fill="var(--bg-subtle, #F0F2F5)" stroke="var(--border-strong, #CBD2DC)" stroke-width="1.2"/>
   <rect width="422" height="4" rx="2" fill="var(--accent, #0F3D7A)"/>
   <text x="14" y="25" font-family="Inter, sans-serif" font-size="12" font-weight="700" fill="var(--text-primary, #0B1220)">Core Governance &amp; Assurance Engine</text>
-  <text x="14" y="42" font-family="JetBrains Mono, monospace" font-size="9.5" fill="var(--text-secondary, #475467)">12-Role × 29-Perm RBAC · Intake SHA-256 · RTM · Red Team 12-Probe STRIDE/CVSS</text>
+  <text x="14" y="42" font-family="JetBrains Mono, monospace" font-size="8.7" fill="var(--text-secondary, #475467)">12-Role × 29-Perm RBAC · SHA-256 Intake · Live RTM · 12-Probe STRIDE/CVSS</text>
   <rect x="14" y="53" width="122" height="20" rx="3" fill="var(--bg-surface, #FFFFFF)" stroke="var(--border, #E2E6ED)"/>
   <text x="23" y="66" font-family="JetBrains Mono, monospace" font-size="9.2" fill="var(--text-primary, #0B1220)">QA Behavior Studio</text>
   <rect x="146" y="53" width="126" height="20" rx="3" fill="var(--bg-surface, #FFFFFF)" stroke="var(--border, #E2E6ED)"/>
@@ -128,7 +128,7 @@ ${SHARED_SVG_DEFS}
   <rect width="212" height="176" rx="6" fill="var(--bg-surface, #FFFFFF)" stroke="var(--ok-bar, #12B76A)" stroke-width="1.5"/>
   <rect width="212" height="28" rx="5" fill="var(--ok-bg, #ECFDF3)"/>
   <text x="14" y="18" font-family="Inter, sans-serif" font-size="11.5" font-weight="700" fill="var(--ok-text, #067647)">PostgreSQL 17 (FORCE RLS)</text>
-  <text x="14" y="48" font-family="JetBrains Mono, monospace" font-size="9.5" fill="var(--text-primary, #0B1220)">app.current_tenant_id</text>
+  <text x="14" y="48" font-family="JetBrains Mono, monospace" font-size="9.5" fill="var(--text-primary, #0B1220)">SET LOCAL app.tenant_id</text>
   <text x="14" y="66" font-family="Inter, sans-serif" font-size="10" fill="var(--text-secondary, #475467)">• 15 Tenant-Scoped Tables</text>
   <text x="14" y="83" font-family="Inter, sans-serif" font-size="10" fill="var(--text-secondary, #475467)">• Append-Only audit_events</text>
   <text x="14" y="100" font-family="Inter, sans-serif" font-size="10" fill="var(--text-secondary, #475467)">• QA Journeys &amp; Brownfield</text>
@@ -158,11 +158,14 @@ ${SHARED_SVG_DEFS}
 <line x1="597" y1="300" x2="597" y2="324" stroke="var(--ok-bar, #12B76A)" stroke-width="1.4" marker-end="url(#dtf-arr-ok)"/>
 
 <line x1="696" y1="242" x2="764" y2="194" stroke="var(--ok-bar, #12B76A)" stroke-width="1.5" marker-end="url(#dtf-arr-ok)"/>
-<text x="720" y="205" font-family="JetBrains Mono, monospace" font-size="8.5" fill="var(--ok-text, #067647)">RLS SQL</text>
+<rect x="703" y="191" width="54" height="15" rx="2" fill="var(--bg-canvas, #F6F7F9)"/>
+<text x="730" y="201" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.2" font-weight="600" fill="var(--ok-text, #067647)">RLS SQL</text>
 
 <line x1="696" y1="365" x2="764" y2="245" stroke="var(--ok-bar, #12B76A)" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#dtf-arr-ok)"/>
 
 <line x1="696" y1="276" x2="764" y2="342" stroke="var(--warn-bar, #D97706)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#dtf-arr-muted)"/>
+<rect x="702" y="317" width="60" height="14" rx="2" fill="var(--bg-canvas, #F6F7F9)"/>
+<text x="732" y="327" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="7.6" font-weight="600" fill="var(--warn-text, #B54708)">CDP / GET</text>
 <text x="719" y="330" font-family="JetBrains Mono, monospace" font-size="8.2" fill="var(--warn-text, #B54708)">GET</text>
 </svg>`;
 }

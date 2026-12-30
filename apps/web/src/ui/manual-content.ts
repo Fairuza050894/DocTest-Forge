@@ -920,6 +920,7 @@ const MANUAL_CONTENT: { en: ManualLocale; id: ManualLocale } = {
             bullets: [
               '11-Action Visual Filmstrip: Supports navigate (NAV), hover (HOV), click (CLK), type_human (TYP), wait_dwell (DWL), assert_visual (AST), double_click_race (DBL-RACE), keyboard_tab (TAB), paste_boundary (PASTE), back_nav_probe (BACK), and network_throttle (4G). The studio focuses the first failed step, then first healed step.',
               '3-Pane Forensic Trace Inspector: Combines (1) inline SVG replay overlay with Bezier pointer curves, concentric double-click ripples, focus-ring highlights, and networkCall/consoleSignal trap footer; (2) 4-strategy locatorCandidates matrix (ARIA Role, Label, data-testid, CSS/XPath with confidence % and Selected/Fallback/Missing/Brittle status) plus a11yNote; and (3) detected anomaly cards above downloadable Playwright .spec.ts.',
+              '1-Click Full 4-Mode Suite & Combined Export: Run Normal, Double-Click Stress, Keyboard A11y, and Slow 4G journeys sequentially with a 4-tile QA Suite KPI strip, non-empty Load Speed telemetry fallback, and combined Playwright suite export (.spec.ts).',
               '1-Click Defect Escalation: POST /api/v1/qa-journeys/{journeyId}/escalate (CSRF + Idempotency-Key) converts detected anomalies into a traceable Test Case artifact and a Red Team RT-### security finding.',
               'Operational Honesty: Filmstrips, Web Vitals, self-healing matrices, and chaos anomalies run as deterministic built-in simulations rather than outbound Chromium clusters; export generated .spec.ts files into real CI runners for live browser testing.',
             ],
@@ -960,7 +961,7 @@ const MANUAL_CONTENT: { en: ManualLocale; id: ManualLocale } = {
           },
           {
             heading: '5-Axis Scorecard, 6-Tab Explorer, Live ERD & Takeover Pack Promotion',
-            body: 'Each forensic discovery computes a handoverVerdict (takeover_ready, conditional_remediation, or reject_vendor_handover) and a 5-axis scorecard (overallScore, apiClarityScore, domTestabilityScore, securityHygieneScore, resilienceIdempotencyScore, docsCompletenessScore) across six tabs: (1) Routes, (2) Handover Smells (severity, category, mono evidence, concrete takeoverAction), (3) DOM Locators (raw brittle selector → recommended Playwright locator + testability badge), (4) OpenAPI 3.1 (copy / .yaml download), (5) ERD DDL (copy / .sql download / 1-click Visualize in Live ERD inside #design), and (6) Headers, Reqs & QA (plus 1-click Stress-Test in QA Chaos Studio pre-filled in adversarial_monkey mode). Downloadable Forensic Dossier PDFs are served via GET /api/v1/brownfield-discoveries/{id}/forensic-dossier.pdf. Calling POST /api/v1/brownfield-discoveries/{id}/promote with createArchitectureArtifact, createOpenApiArtifact, createErdDdlArtifact, and seedQaJourneys atomically promotes the full takeover pack.',
+            body: 'Each forensic discovery computes a handoverVerdict (takeover_ready, conditional_remediation, or reject_vendor_handover) and a 5-axis scorecard (overallScore, apiClarityScore, domTestabilityScore, securityHygieneScore, resilienceIdempotencyScore, docsCompletenessScore) across six tabs: (1) Routes, (2) Handover Smells (severity, category, mono evidence, concrete takeoverAction), (3) DOM Locators (raw brittle selector → recommended Playwright locator + testability badge), (4) OpenAPI 3.1 (copy / .yaml download), (5) ERD DDL (inline interactive SVG diagram via renderDynamicErdSvg, copy, .sql download, and 1-click Visualize in Live ERD inside #design), and (6) Headers, Reqs & QA (including Blueprint Summary sub-tab and 1-click Stress-Test in QA Chaos Studio pre-filled in adversarial_monkey mode). Selecting any discovery switches automatically to Exploration (when explored pages exist) or Routes. Downloadable Forensic Dossier PDFs are served via GET /api/v1/brownfield-discoveries/{id}/forensic-dossier.pdf. Calling POST /api/v1/brownfield-discoveries/{id}/promote with createArchitectureArtifact, createOpenApiArtifact, createErdDdlArtifact, and seedQaJourneys atomically promotes the full takeover pack.',
           },
         ],
       },
@@ -975,7 +976,7 @@ const MANUAL_CONTENT: { en: ManualLocale; id: ManualLocale } = {
         sections: [
           {
             heading: 'Principal Documentation & Drift Detection (#docs)',
-            body: 'The Principal Documentation role (docs:publish) compiles four authoritative publication types (srs_dossier, api_arch_handbook, operations_runbook, release_manual) in en, id, or bilingual mode. Every publication pins sourceManifestSha256 and citationCount against live project state. If an upstream source, requirement, design artifact, or test run changes afterward, subsequent reads automatically flag inSync: false until a new edition is compiled and published (draft → published → superseded).',
+            body: 'The Principal Documentation role (docs:publish) compiles four authoritative publication types (srs_dossier, api_arch_handbook, operations_runbook, release_manual) in en, id, or bilingual mode—individually or via 1-Click Compile All 4 Dossiers. Generated markdown and PDF dossiers automatically embed redacted QA Automation runs, Brownfield Discovery summaries, latest 12-probe Security campaign metrics, and APM services/incidents. Every publication pins sourceManifestSha256 and citationCount against live project state; if upstream artifacts change, inSync: false triggers 1-Click Recompile & Sync (draft → published → superseded) plus inline Publish buttons.',
           },
           {
             heading: 'Native Pure-TypeScript %PDF-1.4 Export Engine (Zero External Dependencies)',
@@ -1006,8 +1007,8 @@ const MANUAL_CONTENT: { en: ManualLocale; id: ManualLocale } = {
         recommendedRole: 'UAT Approver',
         sections: [
           {
-            heading: '5-Point Pre-Flight, Quality Gates & Segregated UAT Sign-Off (#execution)',
-            body: 'QA Engineers (execution:run) trigger POST /api/v1/projects/{projectId}/test-runs targeting sandbox, staging, or pre_prod_apac with Idempotency-Key. Each run evaluates active test_case artifacts, calculates evidenceCoveragePct, rtmCoveragePct, and staleTraceCount, and seals an immutable TestRun.evidenceDigest. A distinct human UAT Approver (uat:approve) records POST /api/v1/projects/{projectId}/uat-signoffs bound strictly to that exact digest.',
+            heading: '6-Point Pre-Flight, A–Z Workflow Autopilot & UAT Sign-Off (#execution)',
+            body: 'QA Engineers (execution:run) trigger deterministic POST /api/v1/projects/{projectId}/test-runs quality gates or launch the 1-Click 6-Stage A–Z Workflow Automation (Brownfield & Specs check → RTM Auto-Heal → QA Smoke Suite → 12-Probe Security Sweep → Bilingual SRS Sync & Publish → Seal ISO-25010 Gate). Pre-Flight exposes 6 live readiness tiles with inline Fix Stale and Sync Docs auto-remediation controls. A distinct human UAT Approver (uat:approve) records POST /api/v1/projects/{projectId}/uat-signoffs bound strictly to the sealed TestRun.evidenceDigest.',
           },
           {
             heading: 'Datadog-Style Post-Deploy Live Monitoring (#monitoring)',
@@ -1015,6 +1016,7 @@ const MANUAL_CONTENT: { en: ManualLocale; id: ManualLocale } = {
             bullets: [
               'Traced Incidents Linked to REQ-ID: Simulate or record incidents (sev1, sev2, sev3) via POST /api/v1/projects/{projectId}/monitoring/incidents referencing a serviceId, errorSignature, rootCauseNote, and optional linkedRequirementId.',
               'Mitigate & Resolve Loop: Transition incidents open → mitigating → resolved via PATCH /api/v1/monitoring/incidents/{incidentId}; service and overall project health statuses recalculate automatically inside PostgreSQL 17.',
+              'Interactive Drill-Down, Live 5s Poll & Incident Trace Drawer: Click any un-truncated service card to filter Golden Signals charts and incidents (with All Services reset), toggle Live 5s auto-refresh, or open the Incident Trace & Postmortem Drawer to edit root-cause notes, mitigate/resolve status, launch QA Regression, or compile an Operations Runbook.',
               '1-Click QA Regression Loop: From any traced incident, operators launch a pre-filled QA Human-Behavior regression journey inside #qa targeting the impacted service flow and linked requirement.',
               'Transparency Note: Post-deploy series points and simulated incident injections represent built-in observability workbench telemetry for governance demonstration, not live ingestion from an external Datadog agent or production APM collector.',
             ],
@@ -1353,6 +1355,7 @@ curl -sS -X POST "http://127.0.0.1:3100/api/v1/projects/<PROJECT_UUID>/brownfiel
             bullets: [
               'Filmstrip Visual 11-Aksi: Mendukung navigate (NAV), hover (HOV), click (CLK), type_human (TYP), wait_dwell (DWL), assert_visual (AST), double_click_race (DBL-RACE), keyboard_tab (TAB), paste_boundary (PASTE), back_nav_probe (BACK), dan network_throttle (4G). Fokus otomatis jatuh ke langkah gagal pertama, lalu langkah healed pertama.',
               'Inspektor Forensik 3 Panel: (1) Wireframe replay SVG dengan kurva Bezier kursor, riak konsentris klik-ganda, sorotan fokus, serta footer networkCall/consoleSignal; (2) matriks locatorCandidates 4-strategi (ARIA Role, Label, data-testid, CSS/XPath dengan % keyakinan dan status Selected/Fallback/Missing/Brittle) serta a11yNote; dan (3) kartu anomali di atas .spec.ts siap unduh.',
+              'Suite Penuh 4-Mode 1-Klik & Ekspor Gabungan: Jalankan Normal, Double-Click Stress, Keyboard A11y, dan Slow 4G secara berurutan dengan strip KPI Suite QA 4-kotak, fallback telemetri Kecepatan Muat non-kosong, dan ekspor gabungan Playwright (.spec.ts).',
               'Eskalasi Defek 1-Klik: POST /api/v1/qa-journeys/{journeyId}/escalate (CSRF + Idempotency-Key) mengubah anomali menjadi artefak Test Case terlacak dan temuan keamanan Red Team RT-###.',
               'Kejujuran Operasional: Filmstrip, Web Vitals, matriks swa-pulih, dan anomali chaos berjalan sebagai simulasi deterministik internal tanpa klaster Chromium keluar; ekspor .spec.ts ke runner CI nyata untuk pengujian browser produksi.',
             ],
@@ -1393,7 +1396,7 @@ curl -sS -X POST "http://127.0.0.1:3100/api/v1/projects/<PROJECT_UUID>/brownfiel
           },
           {
             heading: 'Skor 5-Sumbu, Penjelajah 6 Tab, ERD Live & Promosi Paket Penuh',
-            body: 'Setiap temuan forensik menghitung handoverVerdict (takeover_ready, conditional_remediation, atau reject_vendor_handover) dan kartu skor 5-sumbu (overallScore, apiClarityScore, domTestabilityScore, securityHygieneScore, resilienceIdempotencyScore, docsCompletenessScore) pada enam tab: (1) Rute, (2) Bau Serah Terima (keparahan, kategori, bukti mono, tindakan takeoverAction), (3) Lokator DOM (selektor rapuh → lokator Playwright + testabilitas), (4) OpenAPI 3.1 (salin / unduh .yaml), (5) ERD DDL (salin / unduh .sql / 1-klik Visualisasikan di ERD Live #design), dan (6) Header, Req & QA (plus 1-klik Uji Stres di Studio Chaos QA mode adversarial_monkey). Dossier PDF Forensik diunduh lewat GET /api/v1/brownfield-discoveries/{id}/forensic-dossier.pdf. POST /api/v1/brownfield-discoveries/{id}/promote mempromosikan paket serah terima penuh secara atomik (kebutuhan + Arsitektur + OpenAPI + ERD DDL + perjalanan QA).',
+            body: 'Setiap temuan forensik menghitung handoverVerdict (takeover_ready, conditional_remediation, atau reject_vendor_handover) dan kartu skor 5-sumbu (overallScore, apiClarityScore, domTestabilityScore, securityHygieneScore, resilienceIdempotencyScore, docsCompletenessScore) pada enam tab: (1) Rute, (2) Bau Serah Terima (keparahan, kategori, bukti mono, tindakan takeoverAction), (3) Lokator DOM (selektor rapuh → lokator Playwright + testabilitas), (4) OpenAPI 3.1 (salin / unduh .yaml), (5) ERD DDL (diagram SVG interaktif inline via renderDynamicErdSvg, salin, unduh .sql, dan 1-klik Visualisasikan di ERD Live #design), dan (6) Header, Req & QA (mencakup sub-tab Blueprint Summary serta 1-klik Uji Stres di Studio Chaos QA mode adversarial_monkey). Memilih temuan secara otomatis membuka tab Eksplorasi (bila ada halaman tereksplor) atau Rute. Dossier PDF Forensik diunduh lewat GET /api/v1/brownfield-discoveries/{id}/forensic-dossier.pdf. POST /api/v1/brownfield-discoveries/{id}/promote mempromosikan paket serah terima penuh secara atomik (kebutuhan + Arsitektur + OpenAPI + ERD DDL + perjalanan QA).',
           },
         ],
       },
@@ -1408,7 +1411,7 @@ curl -sS -X POST "http://127.0.0.1:3100/api/v1/projects/<PROJECT_UUID>/brownfiel
         sections: [
           {
             heading: 'Principal Documentation & Deteksi Penyimpangan (#docs)',
-            body: 'Peran Principal Documentation (docs:publish) mengompilasi empat jenis publikasi resmi (srs_dossier, api_arch_handbook, operations_runbook, release_manual) dalam mode en, id, atau bilingual. Tiap publikasi mengunci sourceManifestSha256 dan citationCount terhadap status proyek aktif. Jika sumber, kebutuhan, artefak desain, atau pengujian berubah sesudahnya, pembacaan berikutnya langsung menandai inSync: false hingga edisi baru dikompilasi dan diterbitkan (draft → published → superseded).',
+            body: 'Peran Principal Documentation (docs:publish) mengompilasi empat jenis publikasi resmi (srs_dossier, api_arch_handbook, operations_runbook, release_manual) dalam mode en, id, atau bilingual—satuan maupun 1-Klik Kompilasi 4 Dossier. Dokumen markdown dan PDF otomatis memuat ringkasan QA Automation, Brownfield Discovery, asesmen keamanan 12-Probe terbaru, serta layanan/insiden APM yang telah diredaksi. Tiap publikasi mengunci sourceManifestSha256 dan citationCount; jika artefak hulu berubah, status inSync: false menyediakan 1-Klik Recompile & Sync serta tombol Publish langsung di baris tabel.',
           },
           {
             heading: 'Mesin Ekspor %PDF-1.4 Murni TypeScript (Nol Dependensi Eksternal)',
@@ -1439,8 +1442,8 @@ curl -sS -X POST "http://127.0.0.1:3100/api/v1/projects/<PROJECT_UUID>/brownfiel
         recommendedRole: 'UAT Approver',
         sections: [
           {
-            heading: 'Pra-Terbang 5 Titik, Gerbang Kualitas & Persetujuan UAT Terpisah (#execution)',
-            body: 'QA Engineer (execution:run) memicu POST /api/v1/projects/{projectId}/test-runs pada sandbox, staging, atau pre_prod_apac dengan Idempotency-Key. Tiap eksekusi mengevaluasi artefak test_case aktif, menghitung evidenceCoveragePct, rtmCoveragePct, dan staleTraceCount, lalu menyegel TestRun.evidenceDigest imutabel. Identitas UAT Approver terpisah (uat:approve) mencatat POST /api/v1/projects/{projectId}/uat-signoffs yang terikat ketat pada digest tersebut.',
+            heading: 'Pra-Terbang 6 Titik, Autopilot Alur A–Z & Persetujuan UAT (#execution)',
+            body: 'QA Engineer (execution:run) memicu gerbang kualitas deterministik POST /api/v1/projects/{projectId}/test-runs atau menjalankan Autopilot Alur Kerja A–Z 6-Tahap 1-Klik (Cek Brownfield & Spek → Auto-Heal RTM → Smoke QA → Sweep Keamanan 12-Probe → Sinkronisasi & Terbit SRS Dwibahasa → Segel Gerbang ISO-25010). Pra-Terbang menampilkan 6 kartu kesiapan dengan tombol perbaikan cepat Fix Stale dan Sync Docs. Identitas UAT Approver terpisah (uat:approve) mencatat POST /api/v1/projects/{projectId}/uat-signoffs yang terikat ketat pada TestRun.evidenceDigest.',
           },
           {
             heading: 'Monitoring Langsung Pasca-Rilis Bergaya Datadog (#monitoring)',
@@ -1448,6 +1451,7 @@ curl -sS -X POST "http://127.0.0.1:3100/api/v1/projects/<PROJECT_UUID>/brownfiel
             bullets: [
               'Insiden Tertelusur Tertaut REQ-ID: Simulasikan atau catat insiden (sev1, sev2, sev3) via POST /api/v1/projects/{projectId}/monitoring/incidents yang merujuk serviceId, errorSignature, rootCauseNote, dan linkedRequirementId opsional.',
               'Siklus Mitigasi & Pemulihan: Pindahkan insiden open → mitigating → resolved via PATCH /api/v1/monitoring/incidents/{incidentId}; status kesehatan layanan dan proyek dihitung ulang secara otomatis di PostgreSQL 17.',
+              'Drill-Down Interaktif, Polling Langsung 5 Detik & Laci Trace Insiden: Klik kartu layanan mana pun untuk memfilter grafik Sinyal Emas dan daftar insiden (dengan tombol reset All Services), aktifkan polling Live 5s, atau buka Laci Trace & Postmortem untuk menyunting catatan akar masalah, mitigasi/selesai, jalankan Regresi QA, atau kompilasi Runbook Operasi.',
               'Putaran Regresi QA 1-Klik: Dari insiden tertelusur mana pun, operator dapat langsung membuka perjalanan regresi QA perilaku manusia di #qa yang tertuju pada alur layanan dan kebutuhan terdampak.',
               'Catatan Transparansi: Titik deret pasca-rilis dan simulasi insiden merupakan telemetri bawaan meja kerja observabilitas untuk demonstrasi tata kelola, bukan ingesti langsung dari agen Datadog eksternal maupun kolektor APM produksi.',
             ],

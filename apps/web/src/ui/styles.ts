@@ -922,11 +922,11 @@ button, input, select, textarea {
   text-overflow: ellipsis;
 }
 
-/* Single-Row 8-Stage Orchestration Pipeline */
+/* Symmetric 2x5 10-Stage Orchestration Pipeline */
 .pipeline {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
 }
 .pipe-node {
   position: relative;
@@ -1113,10 +1113,10 @@ button, input, select, textarea {
   cursor: pointer;
 }
 
-/* Orchestration 5-Stage & Red Team 6-Vector Steppers */
+/* Orchestration 6-Stage Autopilot & Red Team 6-Vector Steppers */
 .orch-stepper {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
   margin: 14px 0 12px;
 }
@@ -2331,15 +2331,103 @@ table.data-table tbody tr.row-active { background: var(--bg-selected); }
 .apm-chart-svg { width: 100%; height: auto; display: block; }
 .apm-services-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .apm-service-card {
+  display: flex;
+  flex-direction: column;
   padding: 12px 13px;
   border: 1px solid var(--border);
   border-top: 2px solid var(--ok-bar);
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
   min-width: 0;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
+}
+.apm-service-card:hover { border-color: var(--accent-border); background: var(--bg-hover); }
+.apm-service-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: var(--shadow-sm);
 }
 .apm-service-card.tone-warn { border-top-color: var(--warn-bar); }
 .apm-service-card.tone-err { border-top-color: var(--err-bar); }
+.apm-svc-title {
+  font-size: 12.75px;
+  font-weight: 650;
+  color: var(--text-primary);
+  line-height: 1.28;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+}
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.live-pill.on {
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+.qa-suite-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.qa-suite-progress {
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border: 1px solid var(--accent-border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+}
+.bf-erd-inline {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  margin-bottom: 12px;
+}
+.exec-bottom-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.exec-summary-box {
+  margin: 12px 16px 16px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.exec-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  gap: 8px;
+}
+@media (max-width: 1120px) {
+  .exec-bottom-grid { grid-template-columns: 1fr; }
+  .qa-suite-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .apm-spark { display: block; flex-shrink: 0; }
 .docs-pub-table th, .docs-pub-table td { padding: 8px 5px; font-size: 11px; }
 .docs-pub-table th:first-child, .docs-pub-table td:first-child { min-width: 170px; max-width: 220px; white-space: normal; }
@@ -2683,7 +2771,7 @@ tr.row-active-bf td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
   color: var(--text-secondary);
 }
 @media (max-width: 1320px) {
-  .pipeline { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pipeline { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 .bf-exp-table th, .bf-exp-table td {

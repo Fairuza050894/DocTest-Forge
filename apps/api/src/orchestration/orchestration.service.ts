@@ -450,6 +450,62 @@ function heading(language: DocPublicationLanguage, en: string, id: string): stri
   return `${en} / ${id}`;
 }
 
+interface DocQaJourneyRow {
+  title: string;
+  behavior_mode: string;
+  status: string;
+  self_healed_count: number;
+  confidence_pct: string | number;
+  duration_ms: number;
+}
+
+interface DocBrownfieldRow {
+  target_label: string;
+  target_url: string;
+  inspection_mode: string;
+  handover_verdict: string | null;
+  security_score: number;
+  status: string;
+  routes_count: number;
+}
+
+interface DocSecAssessmentRow {
+  campaign_name: string;
+  profile: string;
+  posture: string;
+  vectors_blocked: number;
+  vectors_executed: number;
+  evidence_digest: string;
+}
+
+interface DocTelemetryServiceRow {
+  id: string;
+  service_name: string;
+  tier: string;
+  region: string;
+  health_status: string;
+  availability_pct: string | number;
+  error_rate_pct: string | number;
+  p95_ms: number;
+  p99_ms: number;
+  rps: number;
+}
+
+interface DocTelemetryIncidentRow {
+  code: string;
+  severity: string;
+  status: string;
+  title: string;
+  service_id: string;
+  trace_id: string;
+}
+
+function redactDocText(text: string): string {
+  return String(text || '')
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{12,}/gi, 'Bearer [REDACTED]')
+    .replace(/((?:password|passwd|secret|api[_-]?key|token)\s*[:=]\s*["']?)[^\s"',;]{4,}/gi, '$1[REDACTED]');
+}
+
 function compileDocMarkdown(input: {
   docType: DocPublicationType;
   title: string;
@@ -467,6 +523,11 @@ function compileDocMarkdown(input: {
   findings: readonly Pick<SecurityFindingRow, 'code' | 'title' | 'severity' | 'status' | 'owasp_category' | 'cwe_id'>[];
   latestRun: TestRun | null;
   latestSignoff: UatSignoff | null;
+  qaJourneys?: readonly DocQaJourneyRow[];
+  brownfieldDiscoveries?: readonly DocBrownfieldRow[];
+  latestAssessment?: DocSecAssessmentRow | null;
+  telemetryServices?: readonly DocTelemetryServiceRow[];
+  telemetryIncidents?: readonly DocTelemetryIncidentRow[];
 }): string {
   const { language, docType } = input;
   const docLabelMap: Record<DocPublicationType, { en: string; id: string }> = {
@@ -603,6 +664,13 @@ function compileDocMarkdown(input: {
       `## ${heading(language, 'Red Team Security Findings & Controls', 'Temuan & Kontrol Keamanan Red Team')}`,
       '',
     );
+    if (input.latestAssessment) {
+      const a = input.latestAssessment;
+      lines.push(
+        `- **${heading(language, 'Latest Security Campaign', 'Kampanye Keamanan Terbaru')}**: ${tableCell(a.campaign_name)} (\`${a.profile}\`) — ${a.vectors_blocked}/${a.vectors_executed} ${heading(language, 'vectors blocked', 'vektor diblokir')}, posture \`${a.posture}\`, digest \`${a.evidence_digest.trim().slice(0, 16)}...\`.`,
+        '',
+      );
+    }
     if (input.findings.length === 0) {
       lines.push(heading(language, '_No Red Team findings logged for this project._', '_Belum ada temuan Red Team untuk proyek ini._'), '');
       return;
@@ -612,10 +680,85 @@ function compileDocMarkdown(input: {
       '| --- | --- | --- | --- | --- | --- |',
       ...input.findings.map(
         (f) =>
-          `| \`${tableCell(f.code)}\` | \`${f.severity}\` | \`${f.status}\` | ${tableCell(f.owasp_category)} | \`${tableCell(f.cwe_id)}\` | ${tableCell(f.title)} |`,
+          `| \`${tableCell(f.code)}\` | \`${f.severity}\` | \`${f.status}\` | ${tableCell(f.owasp_category)} | \`${tableCell(f.cwe_id)}\` | ${tableCell(redactDocText(f.title))} |`,
       ),
       '',
     );
+  };
+
+  const renderQaAndBrownfield = () => {
+    const qas = input.qaJourneys ?? [];
+    const bfs = input.brownfieldDiscoveries ?? [];
+    lines.push(
+      `## ${heading(language, 'Automated QA Suites & Brownfield Discovery', 'Otomasi QA & Temuan Brownfield')}`,
+      '',
+    );
+    if (qas.length === 0) {
+      lines.push(heading(language, '_No automated QA browser journeys recorded yet._', '_Belum ada perjalanan QA browser otomatis._'), '');
+    } else {
+      lines.push(
+        `### ${heading(language, 'Automated Browser QA Runs', 'Hasil Eksekusi QA Browser Otomatis')} (${qas.length})`,
+        '',
+        '| Journey | Mode | Status | Self-Healed | Confidence | Duration |',
+        '| --- | --- | --- | --- | --- | --- |',
+        ...qas.map(
+          (q) =>
+            `| ${tableCell(redactDocText(q.title))} | \`${q.behavior_mode}\` | \`${q.status}\` | ${q.self_healed_count} | ${Math.round(Number(q.confidence_pct || 0))}% | ${Math.round(Number(q.duration_ms || 0))} ms |`,
+        ),
+        '',
+      );
+    }
+    if (bfs.length === 0) {
+      lines.push(heading(language, '_No brownfield discovery scans recorded yet._', '_Belum ada pemindaian brownfield._'), '');
+    } else {
+      lines.push(
+        `### ${heading(language, 'Brownfield Handover Scans', 'Pemindaian Serah Terima Brownfield')} (${bfs.length})`,
+        '',
+        '| Target | Mode | Verdict | Score | Routes | Status |',
+        '| --- | --- | --- | --- | --- | --- |',
+        ...bfs.map(
+          (b) =>
+            `| ${tableCell(redactDocText(b.target_label))} (\`${tableCell(b.target_url)}\`) | \`${b.inspection_mode}\` | \`${b.handover_verdict ?? 'conditional_remediation'}\` | ${b.security_score}/100 | ${b.routes_count} | \`${b.status}\` |`,
+        ),
+        '',
+      );
+    }
+  };
+
+  const renderApmOperations = () => {
+    const svcs = input.telemetryServices ?? [];
+    const incs = input.telemetryIncidents ?? [];
+    lines.push(
+      `## ${heading(language, 'Live APM Telemetry & Incident Readiness', 'Telemetri APM Langsung & Kesiapan Insiden')}`,
+      '',
+    );
+    if (svcs.length === 0) {
+      lines.push(heading(language, '_No telemetry services configured._', '_Belum ada layanan telemetri terkonfigurasi._'), '');
+      return;
+    }
+    const svcNameMap = new Map(svcs.map((s) => [s.id, s.service_name]));
+    lines.push(
+      '| Service | Tier | Region | Health | Avail % | Err % | p95 / p99 | RPS |',
+      '| --- | --- | --- | --- | --- | --- | --- | --- |',
+      ...svcs.map(
+        (s) =>
+          `| ${tableCell(s.service_name)} | \`${s.tier}\` | \`${s.region}\` | \`${s.health_status}\` | ${Number(s.availability_pct).toFixed(2)}% | ${Number(s.error_rate_pct).toFixed(2)}% | ${s.p95_ms}/${s.p99_ms} ms | ${s.rps} |`,
+      ),
+      '',
+    );
+    if (incs.length > 0) {
+      lines.push(
+        `### ${heading(language, 'Traced Incidents & Postmortem Links', 'Insiden Terlacak & Tautan Postmortem')}`,
+        '',
+        '| Code | Severity | Status | Service | Trace ID | Title |',
+        '| --- | --- | --- | --- | --- | --- |',
+        ...incs.map(
+          (i) =>
+            `| \`${tableCell(i.code)}\` | \`${i.severity.toUpperCase()}\` | \`${i.status}\` | ${tableCell(svcNameMap.get(i.service_id) ?? '—')} | \`${tableCell(i.trace_id.slice(0, 12))}\` | ${tableCell(redactDocText(i.title))} |`,
+        ),
+        '',
+      );
+    }
   };
 
   const renderReleaseGates = () => {
@@ -646,20 +789,25 @@ function compileDocMarkdown(input: {
     renderSources();
     renderRequirements();
     renderArtifacts();
+    renderQaAndBrownfield();
     renderSecurity();
     renderReleaseGates();
   } else if (docType === 'api_arch_handbook') {
     renderArtifacts(['architecture', 'flow', 'erd_ddl', 'api_draft']);
+    renderQaAndBrownfield();
     renderRequirements();
     renderSecurity();
     renderSources();
   } else if (docType === 'operations_runbook') {
+    renderApmOperations();
     renderSources();
     renderSecurity();
     renderReleaseGates();
     renderArtifacts(['architecture', 'flow', 'test_strategy']);
   } else {
     renderReleaseGates();
+    renderQaAndBrownfield();
+    renderApmOperations();
     renderSecurity();
     renderRequirements();
     renderArtifacts(['test_strategy', 'test_scenario', 'test_case']);
@@ -1452,6 +1600,74 @@ export class OrchestrationService {
         [tenantId, project.id],
       );
 
+      let latestAssessment: DocSecAssessmentRow | null = null;
+      await client.query('savepoint sec_doc_enrich');
+      try {
+        const secAssessRes = await client.query<DocSecAssessmentRow>(
+          `select campaign_name, profile, posture, vectors_blocked, vectors_executed, evidence_digest
+             from security_assessments
+            where tenant_id = $1 and project_id = $2
+            order by assessed_at desc, id desc
+            limit 1`,
+          [tenantId, project.id],
+        );
+        latestAssessment = secAssessRes.rows[0] ?? null;
+        await client.query('release savepoint sec_doc_enrich');
+      } catch {
+        await client.query('rollback to savepoint sec_doc_enrich');
+        await client.query('release savepoint sec_doc_enrich');
+      }
+
+      let qaJourneys: DocQaJourneyRow[] = [];
+      let brownfieldDiscoveries: DocBrownfieldRow[] = [];
+      let telemetryServices: DocTelemetryServiceRow[] = [];
+      let telemetryIncidents: DocTelemetryIncidentRow[] = [];
+      await client.query('savepoint v2_doc_enrich');
+      try {
+        const [qaRes, bfRes, svcRes, incRes] = await Promise.all([
+          client.query<DocQaJourneyRow>(
+            `select title, behavior_mode, status, self_healed_count, confidence_pct, duration_ms
+               from qa_automation_journeys
+              where tenant_id = $1 and project_id = $2
+              order by executed_at desc, id desc
+              limit 10`,
+            [tenantId, project.id],
+          ),
+          client.query<DocBrownfieldRow>(
+            `select target_label, target_url, inspection_mode, handover_verdict, security_score, status,
+                    jsonb_array_length(routes_json)::int as routes_count
+               from brownfield_discoveries
+              where tenant_id = $1 and project_id = $2
+              order by discovered_at desc, id desc
+              limit 5`,
+            [tenantId, project.id],
+          ),
+          client.query<DocTelemetryServiceRow>(
+            `select id, service_name, tier, region, health_status, availability_pct, error_rate_pct, p95_ms, p99_ms, rps
+               from telemetry_services
+              where tenant_id = $1 and project_id = $2
+              order by service_key asc`,
+            [tenantId, project.id],
+          ),
+          client.query<DocTelemetryIncidentRow>(
+            `select code, severity, status, title, service_id, trace_id
+               from telemetry_incidents
+              where tenant_id = $1 and project_id = $2
+              order by detected_at desc, id desc
+              limit 10`,
+            [tenantId, project.id],
+          ),
+        ]);
+        qaJourneys = qaRes.rows;
+        brownfieldDiscoveries = bfRes.rows;
+        telemetryServices = svcRes.rows;
+        telemetryIncidents = incRes.rows;
+        await client.query('release savepoint v2_doc_enrich');
+      } catch {
+        await client.query('rollback to savepoint v2_doc_enrich');
+        await client.query('release savepoint v2_doc_enrich');
+      }
+
       const citationCount = reqResult.rows.reduce((sum, row) => sum + row.citation_count, 0);
       const publishedAt = new Date().toISOString();
       const compiledMarkdown = compileDocMarkdown({
@@ -1471,6 +1687,11 @@ export class OrchestrationService {
         findings: findingsResult.rows,
         latestRun: latestRunResult.rows[0] ? mapTestRun(latestRunResult.rows[0]) : null,
         latestSignoff: latestSignoffResult.rows[0] ? mapUatSignoff(latestSignoffResult.rows[0]) : null,
+        qaJourneys,
+        brownfieldDiscoveries,
+        latestAssessment,
+        telemetryServices,
+        telemetryIncidents,
       });
 
       const inserted = await client.query<DocPublicationRow>(

@@ -541,10 +541,36 @@ function renderQaStudio() {
           tplChipsHtml +
         '</div>' +
         '<div class="dtf-compact-actions">' +
+          '<button type="button" class="btn btn-sm" data-action="download-qa-full-suite" title="Download combined Playwright suite">' + icon('download', 12) + ' ' + esc(isId ? 'Unduh Suite (.spec.ts)' : 'Export Suite') + '</button>' +
+          '<button type="button" class="btn btn-sm" data-action="qa-run-full-suite"' + (canRun && !state.qaRunning ? '' : ' disabled') + '>' + icon(state.qaSuiteProgress ? 'refresh' : 'zap', 12, state.qaSuiteProgress ? 'spin' : '') + ' ' + esc(state.qaSuiteProgress ? (state.qaSuiteProgress.step + '/' + state.qaSuiteProgress.total + ' ' + state.qaSuiteProgress.label) : (isId ? 'Jalankan Suite 4-Mode' : 'Run Full 4-Mode Suite')) + '</button>' +
           '<button type="button" class="btn btn-sm btn-primary" data-action="qa-toggle-composer"' + (canRun ? '' : ' disabled') + '>' + icon('plus', 12) + ' ' + esc(isId ? 'Buat Tes Baru' : 'New Test') + '</button>' +
         '</div>' +
       '</div>'
     : composerPanel;
+
+  const qaSuiteProgHtml = state.qaSuiteProgress
+    ? '<div class="qa-suite-progress" role="status">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;">' +
+          '<strong>' + icon('refresh', 13, 'spin') + ' ' + esc(isId ? 'Menjalankan Full Automation Suite: ' : 'Running Full 4-Mode Automation Suite: ') + esc(state.qaSuiteProgress.label) + '</strong>' +
+          '<span class="mono tnum">' + esc(state.qaSuiteProgress.step) + ' / ' + esc(state.qaSuiteProgress.total) + '</span>' +
+        '</div>' +
+        '<div class="meter-track" style="height:6px;margin:6px 0 0;"><div class="meter-fill" style="width:' + Math.round((state.qaSuiteProgress.step / Math.max(1, state.qaSuiteProgress.total)) * 100) + '%;"></div></div>' +
+      '</div>'
+    : '';
+
+  const qaPassedRuns = journeys.filter(function (j) { return j.status !== 'failed'; }).length;
+  const qaPassRate = journeys.length > 0 ? Math.round((qaPassedRuns / journeys.length) * 100) : 0;
+  const qaHealedSum = journeys.reduce(function (acc, j) { return acc + Number(j.selfHealedCount || 0); }, 0);
+  const qaBugsSum = journeys.reduce(function (acc, j) {
+    return acc + (j.forensics && Array.isArray(j.forensics.anomalies) ? j.forensics.anomalies.length : (j.status === 'failed' ? 1 : 0));
+  }, 0);
+  const qaSuiteKpis =
+    '<div class="qa-suite-kpis">' +
+      '<div class="kpi-card kpi-compact kpi-accent"><div class="kpi-label">' + esc(isId ? 'Total Run Otomatis' : 'Automated Runs') + '</div><div class="kpi-value tnum">' + journeys.length + '</div><div class="kpi-sub">' + esc(isId ? 'Skenario aktif di proyek' : 'Active project scenarios') + '</div></div>' +
+      '<div class="kpi-card kpi-compact ' + (qaPassRate >= 80 ? 'kpi-ok' : 'kpi-warn') + '"><div class="kpi-label">' + esc(isId ? 'Tingkat Kelulusan' : 'Suite Pass Rate') + '</div><div class="kpi-value tnum ' + (qaPassRate >= 80 ? 'kpi-ok-text' : 'kpi-warn-text') + '">' + qaPassRate + '%</div><div class="kpi-sub">' + qaPassedRuns + ' / ' + journeys.length + ' ' + esc(isId ? 'lulus / healed' : 'passed / healed') + '</div></div>' +
+      '<div class="kpi-card kpi-compact kpi-accent"><div class="kpi-label">' + esc(isId ? 'Selektor Auto-Healed' : 'Auto-Healed Selectors') + '</div><div class="kpi-value tnum">' + qaHealedSum + '</div><div class="kpi-sub">' + esc(isId ? 'Pemulihan lokator 4-strategi' : '4-strategy locator recovery') + '</div></div>' +
+      '<div class="kpi-card kpi-compact ' + (qaBugsSum > 0 ? 'kpi-err' : 'kpi-ok') + '"><div class="kpi-label">' + esc(isId ? 'Bug / Anomali' : 'Bugs Caught') + '</div><div class="kpi-value tnum ' + (qaBugsSum > 0 ? 'kpi-err-text' : 'kpi-ok-text') + '">' + qaBugsSum + '</div><div class="kpi-sub">' + esc(isId ? 'Siap eskalasi ke Red Team' : 'Ready to escalate to RT') + '</div></div>' +
+    '</div>';
 
   const qaRunsPg = paginateItems('qa_runs', journeys, 5, function (j, q) {
     return (j.title + ' ' + j.targetUrl + ' ' + (j.behaviorMode || '') + ' ' + j.status).toLowerCase().indexOf(q) !== -1;
@@ -589,7 +615,12 @@ function renderQaStudio() {
   const activeModeMeta = qaModeMeta(activeJourney.behaviorMode || 'standard_journey');
   const anomalies = fx && Array.isArray(fx.anomalies) ? fx.anomalies : [];
   const domScore = fx && typeof fx.domTestabilityScore === 'number' ? Math.round(fx.domTestabilityScore) : Math.round(Number(activeJourney.confidencePct || 0));
-  const lcpHuman = fx && fx.lcpMs !== undefined ? fmtDurationHuman(fx.lcpMs) : '—';
+  const fallbackStepLoad = steps[0] && steps[0].durationMs
+    ? Number(steps[0].durationMs)
+    : Math.round(Number(activeJourney.durationMs || 0) / Math.max(1, steps.length));
+  const lcpHuman = fx && fx.lcpMs !== undefined
+    ? fmtDurationHuman(fx.lcpMs)
+    : (fallbackStepLoad > 0 ? fmtDurationHuman(fallbackStepLoad) : '—');
   const clsText = fx && fx.clsScore !== undefined ? Number(fx.clsScore).toFixed(2) : '—';
   const inpHuman = fx && fx.inpMs !== undefined ? fmtDurationHuman(fx.inpMs) : '—';
   const cErr = fx && fx.consoleErrorsCount !== undefined ? Number(fx.consoleErrorsCount) : 0;
@@ -805,7 +836,7 @@ function renderQaStudio() {
   }
 
   const reportCard = '<div class="panel">' + reportHeader + reportTabs + reportBody + '</div>';
-  return renderPageHeader('qa', actions) + errBanner + qaLauncher + journeyStrip + reportCard;
+  return renderPageHeader('qa', actions) + errBanner + qaLauncher + qaSuiteProgHtml + qaSuiteKpis + journeyStrip + reportCard;
 }
 
 /* ==================== 06 · BROWNFIELD DISCOVERY (PROJECT-SCOPED & CLEAN) ==================== */
@@ -1275,6 +1306,7 @@ function renderBrownfield() {
               '<button type="button" class="btn btn-sm" data-action="bf-download-sql" data-id="' + esc(active.id) + '">' + icon('download', 12) + ' ' + esc(t('brownfield.downloadSqlBtn')) + '</button>' +
             '</div>' +
           '</div>' +
+          '<div class="diagram-canvas bf-erd-inline">' + renderDynamicErdSvg(erdDdl, active.targetLabel + ' — Synthesized ERD') + '</div>' +
           '<pre class="bf-code-viewer mono"><code>' + esc(erdDdl) + '</code></pre>' +
         '</div>';
   } else {
@@ -1285,10 +1317,14 @@ function renderBrownfield() {
           '<button type="button" class="pill' + (hSub === 'headers' ? ' active' : '') + '" data-action="bf-headers-subtab" data-sub="headers">Edge Headers (' + (active.headerChecks || []).length + ')</button>' +
           '<button type="button" class="pill' + (hSub === 'reqs' ? ' active' : '') + '" data-action="bf-headers-subtab" data-sub="reqs">Inferred Reqs (' + (active.inferredRequirements || []).length + ')</button>' +
           '<button type="button" class="pill' + (hSub === 'qa' ? ' active' : '') + '" data-action="bf-headers-subtab" data-sub="qa">QA Scenarios (' + (active.qaScenarios || []).length + ')</button>' +
+          '<button type="button" class="pill' + (hSub === 'blueprint' ? ' active' : '') + '" data-action="bf-headers-subtab" data-sub="blueprint">Blueprint Summary</button>' +
         '</div>' +
         '<button type="button" class="btn btn-sm btn-primary" data-action="bf-stress-qa" data-id="' + esc(active.id) + '">' + icon('zap', 12) + ' ' + esc(t('brownfield.stressTestQaBtn')) + '</button>' +
       '</div>';
-    if (hSub === 'reqs') {
+    if (hSub === 'blueprint') {
+      tabBody = subBar +
+        '<div class="panel-body"><div class="md-reader">' + renderMarkdownSafe(active.architectureBlueprint || '_No architectural blueprint text captured for this scan._') + '</div></div>';
+    } else if (hSub === 'reqs') {
       const rqPg = paginateItems('bf_reqs', active.inferredRequirements || [], 8, null);
       tabBody = subBar +
         '<div class="table-wrap"><table class="data-table"><thead><tr><th>Code</th><th>Category</th><th>Title</th><th>Statement</th></tr></thead><tbody>' +
@@ -1345,8 +1381,14 @@ function renderBrownfield() {
 
 function renderMonitoring() {
   const ov = state.monitoringOverview;
+  const isId = state.lang === 'id';
+  const liveOn = Boolean(state.apmLivePoll);
   const actions =
     (ov ? stateBadge(ov.overallStatus) : '') +
+    '<button type="button" class="live-pill' + (liveOn ? ' on' : '') + '" data-action="apm-toggle-live" aria-pressed="' + liveOn + '">' +
+      '<span class="status-dot' + (liveOn ? ' pulse' : ' accent') + '"></span>' +
+      esc(liveOn ? (isId ? 'Live 5d' : 'Live 5s') : (isId ? 'Auto-Refresh' : 'Live Poll')) +
+    '</button>' +
     '<button type="button" class="btn" data-action="refresh-view">' + icon('refresh', 14) + ' ' + esc(t('common.refresh')) + '</button>' +
     '<button type="button" class="btn btn-primary" data-action="open-new-incident"' + (ov && ov.services && ov.services.length > 0 ? '' : ' disabled') + '>' + icon('plus', 14) + ' ' + esc(t('monitoring.simulateBtn')) + '</button>';
 
@@ -1359,79 +1401,112 @@ function renderMonitoring() {
       '<div class="panel"><div class="empty-state"><div class="empty-state-title">' + esc(t('monitoring.emptyTitle')) + '</div><div>' + esc(t('monitoring.emptyDesc')) + '</div></div></div>';
   }
 
-  const errTone = ov.errorRatePct >= 2 ? 'err' : ov.errorRatePct >= 0.5 ? 'warn' : 'ok';
-  const availTone = ov.avgAvailabilityPct >= 99.9 ? 'ok' : ov.avgAvailabilityPct >= 99.0 ? 'warn' : 'err';
-  const latTone = ov.p99Ms >= 500 ? 'err' : ov.p95Ms >= 200 ? 'warn' : 'ok';
+  const svcs = ov.services || [];
+  const selectedSvc = state.apmSelectedServiceId
+    ? svcs.find(function (s) { return s.id === state.apmSelectedServiceId; }) || null
+    : null;
+  const chartSeries = selectedSvc && Array.isArray(selectedSvc.series) && selectedSvc.series.length > 0
+    ? selectedSvc.series
+    : (ov.combinedSeries || []);
+  const chartScopeBadge = selectedSvc
+    ? '<span class="badge badge-accent mono">' + esc(selectedSvc.serviceKey) + '</span>'
+    : '<span class="badge badge-slate mono">24 Intervals</span>';
+
+  const kpiRps = selectedSvc ? selectedSvc.rps : ov.totalRps;
+  const kpiErr = selectedSvc ? Number(selectedSvc.errorRatePct || 0) : Number(ov.errorRatePct || 0);
+  const kpiAvail = selectedSvc ? Number(selectedSvc.availabilityPct || 0) : Number(ov.avgAvailabilityPct || 0);
+  const kpiP95 = selectedSvc ? selectedSvc.p95Ms : ov.p95Ms;
+  const kpiP99 = selectedSvc ? selectedSvc.p99Ms : ov.p99Ms;
+  const allIncidents = ov.incidents || [];
+  const incidents = selectedSvc
+    ? allIncidents.filter(function (i) { return i.serviceId === selectedSvc.id; })
+    : allIncidents;
+  const activeIncCount = incidents.filter(function (i) { return i.status !== 'resolved'; }).length;
+
+  const errTone = kpiErr >= 2 ? 'err' : kpiErr >= 0.5 ? 'warn' : 'ok';
+  const availTone = kpiAvail >= 99.9 ? 'ok' : kpiAvail >= 99.0 ? 'warn' : 'err';
+  const latTone = kpiP99 >= 500 ? 'err' : kpiP95 >= 200 ? 'warn' : 'ok';
 
   const kpis =
     '<div class="kpi-grid-4">' +
-      '<div class="kpi-card kpi-compact kpi-accent"><div class="kpi-label">' + esc(t('monitoring.kpiRps')) + '</div><div class="kpi-value tnum">' + esc(ov.totalRps) + '</div><div class="kpi-sub">req / sec across ' + (ov.services || []).length + ' services</div></div>' +
-      '<div class="kpi-card kpi-compact kpi-' + errTone + '"><div class="kpi-label">' + esc(t('monitoring.kpiError')) + '</div><div class="kpi-value tnum kpi-' + errTone + '-text">' + Number(ov.errorRatePct || 0).toFixed(2) + '%</div><div class="kpi-sub">' + esc(ov.activeIncidentsCount) + ' active incident(s)</div></div>' +
-      '<div class="kpi-card kpi-compact kpi-' + availTone + '"><div class="kpi-label">' + esc(t('monitoring.kpiAvail')) + '</div><div class="kpi-value tnum kpi-' + availTone + '-text">' + Number(ov.avgAvailabilityPct || 0).toFixed(3) + '%</div><div class="kpi-sub">SLO Target 99.95%</div></div>' +
-      '<div class="kpi-card kpi-compact kpi-' + latTone + '"><div class="kpi-label">' + esc(t('monitoring.kpiLatency')) + '</div><div class="kpi-value tnum">' + esc(ov.p95Ms) + ' / ' + esc(ov.p99Ms) + ' ms</div><div class="kpi-sub">p95 / p99 tail latency</div></div>' +
+      '<div class="kpi-card kpi-compact kpi-accent"><div class="kpi-label">' + esc(t('monitoring.kpiRps')) + '</div><div class="kpi-value tnum">' + esc(kpiRps) + '</div><div class="kpi-sub">' + esc(selectedSvc ? selectedSvc.serviceName : ('req / sec across ' + svcs.length + ' services')) + '</div></div>' +
+      '<div class="kpi-card kpi-compact kpi-' + errTone + '"><div class="kpi-label">' + esc(t('monitoring.kpiError')) + '</div><div class="kpi-value tnum kpi-' + errTone + '-text">' + kpiErr.toFixed(2) + '%</div><div class="kpi-sub">' + esc(activeIncCount) + ' active incident(s)</div></div>' +
+      '<div class="kpi-card kpi-compact kpi-' + availTone + '"><div class="kpi-label">' + esc(t('monitoring.kpiAvail')) + '</div><div class="kpi-value tnum kpi-' + availTone + '-text">' + kpiAvail.toFixed(3) + '%</div><div class="kpi-sub">SLO Target 99.95%</div></div>' +
+      '<div class="kpi-card kpi-compact kpi-' + latTone + '"><div class="kpi-label">' + esc(t('monitoring.kpiLatency')) + '</div><div class="kpi-value tnum">' + esc(kpiP95) + ' / ' + esc(kpiP99) + ' ms</div><div class="kpi-sub">p95 / p99 tail latency</div></div>' +
     '</div>';
 
   const chartsRow =
     '<div class="grid-2">' +
       '<div class="panel">' +
-        '<div class="panel-header"><h2 class="panel-title">' + icon('activity', 15) + ' ' + esc(t('monitoring.chartThroughput')) + '</h2><span class="badge badge-slate mono">24 Intervals</span></div>' +
-        '<div class="panel-body apm-chart-card">' + renderThroughputErrorChartSvg(ov.combinedSeries || []) + '</div>' +
+        '<div class="panel-header"><h2 class="panel-title">' + icon('activity', 15) + ' ' + esc(t('monitoring.chartThroughput')) + '</h2>' + chartScopeBadge + '</div>' +
+        '<div class="panel-body apm-chart-card">' + renderThroughputErrorChartSvg(chartSeries) + '</div>' +
       '</div>' +
       '<div class="panel">' +
         '<div class="panel-header"><h2 class="panel-title">' + icon('trendingUp', 15) + ' ' + esc(t('monitoring.chartLatency')) + '</h2><span class="badge badge-slate mono">p50 · p95 · p99</span></div>' +
-        '<div class="panel-body apm-chart-card">' + renderLatencyPercentilesChartSvg(ov.combinedSeries || []) + '</div>' +
+        '<div class="panel-body apm-chart-card">' + renderLatencyPercentilesChartSvg(chartSeries) + '</div>' +
       '</div>' +
     '</div>';
 
   const servicesGrid =
     '<div class="panel">' +
-      '<div class="panel-header"><h2 class="panel-title">' + icon('server', 15) + ' ' + esc(t('monitoring.servicesTitle')) + '</h2><span class="mono faint">Updated ' + esc(fmtDate(ov.generatedAt)) + '</span></div>' +
+      '<div class="panel-header">' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+          '<h2 class="panel-title" style="margin:0;">' + icon('server', 15) + ' ' + esc(t('monitoring.servicesTitle')) + '</h2>' +
+          '<span class="muted" style="font-size:11.5px;">' + esc(isId ? 'Klik layanan untuk filter grafik & insiden' : 'Click any service to filter charts & incidents') + '</span>' +
+        '</div>' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+          (selectedSvc
+            ? '<button type="button" class="btn btn-sm" data-action="apm-select-service" data-id="">' + esc(isId ? 'Semua Layanan (' + svcs.length + ')' : 'All Services (' + svcs.length + ')') + '</button>'
+            : '') +
+          '<span class="mono faint">Updated ' + esc(fmtDate(ov.generatedAt)) + '</span>' +
+        '</div>' +
+      '</div>' +
       '<div class="panel-body">' +
         '<div class="apm-services-grid">' +
-          (ov.services || []).map(function (svc) {
+          svcs.map(function (svc) {
             const tone = svc.healthStatus === 'critical' ? 'err' : svc.healthStatus === 'degraded' ? 'warn' : 'ok';
+            const isSel = selectedSvc && selectedSvc.id === svc.id;
             const sparkVals = (svc.series || []).map(function (p) { return p.p95Ms; });
-            return '<div class="apm-service-card tone-' + tone + '">' +
+            return '<button type="button" class="apm-service-card clickable tone-' + tone + (isSel ? ' active' : '') + '" data-action="apm-select-service" data-id="' + esc(svc.id) + '" aria-pressed="' + Boolean(isSel) + '">' +
               '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">' +
-                '<div style="min-width:0;">' +
-                  '<div class="cell-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(svc.serviceName) + '</div>' +
-                  '<div class="mono faint" style="font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(svc.tier + ' · ' + svc.region) + '</div>' +
+                '<div style="min-width:0;text-align:left;">' +
+                  '<div class="apm-svc-title">' + esc(svc.serviceName) + '</div>' +
+                  '<div class="mono faint" style="font-size:10.5px;margin-top:2px;">' + esc(svc.tier + ' · ' + svc.region) + '</div>' +
                 '</div>' +
-                '<span class="badge badge-' + tone + '">' + esc(humanizeEnum(svc.healthStatus)) + '</span>' +
+                '<span class="badge badge-' + tone + '" style="flex-shrink:0;">' + esc(humanizeEnum(svc.healthStatus)) + '</span>' +
               '</div>' +
-              '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0;">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0;width:100%;">' +
                 renderSparklineSvg(sparkVals, tone) +
                 '<div style="text-align:right;" class="mono tnum">' +
                   '<div style="font-size:14px;font-weight:700;">' + esc(svc.p95Ms) + 'ms</div>' +
                   '<div class="faint" style="font-size:10px;">p95 · ' + esc(svc.rps) + ' rps</div>' +
                 '</div>' +
               '</div>' +
-              '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-secondary);" class="tnum">' +
+              '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-secondary);width:100%;" class="tnum">' +
                 '<span>Avail <strong>' + Number(svc.availabilityPct || 0).toFixed(2) + '%</strong></span>' +
                 '<span>Sat <strong>' + esc(svc.saturationPct) + '%</strong></span>' +
               '</div>' +
-              '<div class="meter-track" style="height:5px;margin-top:4px;"><div class="meter-fill' + (svc.saturationPct >= 85 ? ' err' : svc.saturationPct >= 65 ? ' warn' : ' accent') + '" style="width:' + Math.min(100, Number(svc.saturationPct || 0)) + '%;"></div></div>' +
-            '</div>';
+              '<div class="meter-track" style="height:5px;margin-top:4px;width:100%;"><div class="meter-fill' + (svc.saturationPct >= 85 ? ' err' : svc.saturationPct >= 65 ? ' warn' : ' accent') + '" style="width:' + Math.min(100, Number(svc.saturationPct || 0)) + '%;"></div></div>' +
+            '</button>';
           }).join('') +
         '</div>' +
       '</div>' +
     '</div>';
 
-  const incidents = ov.incidents || [];
   const incPg = paginateItems('apm_incidents', incidents, 8, function (inc, q) {
     return (inc.code + ' ' + inc.title + ' ' + inc.serviceName + ' ' + inc.errorSignature).toLowerCase().indexOf(q) !== -1;
   });
   const incidentsPanel =
     '<div class="panel">' +
-      '<div class="panel-header"><h2 class="panel-title">' + icon('shieldAlert', 15) + ' ' + esc(t('monitoring.incidentsTitle')) + '</h2>' + renderPagerSearch('apm_incidents', incPg.search, 'Filter incidents…') + '</div>' +
+      '<div class="panel-header"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><h2 class="panel-title" style="margin:0;">' + icon('shieldAlert', 15) + ' ' + esc(t('monitoring.incidentsTitle')) + '</h2>' + (selectedSvc ? '<span class="badge badge-accent">' + esc(selectedSvc.serviceName) + '</span>' : '') + '</div>' + renderPagerSearch('apm_incidents', incPg.search, 'Filter incidents…') + '</div>' +
       (incidents.length === 0
-        ? '<div class="empty-state">No traced incidents recorded.</div>'
+        ? '<div class="empty-state">No traced incidents recorded' + (selectedSvc ? ' for ' + esc(selectedSvc.serviceName) : '') + '.</div>'
         : '<div class="table-wrap"><table class="data-table"><thead><tr>' +
             '<th>Severity</th><th>Incident / Error Signature</th><th>Service</th><th>Trace ID</th><th>Req Link</th><th>Status</th><th>Actions</th>' +
           '</tr></thead><tbody>' +
           incPg.slice.map(function (inc) {
             const sevCls = inc.severity === 'sev1' ? 'badge-err' : inc.severity === 'sev2' ? 'badge-warn' : 'badge-info';
-            return '<tr>' +
+            return '<tr class="clickable" data-action="open-incident-drawer" data-id="' + esc(inc.id) + '">' +
               '<td><span class="badge ' + sevCls + ' mono">' + esc(String(inc.severity || '').toUpperCase()) + '</span></td>' +
               '<td><div class="cell-title">' + esc(inc.code + ' · ' + inc.title) + '</div><div class="cell-sub mono">' + esc(inc.errorSignature) + '</div></td>' +
               '<td style="font-size:12px;">' + esc(inc.serviceName) + '</td>' +
@@ -1439,6 +1514,7 @@ function renderMonitoring() {
               '<td class="mono faint">' + (inc.linkedRequirementId ? esc(shortHash(inc.linkedRequirementId, 8)) : '—') + '</td>' +
               '<td>' + stateBadge(inc.status) + '</td>' +
               '<td><div class="cell-actions">' +
+                '<button type="button" class="btn btn-sm" data-action="open-incident-drawer" data-id="' + esc(inc.id) + '">' + icon('eye', 12) + ' Trace</button>' +
                 (inc.status === 'open' ? '<button type="button" class="btn btn-sm" data-action="incident-status" data-id="' + esc(inc.id) + '" data-status="mitigating">Mitigate</button>' : '') +
                 (inc.status !== 'resolved' ? '<button type="button" class="btn btn-sm btn-ok" data-action="incident-status" data-id="' + esc(inc.id) + '" data-status="resolved">Resolve</button>' : '') +
                 '<button type="button" class="btn btn-sm btn-primary" data-action="incident-to-qa" data-id="' + esc(inc.id) + '" title="Generate QA Regression Journey">' + icon('mousePointer', 12) + ' QA Regression</button>' +
